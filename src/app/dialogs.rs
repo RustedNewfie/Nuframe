@@ -241,10 +241,8 @@ impl NuframeApp {
                             let active_lang = self.lang;
                             match self.persist_prefs() {
                                 Ok(()) => {
-                                    self.settings_status = Some((
-                                        true,
-                                        active_lang.status_settings_saved().into(),
-                                    ));
+                                    self.settings_status =
+                                        Some((true, active_lang.status_settings_saved().into()));
                                 }
                                 Err(err) => {
                                     self.settings_status = Some((
