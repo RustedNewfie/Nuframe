@@ -1,0 +1,54 @@
+name: Nightly macOS
+
+on:
+  schedule:
+    # Daily at 02:30 UTC (runs from main only; GitHub pauses schedules after 60 days inactivity)
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-dmgs:
+    name: Build Nightly macOS DMGs (3 Targets)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.95"
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check scripts and version sync
+        id: meta
+        run: |
+          bash -n scripts/build-appimage.sh scripts/build-universal.sh scripts/check-version-sync.sh
+          bash scripts/check-version-sync.sh
+          version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Run verification gates
+        run: |
+          cargo fmt --check
+          cargo check --locked --all-targets
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build ad-hoc signed macOS DMGs (universal, apple-silicon, intel)
+        run: bash scripts/build-universal.sh
+
+      - name: Upload non-public nightly DMGs (30-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-macos-${{ steps.meta.outputs.version }}-${{ github.sha }}
+          path: |
+            dist/Nuframe-${{ steps.meta.outputs.version }}-universal.dmg
+            dist/Nuframe-${{ steps.meta.outputs.version }}-apple-silicon.dmg
+            dist/Nuframe-${{ steps.meta.outputs.version }}-intel.dmg
+          retention-days: 30
+          if-no-files-found: error
