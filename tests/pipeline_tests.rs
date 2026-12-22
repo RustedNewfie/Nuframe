@@ -145,7 +145,10 @@ fn corrupt_archive_and_corrupt_image_return_errors() {
     assert!(process_comic(&corrupt_zip, None, Settings::default(), true).is_err());
 
     let bad_img_zip = tmp.path().join("bad_img.cbz");
-    write_zip_max_compression(&bad_img_zip, &[("001.png".into(), b"corrupt".to_vec(), false)])
-        .unwrap();
+    write_zip_max_compression(
+        &bad_img_zip,
+        &[("001.png".into(), b"corrupt".to_vec(), false)],
+    )
+    .unwrap();
     assert!(process_comic(&bad_img_zip, None, Settings::default(), true).is_err());
 }

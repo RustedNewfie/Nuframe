@@ -1,8 +1,10 @@
+#[cfg(unix)]
+use nuframe_comic_optimizer::archive::collect_dir_entries_with_limits;
 use nuframe_comic_optimizer::{
     archive::{
-        collect_dir_entries_with_limits, is_os_junk_entry, non_destructive_output_path,
-        read_comic_entries, read_zip_entries_with_limits, scrub_and_flatten_entries,
-        unique_root_name, write_comic_archive_noclobber, write_zip_max_compression,
+        is_os_junk_entry, non_destructive_output_path, read_comic_entries,
+        read_zip_entries_with_limits, scrub_and_flatten_entries, unique_root_name,
+        write_comic_archive_noclobber, write_zip_max_compression,
     },
     types::ArchiveFormat,
 };
@@ -108,7 +110,12 @@ fn zip_reader_rejects_path_traversal_and_enforces_size_limits() {
     .unwrap();
     assert!(read_zip_entries_with_limits(&limited, 32, 1024).is_err());
     assert!(read_zip_entries_with_limits(&limited, 128, 100).is_err());
-    assert_eq!(read_zip_entries_with_limits(&limited, 128, 128).unwrap().len(), 2);
+    assert_eq!(
+        read_zip_entries_with_limits(&limited, 128, 128)
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[cfg(unix)]

@@ -15,7 +15,11 @@ fn forty_four_unique_languages_match_nuflow_set() {
             lang.native_name()
         );
         let tr = lang.tr();
-        assert!(tr.label_made_with.contains('♥'), "missing heart: {:?}", lang);
+        assert!(
+            tr.label_made_with.contains('♥'),
+            "missing heart: {:?}",
+            lang
+        );
         assert!(!lang.theme_light_label().is_empty());
         assert!(!lang.theme_dark_label().is_empty());
         assert!(!lang.appearance_heading().is_empty());
@@ -85,7 +89,11 @@ fn forty_four_unique_languages_match_nuflow_set() {
 
         let (prefix, span) = lang.format_batch_summary(3, 4, 1.25, 25.0);
         assert!(prefix.contains('3') && prefix.contains('4'), "{:?}", lang);
-        assert!(span.contains("1.25 MB") && span.contains("25.0%"), "{:?}", lang);
+        assert!(
+            span.contains("1.25 MB") && span.contains("25.0%"),
+            "{:?}",
+            lang
+        );
         let (_, neg_span) = lang.format_batch_summary(1, 1, -0.5, -10.0);
         assert!(neg_span.contains("+0.50 MB"), "{:?}", lang);
     }
