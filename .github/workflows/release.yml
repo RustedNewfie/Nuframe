@@ -109,7 +109,7 @@ jobs:
             exit 1
           fi
           echo "Nightly run $RUN_ID matches current commit $EXPECTED_SHA."
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: nightly-macos-${{ needs.validate.outputs.version }}-${{ github.sha }}
           path: macos-nightly
@@ -223,19 +223,19 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: macos-dist
           path: release-assets
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: windows-dist
           path: release-assets
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: linux-dist-x86_64
           path: release-assets
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: linux-dist-aarch64
           path: release-assets
