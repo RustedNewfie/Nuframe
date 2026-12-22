@@ -29,9 +29,9 @@ Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitt
 ## Release & Verification Commands
 
 - `cargo fmt --check`
-- `cargo test`
-- `NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --nocapture` (optional real-world comic corpus runner; `tests/corpus/` includes 5 `.cbz` + 1 ZIP-backed `.cbr` CC0 fixtures documented in `tests/corpus/CORPUS.md` and `tests/corpus/LICENSE-CORPUS.md`)
-- `cargo clippy --all-targets -- -D warnings`
+- `cargo test --locked`
+- `NUFRAME_CORPUS_DIR=/path/to/comics cargo test --locked --test corpus_tests -- --nocapture` (optional real-world comic corpus runner; `tests/corpus/` includes 5 `.cbz` + 1 ZIP-backed `.cbr` CC0 fixtures documented in `tests/corpus/CORPUS.md` and `tests/corpus/LICENSE-CORPUS.md`)
+- `cargo clippy --locked --all-targets -- -D warnings`
 - `bash scripts/check-version-sync.sh`
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`)
 - `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`)
@@ -44,7 +44,7 @@ Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitt
 - **Promoting a nightly to a release**: dispatch `.github/workflows/release.yml` with `macos_run_id` set to the nightly run ID. `fetch-macos-nightly` validates the run ID, workflow path, `success` conclusion, and exact **`head_sha == github.sha`** before reusing the 3 DMGs alongside fresh Windows and Linux builds.
 - **Release checksums & notes**: `publish-release` emits per-file `*.sha256` checksums plus verified `SHA256SUMS.txt`, extracts the matching `## [<version>]` section from `CHANGELOG.md`, and appends macOS Gatekeeper, Windows SmartScreen, and Linux AppImage install notes.
 - **Dependabot auto-merge** (`.github/workflows/dependabot-auto-merge.yml`): automatically squash-merges **patch** updates (`semver-patch`) once CI passes; minor/major updates wait for manual review.
-- **Toolchain & lockfiles**: Rust **1.95+** (`rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require 1.95, and `parlance` is pinned to 0.1.1 in `Cargo.lock` because 0.1.2 requires Rust 1.96). CI/nightly/release pin toolchain `1.95`. `Cargo.lock` and `package-lock.json` are committed; all CI workflows and build scripts use `--locked` / `npm ci`. Enable GitHub **Actions → Read and write permissions**, **Allow auto-merge**, and **Automatically delete head branches**; if enabling branch protection on `main`, include `Rust & Packaging (Windows)`, `Rust & AppImage Packaging (x86_64)`, `Rust & AppImage Packaging (aarch64)`, and `Preview App (Web)` (excluding macOS so queued macOS runners never block merges).
+- **Toolchain & lockfiles**: Rust **1.95+** (`rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require 1.95, and `parlance` is pinned to 0.1.1 in `Cargo.lock` because 0.1.2 requires Rust 1.96). CI/nightly/release pin toolchain `1.95`. `Cargo.lock` and `package-lock.json` are committed; all CI workflows and build scripts use `--locked` / `npm ci`. GitHub repository settings are configured like Nuflow/Nufolio: **Actions → Read and write permissions**, **Allow auto-merge**, and **Automatically delete head branches** are enabled, and branch protection on `main` requires `Rust & Packaging (Windows)`, `Rust & AppImage Packaging (x86_64)`, `Rust & AppImage Packaging (aarch64)`, and `Preview App (Web)` (excluding macOS so queued macOS runners never block merges).
 
 ## Important Implementation Notes
 

@@ -4,6 +4,11 @@ All notable changes to **Nuframe - CBR/CBZ Comic Optimizer** are documented in t
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Corrected `SKILL.md` verification commands to use `--locked` (matching README and CI) and documented the enabled GitHub repository settings and branch protection instead of conditional setup notes.
+
 ## [0.0.1] - 2026-12-22
 
 ### Added
