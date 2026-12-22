@@ -104,12 +104,9 @@ fn console_layout_job_honors_colors_bold_range_and_utf8_safety() {
         "✓ comic.cbz: 2.00→1.00 MB (+50.0%)\n✗ bad.cbz: →\n  note"
     );
     assert_eq!(job.wrap.max_width, 400.0);
-    assert!(job
-        .sections
-        .iter()
-        .any(|s| s.format.font_id == bold_font
-            && s.format.color == log_line_color(LogKind::Success, false)
-            && &job.text[s.byte_range.clone()] == "2.00→1.00 MB (+50.0%)"));
+    assert!(job.sections.iter().any(|s| s.format.font_id == bold_font
+        && s.format.color == log_line_color(LogKind::Success, false)
+        && &job.text[s.byte_range.start.0..s.byte_range.end.0] == "2.00→1.00 MB (+50.0%)"));
     assert!(job
         .sections
         .iter()
