@@ -1,0 +1,388 @@
+export type AppTheme = 'light' | 'dark';
+export type OutputFormat = 'jpeg' | 'webp' | 'png';
+export type ArchiveFormat = 'cbz' | 'cbr';
+
+export const DEFAULT_MAX_WIDTH = 800;
+export const DEFAULT_MAX_HEIGHT = 1280;
+export const MIN_WIDTH = 240;
+export const MAX_WIDTH = 4320;
+export const MIN_HEIGHT = 320;
+export const MAX_HEIGHT = 7680;
+export const DEFAULT_QUALITY = 80;
+
+export interface NuframePrefs {
+  maxWidth: number;
+  maxHeight: number;
+  language: string;
+  theme: AppTheme;
+  defaultArchiveFormat: ArchiveFormat;
+  defaultImageFormat: OutputFormat;
+}
+
+export const DEFAULT_PREFS: NuframePrefs = {
+  maxWidth: DEFAULT_MAX_WIDTH,
+  maxHeight: DEFAULT_MAX_HEIGHT,
+  language: 'en',
+  theme: 'light',
+  defaultArchiveFormat: 'cbz',
+  defaultImageFormat: 'jpeg',
+};
+
+export interface MockArchiveEntry {
+  path: string;
+  bytes: number;
+  width?: number;
+  height?: number;
+  hasAlpha?: boolean;
+}
+
+export interface ComicQueueItem {
+  id: string;
+  name: string;
+  sourcePath: string;
+  origBytes: number;
+  format: ArchiveFormat;
+  entries: MockArchiveEntry[];
+  isRealFile?: boolean;
+}
+
+export interface ConversionOptions {
+  format: OutputFormat;
+  archiveFormat: ArchiveFormat;
+  quality: number;
+  lossless: boolean;
+  maxWidth: number;
+  maxHeight: number;
+  removeOsJunk: boolean;
+  flattenToRoot: boolean;
+  grayscale: boolean;
+}
+
+export interface ProcessedStats {
+  images: number;
+  resized: number;
+  flattened: number;
+  osJunkRemoved: number;
+  nonImagesRemoved: number;
+  grayscale: number;
+  issues: number;
+  cbrZipFallback: boolean;
+  details: Array<[string, string]>;
+}
+
+export interface ConsoleLine {
+  id: string;
+  kind: 'info' | 'success' | 'error';
+  text: string;
+  boldSpan?: string;
+}
+
+export interface DimensionValidationResult {
+  ok: boolean;
+  width?: number;
+  height?: number;
+  error?: string;
+}
+
+export function validateDimensions(widthRaw: string, heightRaw: string): DimensionValidationResult {
+  const wTrim = widthRaw.trim();
+  const hTrim = heightRaw.trim();
+  if (!/^\d+$/.test(wTrim)) {
+    return { ok: false, error: `Width must be a whole number (${MIN_WIDTH}–${MAX_WIDTH} px).` };
+  }
+  if (!/^\d+$/.test(hTrim)) {
+    return { ok: false, error: `Height must be a whole number (${MIN_HEIGHT}–${MAX_HEIGHT} px).` };
+  }
+  const width = Number(wTrim);
+  const height = Number(hTrim);
+  if (width < MIN_WIDTH || width > MAX_WIDTH) {
+    return { ok: false, error: `Width must be between ${MIN_WIDTH} and ${MAX_WIDTH} px.` };
+  }
+  if (height < MIN_HEIGHT || height > MAX_HEIGHT) {
+    return { ok: false, error: `Height must be between ${MIN_HEIGHT} and ${MAX_HEIGHT} px.` };
+  }
+  return { ok: true, width, height };
+}
+
+export function isSupportedComic(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  return lower.endsWith('.cbz') || lower.endsWith('.cbr');
+}
+
+export function isConvertibleImage(path: string): boolean {
+  const ext = path.split('.').pop()?.toLowerCase() ?? '';
+  return ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'tif', 'tiff', 'webp'].includes(ext);
+}
+
+export function isOsJunkEntry(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').toLowerCase();
+  if (normalized.startsWith('__macosx/') || normalized.includes('/__macosx/')) {
+    return true;
+  }
+  const fileName = normalized.split('/').pop() ?? normalized;
+  if (fileName.startsWith('._')) return true;
+  return [
+    '.ds_store',
+    'thumbs.db',
+    'desktop.ini',
+    'ehthumbs.db',
+    'ehthumbs_vista.db',
+    '.localized',
+  ].includes(fileName);
+}
+
+export function isInSubfolder(path: string): boolean {
+  return path.replace(/\\/g, '/').replace(/^\/+/, '').includes('/');
+}
+
+export function entryFileName(path: string): string {
+  const parts = path.replace(/\\/g, '/').split('/');
+  return parts[parts.length - 1] || path;
+}
+
+export function uniqueRootName(candidate: string, usedLower: Set<string>): string {
+  const key = candidate.toLowerCase();
+  if (!usedLower.has(key)) {
+    usedLower.add(key);
+    return candidate;
+  }
+  const dotIdx = candidate.lastIndexOf('.');
+  const stem = dotIdx > 0 ? candidate.slice(0, dotIdx) : candidate;
+  const ext = dotIdx > 0 ? candidate.slice(dotIdx) : '';
+  let counter = 1;
+  while (true) {
+    const next = `${stem}_${counter}${ext}`;
+    const nextKey = next.toLowerCase();
+    if (!usedLower.has(nextKey)) {
+      usedLower.add(nextKey);
+      return next;
+    }
+    counter += 1;
+  }
+}
+
+export function nonDestructiveOutputName(
+  sourceName: string,
+  archiveFormat: ArchiveFormat,
+  existingNames: Set<string>,
+): string {
+  const dotIdx = sourceName.lastIndexOf('.');
+  const stem = dotIdx > 0 ? sourceName.slice(0, dotIdx) : sourceName;
+  const candidate = `${stem}.${archiveFormat}`;
+  if (!existingNames.has(candidate.toLowerCase())) {
+    return candidate;
+  }
+  let idx = 1;
+  while (true) {
+    const alt = `${stem}-${idx}.${archiveFormat}`;
+    if (!existingNames.has(alt.toLowerCase())) {
+      return alt;
+    }
+    idx += 1;
+  }
+}
+
+/** Exact 4-level E-Ink grayscale quantization (0, 85, 170, 255) preserving alpha. */
+export function quantizeEInkGrayscale(r: number, g: number, b: number): number {
+  const y = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  return Math.floor((y * 3 + 127) / 255) * 85;
+}
+
+export function simulateArchiveConversion(
+  item: ComicQueueItem,
+  opts: ConversionOptions,
+  existingOutputs: Set<string>,
+): { newBytes: number; outputName: string; stats: ProcessedStats; flattenedPreview: string[] } {
+  let osJunkRemoved = 0;
+  let nonImagesRemoved = 0;
+  let flattened = 0;
+  let images = 0;
+  let resized = 0;
+  let grayscale = 0;
+  let newBytes = 256; // ZIP central directory overhead
+  const usedLower = new Set<string>();
+  const flattenedPreview: string[] = [];
+
+  for (const entry of item.entries) {
+    if (isOsJunkEntry(entry.path)) {
+      if (opts.removeOsJunk) {
+        osJunkRemoved += 1;
+        continue;
+      }
+      newBytes += Math.round(entry.bytes * 0.85);
+      continue;
+    }
+    if (!isConvertibleImage(entry.path)) {
+      if (opts.removeOsJunk) {
+        nonImagesRemoved += 1;
+        continue;
+      }
+      newBytes += Math.round(entry.bytes * 0.72);
+      continue;
+    }
+
+    images += 1;
+    let targetName = entry.path.replace(/\\/g, '/');
+    if (opts.flattenToRoot) {
+      if (isInSubfolder(targetName)) flattened += 1;
+      targetName = uniqueRootName(entryFileName(targetName), usedLower);
+    }
+    const stemDot = targetName.lastIndexOf('.');
+    const stem = stemDot > 0 ? targetName.slice(0, stemDot) : targetName;
+    const ext = opts.format === 'jpeg' ? 'jpg' : opts.format;
+    flattenedPreview.push(`${stem}.${ext}`);
+
+    const origW = entry.width ?? 1400;
+    const origH = entry.height ?? 2100;
+    let scale = 1;
+    if (origW > opts.maxWidth || origH > opts.maxHeight) {
+      scale = Math.min(opts.maxWidth / origW, opts.maxHeight / origH);
+      resized += 1;
+    }
+
+    // Estimate realistic compressed page size proportional to pixel count & codec
+    const pixelFactor = scale * scale;
+    let codecFactor = 0.42;
+    if (opts.format === 'jpeg') {
+      codecFactor = 0.16 + (opts.quality / 100) * 0.34;
+    } else if (opts.format === 'webp') {
+      codecFactor = opts.lossless ? 0.52 : 0.11 + (opts.quality / 100) * 0.25;
+    } else {
+      codecFactor = 0.68;
+    }
+    if (opts.grayscale) {
+      grayscale += 1;
+      codecFactor *= 0.62;
+    }
+    // Maximum DEFLATE-9 outer container gain
+    const zipFactor = 0.94;
+    newBytes += Math.max(4096, Math.round(entry.bytes * pixelFactor * codecFactor * zipFactor));
+  }
+
+  const outputName = nonDestructiveOutputName(item.name, opts.archiveFormat, existingOutputs);
+  const details: Array<[string, string]> = [];
+  let issues = 0;
+  if (images === 0) {
+    issues = 1;
+    details.push(['warning', 'No convertible image pages found in archive']);
+  }
+  const cbrZipFallback = opts.archiveFormat === 'cbr';
+  if (cbrZipFallback) {
+    details.push(['container', 'ZIP DEFLATE-9 (.cbr extension, no system rar)']);
+  }
+
+  return {
+    newBytes,
+    outputName,
+    flattenedPreview,
+    stats: {
+      images,
+      resized,
+      flattened,
+      osJunkRemoved,
+      nonImagesRemoved,
+      grayscale,
+      issues,
+      cbrZipFallback,
+      details,
+    },
+  };
+}
+
+export function formatCompactLogLine(
+  fileName: string,
+  origBytes: number,
+  newBytes: number,
+  stats: ProcessedStats,
+  format: OutputFormat,
+): ConsoleLine {
+  const pct = origBytes > 0 ? (100 * (origBytes - newBytes)) / origBytes : 0;
+  const sizeSpan = `${(origBytes / 1e6).toFixed(2)}→${(newBytes / 1e6).toFixed(2)} MB (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)`;
+  const parts = [`${stats.images} images (${format.toUpperCase()})`];
+  if (stats.resized > 0) parts.push(`${stats.resized} resized`);
+  if (stats.flattened > 0) parts.push(`${stats.flattened} flattened`);
+  const scrubbed = stats.osJunkRemoved + stats.nonImagesRemoved;
+  if (scrubbed > 0) parts.push(`${scrubbed} junk scrubbed`);
+  if (stats.grayscale > 0) parts.push(`${stats.grayscale} grayscale`);
+  if (stats.issues > 0) parts.push(`${stats.issues} issues`);
+  return {
+    id: `${fileName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    kind: stats.issues > 0 ? 'error' : 'success',
+    text: `✓ ${fileName}: ${sizeSpan} · ${parts.join(', ')}`,
+    boldSpan: sizeSpan,
+  };
+}
+
+export function formatBatchSummaryLine(
+  successCount: number,
+  totalCount: number,
+  totalOrigBytes: number,
+  totalNewBytes: number,
+): ConsoleLine {
+  const savedBytes = totalOrigBytes - totalNewBytes;
+  const savedMb = savedBytes / 1e6;
+  const pct = totalOrigBytes > 0 ? (100 * savedBytes) / totalOrigBytes : 0;
+  const boldSpan =
+    savedMb >= 0
+      ? `Saved ${savedMb.toFixed(2)} MB (${pct.toFixed(1)}%)`
+      : `+${(-savedMb).toFixed(2)} MB (${pct.toFixed(1)}%)`;
+  return {
+    id: `summary-${Date.now()}`,
+    kind: successCount > 0 ? 'success' : 'error',
+    text: `${successCount} out of ${totalCount} successfully converted - ${boldSpan}`,
+    boldSpan,
+  };
+}
+
+export const DEMO_COMICS: ComicQueueItem[] = [
+  {
+    id: 'demo-1',
+    name: 'Harbor_Tales_01.cbz',
+    sourcePath: '~/Comics/Harbor_Tales_01.cbz',
+    origBytes: 18_400_000,
+    format: 'cbz',
+    entries: [
+      { path: 'Issue_01/00_cover.png', bytes: 2_600_000, width: 1600, height: 2400, hasAlpha: true },
+      { path: 'Issue_01/ch1/01.jpg', bytes: 2_100_000, width: 1400, height: 2100 },
+      { path: 'Issue_01/ch1/02.jpg', bytes: 2_050_000, width: 1400, height: 2100 },
+      { path: 'Issue_01/ch1/03.jpg', bytes: 2_250_000, width: 1400, height: 2100 },
+      { path: 'Issue_01/ch2/01.jpg', bytes: 2_300_000, width: 1400, height: 2100 },
+      { path: 'Issue_01/ch2/02.png', bytes: 3_100_000, width: 1600, height: 2400 },
+      { path: 'Issue_01/ch2/03.jpg', bytes: 3_940_000, width: 1800, height: 2700 },
+      { path: '__MACOSX/._00_cover.png', bytes: 4_096 },
+      { path: 'Issue_01/.DS_Store', bytes: 6_148 },
+      { path: 'Issue_01/ComicInfo.xml', bytes: 49_756 },
+    ],
+  },
+  {
+    id: 'demo-2',
+    name: 'Foghorn_Noir_04.cbr',
+    sourcePath: '~/Comics/Foghorn_Noir_04.cbr',
+    origBytes: 14_200_000,
+    format: 'cbr',
+    entries: [
+      { path: 'pages/p001.jpg', bytes: 2_400_000, width: 1500, height: 2250 },
+      { path: 'pages/p002.jpg', bytes: 2_350_000, width: 1500, height: 2250 },
+      { path: 'pages/p003.jpg', bytes: 2_450_000, width: 1500, height: 2250 },
+      { path: 'pages/p004.jpg', bytes: 2_300_000, width: 1500, height: 2250 },
+      { path: 'pages/p005.jpg', bytes: 2_320_000, width: 1500, height: 2250 },
+      { path: 'pages/p006.jpg', bytes: 2_360_000, width: 780, height: 1180 },
+      { path: 'pages/Thumbs.db', bytes: 12_288 },
+      { path: 'desktop.ini', bytes: 7_712 },
+    ],
+  },
+  {
+    id: 'demo-3',
+    name: 'North_Atlantic_Sketches.cbz',
+    sourcePath: '~/Comics/North_Atlantic_Sketches.cbz',
+    origBytes: 9_600_000,
+    format: 'cbz',
+    entries: [
+      { path: 'cover.png', bytes: 2_100_000, width: 1200, height: 1800, hasAlpha: true },
+      { path: '01.png', bytes: 2_500_000, width: 1200, height: 1800 },
+      { path: '02.png', bytes: 2_400_000, width: 1200, height: 1800 },
+      { path: '03.png', bytes: 2_590_000, width: 760, height: 1120 },
+      { path: 'readme.txt', bytes: 10_000 },
+    ],
+  },
+];

@@ -1,0 +1,51 @@
+import cargoToml from '../../Cargo.toml?raw';
+import buildRs from '../../build.rs?raw';
+import libRs from '../lib.rs?raw';
+import mainRs from '../main.rs?raw';
+import typesRs from '../types.rs?raw';
+import imagingRs from '../imaging.rs?raw';
+import archiveRs from '../archive.rs?raw';
+import pipelineRs from '../pipeline.rs?raw';
+import menuRs from '../menu.rs?raw';
+import i18nModRs from '../i18n/mod.rs?raw';
+import appModRs from '../app/mod.rs?raw';
+import appThemeRs from '../app/theme.rs?raw';
+import appDialogsRs from '../app/dialogs.rs?raw';
+import appConsoleRs from '../app/console.rs?raw';
+import readmeMd from '../../README.md?raw';
+import changelogMd from '../../CHANGELOG.md?raw';
+import skillMd from '../../SKILL.md?raw';
+import userGuideMd from '../../USER_GUIDE.md?raw';
+import corpusTestsRs from '../../tests/corpus_tests.rs?raw';
+import corpusMd from '../../tests/corpus/CORPUS.md?raw';
+import corpusLicenseMd from '../../tests/corpus/LICENSE-CORPUS.md?raw';
+
+export interface RepoFileEntry {
+  path: string;
+  group: 'Rust Core' | 'Rust GUI' | 'Documentation' | 'Build';
+  content: string;
+}
+
+export const REPO_FILES: RepoFileEntry[] = [
+  { path: 'Cargo.toml', group: 'Build', content: cargoToml },
+  { path: 'build.rs', group: 'Build', content: buildRs },
+  { path: 'src/lib.rs', group: 'Rust Core', content: libRs },
+  { path: 'src/main.rs', group: 'Rust Core', content: mainRs },
+  { path: 'src/types.rs', group: 'Rust Core', content: typesRs },
+  { path: 'src/imaging.rs', group: 'Rust Core', content: imagingRs },
+  { path: 'src/archive.rs', group: 'Rust Core', content: archiveRs },
+  { path: 'src/pipeline.rs', group: 'Rust Core', content: pipelineRs },
+  { path: 'src/menu.rs', group: 'Rust Core', content: menuRs },
+  { path: 'src/i18n/mod.rs', group: 'Rust Core', content: i18nModRs },
+  { path: 'tests/corpus_tests.rs', group: 'Rust Core', content: corpusTestsRs },
+  { path: 'src/app/mod.rs', group: 'Rust GUI', content: appModRs },
+  { path: 'src/app/theme.rs', group: 'Rust GUI', content: appThemeRs },
+  { path: 'src/app/dialogs.rs', group: 'Rust GUI', content: appDialogsRs },
+  { path: 'src/app/console.rs', group: 'Rust GUI', content: appConsoleRs },
+  { path: 'README.md', group: 'Documentation', content: readmeMd },
+  { path: 'CHANGELOG.md', group: 'Documentation', content: changelogMd },
+  { path: 'SKILL.md', group: 'Documentation', content: skillMd },
+  { path: 'USER_GUIDE.md', group: 'Documentation', content: userGuideMd },
+  { path: 'tests/corpus/CORPUS.md', group: 'Documentation', content: corpusMd },
+  { path: 'tests/corpus/LICENSE-CORPUS.md', group: 'Documentation', content: corpusLicenseMd },
+];

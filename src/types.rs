@@ -1,0 +1,364 @@
+use crate::i18n::{self, Language};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub const DEFAULT_MAX_WIDTH: u32 = 800;
+pub const DEFAULT_MAX_HEIGHT: u32 = 1280;
+pub const MIN_WIDTH: u32 = 240;
+pub const MAX_WIDTH: u32 = 4320;
+pub const MIN_HEIGHT: u32 = 320;
+pub const MAX_HEIGHT: u32 = 7680;
+pub const DEFAULT_QUALITY: f32 = 80.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum AppTheme {
+    #[default]
+    Light,
+    Dark,
+}
+
+impl AppTheme {
+    pub const ALL: [Self; 2] = [Self::Light, Self::Dark];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    pub const fn is_dark(self) -> bool {
+        matches!(self, Self::Dark)
+    }
+
+    pub fn from_key(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "light" | "paper" | "eink-light" | "e-ink-light" => Some(Self::Light),
+            "dark" | "inverted" | "eink-dark" | "e-ink-dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+
+    pub fn label(self, lang: Language) -> &'static str {
+        match self {
+            Self::Light => lang.theme_light_label(),
+            Self::Dark => lang.theme_dark_label(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum OutputFormat {
+    #[default]
+    Jpeg,
+    Webp,
+    Png,
+}
+
+impl OutputFormat {
+    pub const ALL: [Self; 3] = [Self::Jpeg, Self::Webp, Self::Png];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpeg",
+            Self::Webp => "webp",
+            Self::Png => "png",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Jpeg => "JPEG",
+            Self::Webp => "WebP",
+            Self::Png => "PNG",
+        }
+    }
+
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpg",
+            Self::Webp => "webp",
+            Self::Png => "png",
+        }
+    }
+
+    pub const fn mime_type(self) -> &'static str {
+        match self {
+            Self::Jpeg => "image/jpeg",
+            Self::Webp => "image/webp",
+            Self::Png => "image/png",
+        }
+    }
+
+    pub fn from_key(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "jpeg" | "jpg" => Some(Self::Jpeg),
+            "webp" => Some(Self::Webp),
+            "png" => Some(Self::Png),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ArchiveFormat {
+    #[default]
+    Cbz,
+    Cbr,
+}
+
+impl ArchiveFormat {
+    pub const ALL: [Self; 2] = [Self::Cbz, Self::Cbr];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Cbz => "cbz",
+            Self::Cbr => "cbr",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Cbz => ".cbz (ZIP)",
+            Self::Cbr => ".cbr",
+        }
+    }
+
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Cbz => "cbz",
+            Self::Cbr => "cbr",
+        }
+    }
+
+    pub fn from_key(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "cbz" | "zip" => Some(Self::Cbz),
+            "cbr" | "rar" => Some(Self::Cbr),
+            _ => None,
+        }
+    }
+}
+
+pub type Entry = (String, Vec<u8>, bool);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    pub format: OutputFormat,
+    pub archive_format: ArchiveFormat,
+    pub quality: f32,
+    pub lossless: bool,
+    pub limits: Option<(u32, u32)>,
+    pub remove_os_junk: bool,
+    pub flatten_to_root: bool,
+    pub grayscale: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            format: OutputFormat::Jpeg,
+            archive_format: ArchiveFormat::Cbz,
+            quality: DEFAULT_QUALITY,
+            lossless: false,
+            limits: Some((DEFAULT_MAX_WIDTH, DEFAULT_MAX_HEIGHT)),
+            remove_os_junk: true,
+            flatten_to_root: true,
+            grayscale: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub images: usize,
+    pub resized: usize,
+    pub flattened: usize,
+    pub os_junk_removed: usize,
+    pub non_images_removed: usize,
+    pub grayscale: usize,
+    pub issues: usize,
+    pub cbr_zip_fallback: bool,
+    pub details: Vec<(String, String)>,
+}
+
+impl Stats {
+    pub fn total_scrubbed(&self) -> usize {
+        self.os_junk_removed + self.non_images_removed
+    }
+
+    pub fn add_detail(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        self.details.push((key.into(), value.into()));
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prefs {
+    pub max_width: u32,
+    pub max_height: u32,
+    pub language: Language,
+    pub theme: AppTheme,
+    pub default_archive_format: ArchiveFormat,
+    pub default_image_format: OutputFormat,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            max_width: DEFAULT_MAX_WIDTH,
+            max_height: DEFAULT_MAX_HEIGHT,
+            language: i18n::detect_system_language(),
+            theme: AppTheme::Light,
+            default_archive_format: ArchiveFormat::Cbz,
+            default_image_format: OutputFormat::Jpeg,
+        }
+    }
+}
+
+pub fn validate_dimensions(width_raw: &str, height_raw: &str) -> Result<(u32, u32), String> {
+    let w: u32 = width_raw
+        .trim()
+        .parse()
+        .map_err(|_| format!("Width must be a whole number ({MIN_WIDTH}–{MAX_WIDTH} px)."))?;
+    let h: u32 = height_raw
+        .trim()
+        .parse()
+        .map_err(|_| format!("Height must be a whole number ({MIN_HEIGHT}–{MAX_HEIGHT} px)."))?;
+    if !(MIN_WIDTH..=MAX_WIDTH).contains(&w) {
+        return Err(format!("Width must be between {MIN_WIDTH} and {MAX_WIDTH} px."));
+    }
+    if !(MIN_HEIGHT..=MAX_HEIGHT).contains(&h) {
+        return Err(format!("Height must be between {MIN_HEIGHT} and {MAX_HEIGHT} px."));
+    }
+    Ok((w, h))
+}
+
+pub fn is_supported_comic(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "cbz" | "cbr"
+    )
+}
+
+pub fn is_safe_archive_path(raw: &str) -> bool {
+    if raw.is_empty() || raw.starts_with('/') || raw.starts_with('\\') {
+        return false;
+    }
+    if raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':' {
+        return false;
+    }
+    !raw.split(['/', '\\']).any(|seg| seg == "..")
+}
+
+pub fn resolve_settings_path() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME").map(|h| {
+            PathBuf::from(h)
+                .join("Library")
+                .join("Application Support")
+                .join("Nuframe")
+                .join("settings.cfg")
+        })
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("APPDATA")
+            .or_else(|| std::env::var_os("LOCALAPPDATA"))
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(|r| PathBuf::from(r).join("Nuframe").join("settings.cfg"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+            return Some(PathBuf::from(xdg).join("nuframe").join("settings.cfg"));
+        }
+        std::env::var_os("HOME").map(|h| {
+            PathBuf::from(h)
+                .join(".config")
+                .join("nuframe")
+                .join("settings.cfg")
+        })
+    }
+}
+
+pub fn parse_prefs(content: &str) -> Prefs {
+    let mut prefs = Prefs::default();
+    let mut pending_w = None;
+    let mut pending_h = None;
+    for raw_line in content.lines() {
+        let line = raw_line.trim().trim_end_matches('\r');
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = v.trim();
+        match key {
+            "max_width" => pending_w = val.parse::<u32>().ok(),
+            "max_height" => pending_h = val.parse::<u32>().ok(),
+            "language" => {
+                if let Some(lang) = Language::from_code(val) {
+                    prefs.language = lang;
+                }
+            }
+            "theme" => {
+                if let Some(theme) = AppTheme::from_key(val) {
+                    prefs.theme = theme;
+                }
+            }
+            "archive_format" => {
+                if let Some(fmt) = ArchiveFormat::from_key(val) {
+                    prefs.default_archive_format = fmt;
+                }
+            }
+            "image_format" => {
+                if let Some(fmt) = OutputFormat::from_key(val) {
+                    prefs.default_image_format = fmt;
+                }
+            }
+            _ => {}
+        }
+    }
+    if let (Some(w), Some(h)) = (pending_w, pending_h) {
+        if (MIN_WIDTH..=MAX_WIDTH).contains(&w) && (MIN_HEIGHT..=MAX_HEIGHT).contains(&h) {
+            prefs.max_width = w;
+            prefs.max_height = h;
+        }
+    }
+    prefs
+}
+
+pub fn serialize_prefs(prefs: &Prefs) -> String {
+    format!(
+        "max_width={}\nmax_height={}\nlanguage={}\ntheme={}\narchive_format={}\nimage_format={}\n",
+        prefs.max_width,
+        prefs.max_height,
+        prefs.language.code(),
+        prefs.theme.key(),
+        prefs.default_archive_format.key(),
+        prefs.default_image_format.key(),
+    )
+}
+
+pub fn load_prefs(path: &Path) -> Prefs {
+    fs::read_to_string(path)
+        .map(|s| parse_prefs(&s))
+        .unwrap_or_default()
+}
+
+pub fn save_prefs(path: &Path, prefs: &Prefs) -> anyhow::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, serialize_prefs(prefs))?;
+    Ok(())
+}
