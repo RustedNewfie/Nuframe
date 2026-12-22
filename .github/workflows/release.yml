@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.92"
+          toolchain: "1.95"
           targets: aarch64-apple-darwin,x86_64-apple-darwin
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.92"
+          toolchain: "1.95"
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Run pre-release verification gates
@@ -192,7 +192,7 @@ jobs:
             desktop-file-utils file curl
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.92"
+          toolchain: "1.95"
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Run pre-release verification gates
