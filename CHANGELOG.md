@@ -1,10 +1,13 @@
 # Changelog
 
-All notable changes to **Nuframe — CBR/CBZ Comic Optimizer** are documented in this file.
+All notable changes to **Nuframe - CBR/CBZ Comic Optimizer** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+- Unified `README.md` and `USER_GUIDE.md` with the Nuflow/Nufolio documentation template (title, banner, nav links and badges, Features/Requirements/Tests/Safety/Repository structure/Documentation/License/Author sections; numbered user-guide sections with per-platform installation options).
 
 ### Fixed
 - Committed `Cargo.lock` and `package-lock.json` so CI/release `--locked` and `npm ci` builds can run; aligned `esbuild` to `^0.27` for Vite 8 peer compatibility.
