@@ -31,7 +31,7 @@ Open **Settings** from the top bar to persist your preferences in `settings.cfg`
 - **macOS (3 DMGs)**: Open `Nuframe-0.0.1-universal.dmg`, `Nuframe-0.0.1-apple-silicon.dmg`, or `Nuframe-0.0.1-intel.dmg` and drag **Nuframe.app** into **Applications**.
 - **Windows (x64)**: Run `Nuframe-0.0.1-windows-x64-setup.exe` (Inno Setup) or extract `Nuframe-0.0.1-windows-x64-portable.zip`.
 - **Linux (AppImage)**: Make `Nuframe-0.0.1-linux-x86_64.AppImage` or `Nuframe-0.0.1-linux-aarch64.AppImage` executable (`chmod +x`) and launch it.
-- **First-launch notes**: On macOS (ad-hoc signed), right-click `Nuframe.app` → **Open** or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app`. On Windows (unsigned), click **More info** → **Run anyway**. Verify downloads against `SHA256SUMS.txt` or per-file `*.sha256`.
+- **First-launch notes**: On macOS (ad-hoc signed), if Gatekeeper blocks the first launch, open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nuframe message (on macOS 15+ the old right-click → **Open** shortcut no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal. On Windows (unsigned), click **More info** → **Run anyway**. Verify downloads against `SHA256SUMS.txt` or per-file `*.sha256`.
 
 ## Testing & Sample Corpus
 

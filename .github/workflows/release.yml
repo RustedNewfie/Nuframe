@@ -260,7 +260,7 @@ jobs:
 
 ### Install Notes
 
-- **macOS (ad-hoc signed)**: If Gatekeeper blocks first launch, right-click `Nuframe.app` → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app`.
+- **macOS (ad-hoc signed)**: If Gatekeeper blocks first launch, open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nuframe message (on macOS 15+ right-click → **Open** no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
 - **Windows (unsigned)**: If SmartScreen warns, click **More info** → **Run anyway**.
 - **Linux (AppImage)**: Run `chmod +x Nuframe-*.AppImage` before launching.
 EOF
