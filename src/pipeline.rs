@@ -31,8 +31,11 @@ pub fn process_comic(
         bail!("Archive is empty: {}", source_path.display());
     }
 
-    let (mut entries, os_junk_removed, non_images_removed, flattened) =
-        scrub_and_flatten_entries(raw_entries, settings.remove_os_junk, settings.flatten_to_root);
+    let (mut entries, os_junk_removed, non_images_removed, flattened) = scrub_and_flatten_entries(
+        raw_entries,
+        settings.remove_os_junk,
+        settings.flatten_to_root,
+    );
 
     let mut stats = Stats {
         os_junk_removed,

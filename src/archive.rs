@@ -26,7 +26,12 @@ pub fn is_os_junk_entry(path: &str) -> bool {
     }
     matches!(
         file_name,
-        ".ds_store" | "thumbs.db" | "desktop.ini" | "ehthumbs.db" | "ehthumbs_vista.db" | ".localized"
+        ".ds_store"
+            | "thumbs.db"
+            | "desktop.ini"
+            | "ehthumbs.db"
+            | "ehthumbs_vista.db"
+            | ".localized"
     )
 }
 
@@ -122,7 +127,8 @@ pub fn read_comic_entries(path: &Path) -> Result<Vec<Entry>> {
 
 fn read_zip_entries(path: &Path) -> Result<Vec<Entry>> {
     let file = File::open(path).with_context(|| format!("Open {}", path.display()))?;
-    let mut archive = ZipArchive::new(file).with_context(|| format!("Read ZIP {}", path.display()))?;
+    let mut archive =
+        ZipArchive::new(file).with_context(|| format!("Read ZIP {}", path.display()))?;
     let mut entries = Vec::with_capacity(archive.len());
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
@@ -195,11 +201,7 @@ fn collect_dir_entries(root: &Path, dir: &Path, out: &mut Vec<Entry>) -> Result<
 /// When `.cbr` is requested and the system `rar` binary is available, builds a native RAR archive;
 /// otherwise writes a maximum-compression ZIP-Deflate-9 archive with the `.cbr` extension and
 /// returns `used_zip_fallback = true`.
-pub fn write_comic_archive(
-    dest: &Path,
-    entries: &[Entry],
-    format: ArchiveFormat,
-) -> Result<bool> {
+pub fn write_comic_archive(dest: &Path, entries: &[Entry], format: ArchiveFormat) -> Result<bool> {
     if format == ArchiveFormat::Cbr && try_write_rar_archive(dest, entries).is_ok() {
         return Ok(false);
     }
@@ -294,6 +296,6 @@ pub fn scrub_and_flatten_entries(
         };
         kept.push((target_name, bytes, false));
     }
-    kept.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+    kept.sort_by_key(|a| a.0.to_ascii_lowercase());
     (kept, os_junk_removed, non_images_removed, flattened)
 }

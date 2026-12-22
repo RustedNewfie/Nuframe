@@ -50,7 +50,9 @@ pub fn install_native_menu(
     menu.append(&file_menu).ok()?;
 
     let edit_menu = Submenu::new("Edit", true);
-    edit_menu.append(&PredefinedMenuItem::select_all(None)).ok()?;
+    edit_menu
+        .append(&PredefinedMenuItem::select_all(None))
+        .ok()?;
     edit_menu.append(&PredefinedMenuItem::copy(None)).ok()?;
     menu.append(&edit_menu).ok()?;
 

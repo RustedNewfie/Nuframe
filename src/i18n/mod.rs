@@ -423,10 +423,13 @@ impl Translations {
             log_issues: "issues",
             tooltip_add_comics: "Add one or more .cbz / .cbr comic archives to the queue",
             tooltip_output_folder: "Choose the destination folder for optimized archives",
-            tooltip_image_format: "JPEG (default, white alpha), WebP (lossy/lossless), or PNG (RGBA)",
+            tooltip_image_format:
+                "JPEG (default, white alpha), WebP (lossy/lossless), or PNG (RGBA)",
             tooltip_quality: "Encoding quality for JPEG or lossy WebP (default 80)",
-            tooltip_archive_format: "Save as .cbz (ZIP DEFLATE-9) or .cbr (uses system rar if available)",
-            tooltip_os_junk: "Scrub .DS_Store, __MACOSX, Thumbs.db, desktop.ini, and non-image trash",
+            tooltip_archive_format:
+                "Save as .cbz (ZIP DEFLATE-9) or .cbr (uses system rar if available)",
+            tooltip_os_junk:
+                "Scrub .DS_Store, __MACOSX, Thumbs.db, desktop.ini, and non-image trash",
             tooltip_flatten: "Move all page images from nested subfolders into the archive root",
             tooltip_grayscale: "Quantize luminance to 0, 85, 170, 255 preserving alpha",
             tooltip_preview: "Run the real pipeline in temp storage without writing output files",

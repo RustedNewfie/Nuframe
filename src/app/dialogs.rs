@@ -25,13 +25,45 @@ pub fn made_with_layout_job(
     };
     if let Some(ch) = marker {
         if let Some((before, after)) = label.split_once(ch) {
-            job.append(before, 0.0, egui::TextFormat { font_id: font.clone(), color: text_color, ..Default::default() });
-            job.append(&ch.to_string(), 0.0, egui::TextFormat { font_id: font.clone(), color: heart_color, ..Default::default() });
-            job.append(after, 0.0, egui::TextFormat { font_id: font, color: text_color, ..Default::default() });
+            job.append(
+                before,
+                0.0,
+                egui::TextFormat {
+                    font_id: font.clone(),
+                    color: text_color,
+                    ..Default::default()
+                },
+            );
+            job.append(
+                &ch.to_string(),
+                0.0,
+                egui::TextFormat {
+                    font_id: font.clone(),
+                    color: heart_color,
+                    ..Default::default()
+                },
+            );
+            job.append(
+                after,
+                0.0,
+                egui::TextFormat {
+                    font_id: font,
+                    color: text_color,
+                    ..Default::default()
+                },
+            );
             return job;
         }
     }
-    job.append(label, 0.0, egui::TextFormat { font_id: font, color: text_color, ..Default::default() });
+    job.append(
+        label,
+        0.0,
+        egui::TextFormat {
+            font_id: font,
+            color: text_color,
+            ..Default::default()
+        },
+    );
     job
 }
 
@@ -58,7 +90,11 @@ impl NuframeApp {
                     }
                     ui.heading(tr.app_title);
                 });
-                ui.label(format!("{} {}", tr.label_version, env!("CARGO_PKG_VERSION")));
+                ui.label(format!(
+                    "{} {}",
+                    tr.label_version,
+                    env!("CARGO_PKG_VERSION")
+                ));
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.label(tr.label_website);
@@ -110,9 +146,13 @@ impl NuframeApp {
                     ui.heading(tr.label_max_dimensions);
                 });
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.settings_width).desired_width(65.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.settings_width).desired_width(65.0),
+                    );
                     ui.label("×");
-                    ui.add(egui::TextEdit::singleline(&mut self.settings_height).desired_width(65.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.settings_height).desired_width(65.0),
+                    );
                     ui.label("px");
                 });
                 ui.add_space(8.0);
@@ -135,7 +175,8 @@ impl NuframeApp {
                                 let clicked = ui
                                     .horizontal(|ui| {
                                         paint_flag_icon(ui, candidate);
-                                        ui.selectable_label(selected, candidate.native_name()).clicked()
+                                        ui.selectable_label(selected, candidate.native_name())
+                                            .clicked()
                                     })
                                     .inner;
                                 if clicked {
@@ -172,13 +213,22 @@ impl NuframeApp {
                 if let Err(err) = &live_check {
                     ui.colored_label(log_line_color(LogKind::Error, self.theme.is_dark()), err);
                 } else if let Some((ok, msg)) = &self.settings_status {
-                    let kind = if *ok { LogKind::Success } else { LogKind::Error };
+                    let kind = if *ok {
+                        LogKind::Success
+                    } else {
+                        LogKind::Error
+                    };
                     ui.colored_label(log_line_color(kind, self.theme.is_dark()), msg);
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
-                        .add(primary_icon_button(None, tr.btn_save_default, ui, live_check.is_ok()))
+                        .add(primary_icon_button(
+                            None,
+                            tr.btn_save_default,
+                            ui,
+                            live_check.is_ok(),
+                        ))
                         .clicked()
                     {
                         if let Ok((w, h)) = live_check {

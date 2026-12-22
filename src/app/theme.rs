@@ -18,11 +18,7 @@ pub struct AppIcons {
     pub sparkles: egui::TextureHandle,
 }
 
-fn load_icon_texture(
-    ctx: &egui::Context,
-    name: &str,
-    png_bytes: &[u8],
-) -> egui::TextureHandle {
+fn load_icon_texture(ctx: &egui::Context, name: &str, png_bytes: &[u8]) -> egui::TextureHandle {
     let decoded = image::load_from_memory(png_bytes)
         .expect("bundled Lucide PNG icon must decode")
         .to_rgba8();
@@ -35,18 +31,58 @@ impl AppIcons {
     pub fn load(ctx: &egui::Context) -> Self {
         Self {
             book: load_icon_texture(ctx, "book", include_bytes!("../../assets/icons/book.png")),
-            settings: load_icon_texture(ctx, "settings", include_bytes!("../../assets/icons/settings.png")),
+            settings: load_icon_texture(
+                ctx,
+                "settings",
+                include_bytes!("../../assets/icons/settings.png"),
+            ),
             about: load_icon_texture(ctx, "about", include_bytes!("../../assets/icons/about.png")),
-            add_files: load_icon_texture(ctx, "add_files", include_bytes!("../../assets/icons/add_files.png")),
+            add_files: load_icon_texture(
+                ctx,
+                "add_files",
+                include_bytes!("../../assets/icons/add_files.png"),
+            ),
             clear: load_icon_texture(ctx, "clear", include_bytes!("../../assets/icons/clear.png")),
-            image_resizer: load_icon_texture(ctx, "image_resizer", include_bytes!("../../assets/icons/image_resizer.png")),
-            layout: load_icon_texture(ctx, "layout", include_bytes!("../../assets/icons/layout.png")),
-            folder: load_icon_texture(ctx, "folder", include_bytes!("../../assets/icons/folder.png")),
-            preview: load_icon_texture(ctx, "preview", include_bytes!("../../assets/icons/preview.png")),
-            compress: load_icon_texture(ctx, "compress", include_bytes!("../../assets/icons/compress.png")),
-            translate: load_icon_texture(ctx, "translate", include_bytes!("../../assets/icons/translate.png")),
-            sliders: load_icon_texture(ctx, "sliders", include_bytes!("../../assets/icons/sliders.png")),
-            sparkles: load_icon_texture(ctx, "sparkles", include_bytes!("../../assets/icons/sparkles.png")),
+            image_resizer: load_icon_texture(
+                ctx,
+                "image_resizer",
+                include_bytes!("../../assets/icons/image_resizer.png"),
+            ),
+            layout: load_icon_texture(
+                ctx,
+                "layout",
+                include_bytes!("../../assets/icons/layout.png"),
+            ),
+            folder: load_icon_texture(
+                ctx,
+                "folder",
+                include_bytes!("../../assets/icons/folder.png"),
+            ),
+            preview: load_icon_texture(
+                ctx,
+                "preview",
+                include_bytes!("../../assets/icons/preview.png"),
+            ),
+            compress: load_icon_texture(
+                ctx,
+                "compress",
+                include_bytes!("../../assets/icons/compress.png"),
+            ),
+            translate: load_icon_texture(
+                ctx,
+                "translate",
+                include_bytes!("../../assets/icons/translate.png"),
+            ),
+            sliders: load_icon_texture(
+                ctx,
+                "sliders",
+                include_bytes!("../../assets/icons/sliders.png"),
+            ),
+            sparkles: load_icon_texture(
+                ctx,
+                "sparkles",
+                include_bytes!("../../assets/icons/sparkles.png"),
+            ),
         }
     }
 }
@@ -76,12 +112,10 @@ pub fn load_app_fonts(ctx: &egui::Context) {
         .entry(egui::FontFamily::Proportional)
         .or_default()
         .splice(0..0, ["BitterRegular".into(), "DejaVuFallback".into()]);
-    fonts
-        .families
-        .insert(
-            egui::FontFamily::Name("BitterBold".into()),
-            vec!["BitterBold".into(), "DejaVuFallback".into()],
-        );
+    fonts.families.insert(
+        egui::FontFamily::Name("BitterBold".into()),
+        vec!["BitterBold".into(), "DejaVuFallback".into()],
+    );
     ctx.set_fonts(fonts);
 }
 

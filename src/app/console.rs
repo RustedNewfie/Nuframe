@@ -58,7 +58,12 @@ pub fn format_compact_log_lines(
         _ => None,
     };
 
-    let mut parts = vec![format!("{} {} ({})", s.images, tr.log_images, format.label())];
+    let mut parts = vec![format!(
+        "{} {} ({})",
+        s.images,
+        tr.log_images,
+        format.label()
+    )];
     if s.resized > 0 {
         parts.push(format!("{} {}", s.resized, tr.log_resized));
     }

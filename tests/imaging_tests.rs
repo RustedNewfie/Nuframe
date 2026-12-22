@@ -47,7 +47,9 @@ fn jpeg_composites_transparency_onto_white() {
         },
     )
     .expect("JPEG encode must succeed");
-    let decoded = image::load_from_memory(&bytes).expect("JPEG decode").to_rgb8();
+    let decoded = image::load_from_memory(&bytes)
+        .expect("JPEG decode")
+        .to_rgb8();
     let p = decoded.get_pixel(0, 0);
     assert!(p[0] > 240 && p[1] > 240 && p[2] > 240);
 }
