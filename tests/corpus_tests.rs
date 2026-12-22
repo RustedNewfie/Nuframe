@@ -27,14 +27,23 @@ const EXPECTED_CBR: &[&str] = &["atlantic_zip_disguised.cbr"];
 #[test]
 fn corpus_inventory_and_license_docs_exist() {
     let root = corpus_root();
-    assert!(root.join("LICENSE-CORPUS.md").is_file(), "missing LICENSE-CORPUS.md");
+    assert!(
+        root.join("LICENSE-CORPUS.md").is_file(),
+        "missing LICENSE-CORPUS.md"
+    );
     assert!(root.join("CORPUS.md").is_file(), "missing CORPUS.md");
 
     for name in EXPECTED_CBZ {
-        assert!(root.join("cbz").join(name).is_file(), "missing cbz fixture: {name}");
+        assert!(
+            root.join("cbz").join(name).is_file(),
+            "missing cbz fixture: {name}"
+        );
     }
     for name in EXPECTED_CBR {
-        assert!(root.join("cbr").join(name).is_file(), "missing cbr fixture: {name}");
+        assert!(
+            root.join("cbr").join(name).is_file(),
+            "missing cbr fixture: {name}"
+        );
     }
 }
 
@@ -55,7 +64,10 @@ fn corpus_nested_junk_cbz_flattens_collides_and_scrubs() {
 
     let res = process_comic(&src, Some(out_dir.path()), settings, false).unwrap();
     assert_eq!(res.stats.images, 3);
-    assert_eq!(res.stats.resized, 2, "only the 2 oversized images should resize");
+    assert_eq!(
+        res.stats.resized, 2,
+        "only the 2 oversized images should resize"
+    );
     assert_eq!(res.stats.flattened, 3);
     assert_eq!(res.stats.os_junk_removed, 2);
     assert_eq!(res.stats.non_images_removed, 1);
@@ -90,7 +102,11 @@ fn corpus_alpha_and_eink_grayscale_preserve_levels_with_png_and_lossless_webp() 
     let png_entries = read_comic_entries(&png_res.output_path).unwrap();
     let grad = image::load_from_memory(&png_entries[1].1).unwrap();
     for px in grad.to_rgba8().pixels() {
-        assert!([0u8, 85, 170, 255].contains(&px[0]), "unexpected gray level: {}", px[0]);
+        assert!(
+            [0u8, 85, 170, 255].contains(&px[0]),
+            "unexpected gray level: {}",
+            px[0]
+        );
         assert_eq!(px[0], px[1]);
         assert_eq!(px[1], px[2]);
     }
@@ -170,7 +186,10 @@ fn corpus_mixed_formats_flat_small_empty_and_cbr_fixture() {
     assert_eq!(cbr.stats.images, 2);
     assert_eq!(cbr.stats.flattened, 2);
     assert_eq!(cbr.stats.os_junk_removed, 1);
-    assert_eq!(cbr.output_path.extension().and_then(|e| e.to_str()), Some("cbr"));
+    assert_eq!(
+        cbr.output_path.extension().and_then(|e| e.to_str()),
+        Some("cbr")
+    );
     let cbr_entries = read_comic_entries(&cbr.output_path).unwrap();
     let img = image::load_from_memory(&cbr_entries[0].1).unwrap();
     let (w, h) = img.dimensions();
@@ -183,7 +202,10 @@ fn optional_external_corpus_dir_dry_run() {
         return;
     };
     let path = Path::new(&dir);
-    assert!(path.is_dir(), "NUFRAME_CORPUS_DIR is not a directory: {dir}");
+    assert!(
+        path.is_dir(),
+        "NUFRAME_CORPUS_DIR is not a directory: {dir}"
+    );
     for entry in fs::read_dir(path).unwrap().filter_map(|e| e.ok()) {
         let p = entry.path();
         let ext = p
@@ -194,7 +216,13 @@ fn optional_external_corpus_dir_dry_run() {
         if ext == "cbz" || ext == "cbr" {
             let res = process_comic(&p, None, Settings::default(), true)
                 .unwrap_or_else(|e| panic!("failed on {}: {e}", p.display()));
-            println!("OK {} ({} -> {} bytes, {} images)", p.display(), res.orig_bytes, res.new_bytes, res.stats.images);
+            println!(
+                "OK {} ({} -> {} bytes, {} images)",
+                p.display(),
+                res.orig_bytes,
+                res.new_bytes,
+                res.stats.images
+            );
         }
     }
 }

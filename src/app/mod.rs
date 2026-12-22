@@ -205,13 +205,23 @@ impl eframe::App for NuframeApp {
                 ui.heading(tr.app_title);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.about), tr.btn_about, ui, true))
+                        .add(secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.about),
+                            tr.btn_about,
+                            ui,
+                            true,
+                        ))
                         .clicked()
                     {
                         self.show_about = true;
                     }
                     if ui
-                        .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.settings), tr.btn_settings, ui, true))
+                        .add(secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.settings),
+                            tr.btn_settings,
+                            ui,
+                            true,
+                        ))
                         .clicked()
                     {
                         self.settings_width = self.max_width.clone();
@@ -228,7 +238,12 @@ impl eframe::App for NuframeApp {
             // Queue actions
             ui.horizontal(|ui| {
                 if ui
-                    .add(primary_icon_button(self.icons.as_ref().map(|i| &i.add_files), tr.btn_add_comics, ui, true))
+                    .add(primary_icon_button(
+                        self.icons.as_ref().map(|i| &i.add_files),
+                        tr.btn_add_comics,
+                        ui,
+                        true,
+                    ))
                     .on_hover_text(tr.tooltip_add_comics)
                     .clicked()
                 {
@@ -240,7 +255,12 @@ impl eframe::App for NuframeApp {
                     }
                 }
                 if ui
-                    .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.folder), tr.btn_output_folder, ui, true))
+                    .add(secondary_icon_button(
+                        self.icons.as_ref().map(|i| &i.folder),
+                        tr.btn_output_folder,
+                        ui,
+                        true,
+                    ))
                     .on_hover_text(tr.tooltip_output_folder)
                     .clicked()
                 {
@@ -249,7 +269,12 @@ impl eframe::App for NuframeApp {
                     }
                 }
                 if ui
-                    .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.clear), tr.btn_clear, ui, !self.queue.is_empty()))
+                    .add(secondary_icon_button(
+                        self.icons.as_ref().map(|i| &i.clear),
+                        tr.btn_clear,
+                        ui,
+                        !self.queue.is_empty(),
+                    ))
                     .clicked()
                 {
                     self.queue.clear();
@@ -257,21 +282,24 @@ impl eframe::App for NuframeApp {
             });
 
             // Scrollable queue
-            egui::ScrollArea::vertical().max_height(110.0).show(ui, |ui| {
-                if self.queue.is_empty() {
-                    ui.label(tr.drop_prompt);
-                } else {
-                    for p in &self.queue {
-                        ui.label(p.display().to_string());
+            egui::ScrollArea::vertical()
+                .max_height(110.0)
+                .show(ui, |ui| {
+                    if self.queue.is_empty() {
+                        ui.label(tr.drop_prompt);
+                    } else {
+                        for p in &self.queue {
+                            ui.label(p.display().to_string());
+                        }
                     }
-                }
-            });
+                });
             ui.separator();
 
             // Selectable output format directly above the quality slider
             ui.horizontal(|ui| {
                 draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 15.0);
-                ui.label(tr.label_image_format).on_hover_text(tr.tooltip_image_format);
+                ui.label(tr.label_image_format)
+                    .on_hover_text(tr.tooltip_image_format);
                 for fmt in OutputFormat::ALL {
                     ui.selectable_value(&mut self.format, fmt, fmt.label());
                 }
@@ -280,7 +308,10 @@ impl eframe::App for NuframeApp {
                 ui.horizontal(|ui| {
                     ui.label(tr.label_quality).on_hover_text(tr.tooltip_quality);
                     let enabled = !(self.format == OutputFormat::Webp && self.lossless);
-                    ui.add_enabled(enabled, egui::Slider::new(&mut self.quality, 10.0..=100.0).step_by(1.0));
+                    ui.add_enabled(
+                        enabled,
+                        egui::Slider::new(&mut self.quality, 10.0..=100.0).step_by(1.0),
+                    );
                     if self.format == OutputFormat::Webp {
                         ui.checkbox(&mut self.lossless, tr.chk_lossless);
                     }
@@ -289,7 +320,8 @@ impl eframe::App for NuframeApp {
 
             // Output archive format & resize limits
             ui.horizontal(|ui| {
-                ui.label(tr.label_archive_format).on_hover_text(tr.tooltip_archive_format);
+                ui.label(tr.label_archive_format)
+                    .on_hover_text(tr.tooltip_archive_format);
                 for af in ArchiveFormat::ALL {
                     ui.selectable_value(&mut self.archive_format, af, af.label());
                 }
@@ -302,25 +334,42 @@ impl eframe::App for NuframeApp {
                 ui.label("px");
             });
             if let Err(err) = validate_dimensions(&self.max_width, &self.max_height) {
-                ui.colored_label(console::log_line_color(console::LogKind::Error, self.theme.is_dark()), err);
+                ui.colored_label(
+                    console::log_line_color(console::LogKind::Error, self.theme.is_dark()),
+                    err,
+                );
             }
 
-            ui.checkbox(&mut self.remove_os_junk, tr.chk_remove_os_junk).on_hover_text(tr.tooltip_os_junk);
-            ui.checkbox(&mut self.flatten_to_root, tr.chk_flatten_root).on_hover_text(tr.tooltip_flatten);
-            ui.checkbox(&mut self.grayscale, tr.chk_grayscale).on_hover_text(tr.tooltip_grayscale);
+            ui.checkbox(&mut self.remove_os_junk, tr.chk_remove_os_junk)
+                .on_hover_text(tr.tooltip_os_junk);
+            ui.checkbox(&mut self.flatten_to_root, tr.chk_flatten_root)
+                .on_hover_text(tr.tooltip_flatten);
+            ui.checkbox(&mut self.grayscale, tr.chk_grayscale)
+                .on_hover_text(tr.tooltip_grayscale);
             ui.separator();
 
-            let valid = validate_dimensions(&self.max_width, &self.max_height).is_ok() && !self.queue.is_empty();
+            let valid = validate_dimensions(&self.max_width, &self.max_height).is_ok()
+                && !self.queue.is_empty();
             ui.horizontal(|ui| {
                 if ui
-                    .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.preview), tr.btn_preview, ui, valid))
+                    .add(secondary_icon_button(
+                        self.icons.as_ref().map(|i| &i.preview),
+                        tr.btn_preview,
+                        ui,
+                        valid,
+                    ))
                     .on_hover_text(tr.tooltip_preview)
                     .clicked()
                 {
                     self.run_batch(true);
                 }
                 if ui
-                    .add(primary_icon_button(self.icons.as_ref().map(|i| &i.compress), tr.btn_convert, ui, valid))
+                    .add(primary_icon_button(
+                        self.icons.as_ref().map(|i| &i.compress),
+                        tr.btn_convert,
+                        ui,
+                        valid,
+                    ))
                     .on_hover_text(tr.tooltip_convert)
                     .clicked()
                 {
@@ -330,21 +379,24 @@ impl eframe::App for NuframeApp {
 
             // Copyable console
             ui.add_space(6.0);
-            ui.label(tr.heading_console).on_hover_text(tr.tooltip_console);
+            ui.label(tr.heading_console)
+                .on_hover_text(tr.tooltip_console);
             let mut log_text = self
                 .log_lines
                 .iter()
                 .map(|l| l.text.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
-            egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut log_text)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(f32::INFINITY)
-                        .interactive(true),
-                );
-            });
+            egui::ScrollArea::vertical()
+                .max_height(140.0)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut log_text)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(f32::INFINITY)
+                            .interactive(true),
+                    );
+                });
         });
 
         self.show_settings_dialog(&ctx);

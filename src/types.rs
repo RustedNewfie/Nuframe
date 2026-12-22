@@ -227,10 +227,14 @@ pub fn validate_dimensions(width_raw: &str, height_raw: &str) -> Result<(u32, u3
         .parse()
         .map_err(|_| format!("Height must be a whole number ({MIN_HEIGHT}–{MAX_HEIGHT} px)."))?;
     if !(MIN_WIDTH..=MAX_WIDTH).contains(&w) {
-        return Err(format!("Width must be between {MIN_WIDTH} and {MAX_WIDTH} px."));
+        return Err(format!(
+            "Width must be between {MIN_WIDTH} and {MAX_WIDTH} px."
+        ));
     }
     if !(MIN_HEIGHT..=MAX_HEIGHT).contains(&h) {
-        return Err(format!("Height must be between {MIN_HEIGHT} and {MAX_HEIGHT} px."));
+        return Err(format!(
+            "Height must be between {MIN_HEIGHT} and {MAX_HEIGHT} px."
+        ));
     }
     Ok((w, h))
 }

@@ -18,7 +18,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.92"
+          toolchain: "1.95"
           targets: aarch64-apple-darwin,x86_64-apple-darwin
           components: rustfmt, clippy
 

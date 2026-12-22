@@ -61,9 +61,7 @@ Packaging targets (parity with Nuflow & Nufolio):
 - **Windows x64**: `pwsh -File scripts/build-windows.ps1` → `Nuframe-0.0.1-windows-x64-portable.zip` + `Nuframe-0.0.1-windows-x64-setup.exe` (Inno Setup)
 - **Linux AppImage**: `bash scripts/build-appimage.sh` → `Nuframe-0.0.1-linux-x86_64.AppImage` and `Nuframe-0.0.1-linux-aarch64.AppImage`
 - **CI, Nightly & Release Promotion**: `.github/workflows/ci.yml` (Windows, Linux x86_64/aarch64, web preview via `npm ci`), `nightly-macos.yml` (3 DMGs daily at 02:30 UTC, 30-day artifact `nightly-macos-<version>-<sha>`), `release.yml` (all 7 targets, SHA-verified `macos_run_id` promotion, `SHA256SUMS.txt` + per-file `*.sha256`, extracted `CHANGELOG.md` notes), and `dependabot-auto-merge.yml` (patch-only).
-- **Before your first CI build**: generate and commit `Cargo.lock` (`cargo generate-lockfile` / `cargo test` on Rust 1.92+) since all scripts and workflows enforce `--locked`; `package-lock.json` is not yet committed (because `esbuild@0.25` conflicts with `vite@8.4`'s optional peer range — align `esbuild` to `^0.27` or run `npm install --legacy-peer-deps --package-lock-only` and commit `package-lock.json`).
-
-> Note: `cargo` is not installed in the web-preview container, so Rust compilation and `cargo test` are unverified in this environment and should be run on macOS, Windows, or Linux (or via GitHub Actions).
+- **Toolchain & lockfiles**: Rust **1.95+** (`rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require 1.95) and Node 22 for the web preview. `Cargo.lock` and `package-lock.json` are committed; all scripts and workflows enforce `--locked` / `npm ci`.
 
 ## License & Credits
 

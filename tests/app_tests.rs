@@ -24,7 +24,10 @@ fn bundled_assets_and_licenses_exist() {
 
 #[test]
 fn compact_console_formats_filename_and_batch_summary() {
-    assert_eq!(display_file_name(Path::new("/tmp/comic/issue1.cbz")), "issue1.cbz");
+    assert_eq!(
+        display_file_name(Path::new("/tmp/comic/issue1.cbz")),
+        "issue1.cbz"
+    );
     let stats = Stats {
         images: 24,
         resized: 20,
