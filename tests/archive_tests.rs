@@ -1,8 +1,10 @@
+#[cfg(unix)]
+use nuframe_comic_optimizer::archive::collect_dir_entries_with_limits;
 use nuframe_comic_optimizer::{
     archive::{
-        collect_dir_entries_with_limits, is_os_junk_entry, non_destructive_output_path,
-        read_comic_entries, read_zip_entries_with_limits, scrub_and_flatten_entries,
-        unique_root_name, write_comic_archive_noclobber, write_zip_max_compression,
+        is_os_junk_entry, non_destructive_output_path, read_comic_entries,
+        read_zip_entries_with_limits, scrub_and_flatten_entries, unique_root_name,
+        write_comic_archive_noclobber, write_zip_max_compression,
     },
     types::ArchiveFormat,
 };
