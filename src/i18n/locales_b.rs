@@ -40,7 +40,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Papel (Claro)",
             theme_dark_label: "Invertido (Escuro)",
             appearance_heading: "Aparencia",
-            appearance_desc: "Escolle entre papel E-Ink de alto contraste (claro) ou invertido (escuro).",
+            appearance_desc:
+                "Escolle entre papel E-Ink de alto contraste (claro) ou invertido (escuro).",
             btn_cancel: "Cancelar",
             menu_file: "Ficheiro",
             menu_edit: "Editar",
@@ -216,7 +217,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Хартия (Светла)",
             theme_dark_label: "Инверсия (Тъмна)",
             appearance_heading: "Изглед",
-            appearance_desc: "Изберете контрастна E-Ink тема: Хартия (светла) или Инверсия (тъмна).",
+            appearance_desc:
+                "Изберете контрастна E-Ink тема: Хартия (светла) или Инверсия (тъмна).",
             btn_cancel: "Отказ",
             menu_file: "Файл",
             menu_edit: "Редактиране",
@@ -232,7 +234,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Папир (Светла)",
             theme_dark_label: "Инверзија (Тамна)",
             appearance_heading: "Изглед",
-            appearance_desc: "Изаберите контрастну E-Ink тему: Папир (светла) или Инверзија (тамна).",
+            appearance_desc:
+                "Изаберите контрастну E-Ink тему: Папир (светла) или Инверзија (тамна).",
             btn_cancel: "Откажи",
             menu_file: "Датотека",
             menu_edit: "Уреди",
@@ -248,7 +251,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Бумага (Светлая)",
             theme_dark_label: "Инверсия (Тёмная)",
             appearance_heading: "Оформление",
-            appearance_desc: "Выберите контрастную тему E-Ink: Бумага (светлая) или Инверсия (тёмная).",
+            appearance_desc:
+                "Выберите контрастную тему E-Ink: Бумага (светлая) или Инверсия (тёмная).",
             btn_cancel: "Отмена",
             menu_file: "Файл",
             menu_edit: "Правка",
@@ -264,7 +268,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Папера (Светлая)",
             theme_dark_label: "Інверсія (Цёмная)",
             appearance_heading: "Афармленне",
-            appearance_desc: "Выберыце кантрасную тэму E-Ink: Папера (светлая) або Інверсія (цёмная).",
+            appearance_desc:
+                "Выберыце кантрасную тэму E-Ink: Папера (светлая) або Інверсія (цёмная).",
             btn_cancel: "Скасаваць",
             menu_file: "Файл",
             menu_edit: "Праўка",
@@ -280,7 +285,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Хартија (Светла)",
             theme_dark_label: "Инверзија (Темна)",
             appearance_heading: "Изглед",
-            appearance_desc: "Изберете контрастна E-Ink тема: Хартија (светла) или Инверзија (темна).",
+            appearance_desc:
+                "Изберете контрастна E-Ink тема: Хартија (светла) или Инверзија (темна).",
             btn_cancel: "Откажи",
             menu_file: "Датотека",
             menu_edit: "Уреди",
@@ -593,7 +599,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             btn_output_folder: "Folder tal-output",
             btn_preview: "Previżjoni",
             btn_convert: "Ikkonverti",
-            btn_settings: "Settings",
+            btn_settings: "Is-Settings",
             btn_about: "Dwar",
             btn_close: "Agħlaq",
             btn_save_default: "Issejvja awtomatiku",
