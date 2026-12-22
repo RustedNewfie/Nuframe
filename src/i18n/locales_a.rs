@@ -8,7 +8,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Papel (Claro)",
             theme_dark_label: "Invertido (Oscuro)",
             appearance_heading: "Apariencia",
-            appearance_desc: "Elige entre papel E-Ink de alto contraste (claro) o invertido (oscuro).",
+            appearance_desc:
+                "Elige entre papel E-Ink de alto contraste (claro) o invertido (oscuro).",
             btn_cancel: "Cancelar",
             menu_file: "Archivo",
             menu_edit: "Editar",
@@ -24,7 +25,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Papier (Clair)",
             theme_dark_label: "Inversé (Sombre)",
             appearance_heading: "Apparence",
-            appearance_desc: "Choisissez entre papier E-Ink monochrome (clair) et inversé (sombre).",
+            appearance_desc:
+                "Choisissez entre papier E-Ink monochrome (clair) et inversé (sombre).",
             btn_cancel: "Annuler",
             menu_file: "Fichier",
             menu_edit: "Édition",
@@ -40,7 +42,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Papel (Claro)",
             theme_dark_label: "Invertido (Escuro)",
             appearance_heading: "Aparência",
-            appearance_desc: "Escolha entre papel E-Ink de alto contraste (claro) e invertido (escuro).",
+            appearance_desc:
+                "Escolha entre papel E-Ink de alto contraste (claro) e invertido (escuro).",
             btn_cancel: "Cancelar",
             menu_file: "Ficheiro",
             menu_edit: "Editar",
@@ -56,7 +59,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Papier (Hell)",
             theme_dark_label: "Invertiert (Dunkel)",
             appearance_heading: "Darstellung",
-            appearance_desc: "Wählen Sie kontrastreiches E-Ink-Papier (Hell) oder Invertiert (Dunkel).",
+            appearance_desc:
+                "Wählen Sie kontrastreiches E-Ink-Papier (Hell) oder Invertiert (Dunkel).",
             btn_cancel: "Abbrechen",
             menu_file: "Ablage",
             menu_edit: "Bearbeiten",
@@ -104,7 +108,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Papír (Světlý)",
             theme_dark_label: "Invertovaný (Tmavý)",
             appearance_heading: "Vzhled",
-            appearance_desc: "Vyberte kontrastní E-Ink papír (světlý) nebo invertovaný (tmavý) motiv.",
+            appearance_desc:
+                "Vyberte kontrastní E-Ink papír (světlý) nebo invertovaný (tmavý) motiv.",
             btn_cancel: "Zrušit",
             menu_file: "Soubor",
             menu_edit: "Úpravy",
@@ -136,7 +141,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Paperi (Vaalea)",
             theme_dark_label: "Käänteinen (Tumma)",
             appearance_heading: "Ulkoasu",
-            appearance_desc: "Valitse korkeakontrastinen E-Ink Paperi (vaalea) tai Käänteinen (tumma).",
+            appearance_desc:
+                "Valitse korkeakontrastinen E-Ink Paperi (vaalea) tai Käänteinen (tumma).",
             btn_cancel: "Peruuta",
             menu_file: "Tiedosto",
             menu_edit: "Muokkaa",
@@ -184,7 +190,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Papier (Svetlý)",
             theme_dark_label: "Invertovaný (Tmavý)",
             appearance_heading: "Vzhľad",
-            appearance_desc: "Vyberte si kontrastný E-Ink papier (svetlý) alebo invertovaný (tmavý).",
+            appearance_desc:
+                "Vyberte si kontrastný E-Ink papier (svetlý) alebo invertovaný (tmavý).",
             btn_cancel: "Zrušiť",
             menu_file: "Súbor",
             menu_edit: "Upraviť",
@@ -232,7 +239,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Carta (Chiaro)",
             theme_dark_label: "Invertito (Scuro)",
             appearance_heading: "Aspetto",
-            appearance_desc: "Scegli tra carta E-Ink ad alto contrasto (chiaro) e invertito (scuro).",
+            appearance_desc:
+                "Scegli tra carta E-Ink ad alto contrasto (chiaro) e invertito (scuro).",
             btn_cancel: "Annulla",
             menu_file: "File",
             menu_edit: "Modifica",
@@ -296,7 +304,8 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             theme_light_label: "Popierius (Šviesi)",
             theme_dark_label: "Invertuota (Tamsi)",
             appearance_heading: "Išvaizda",
-            appearance_desc: "Pasirinkite kontrastingą E-Ink popierių (šviesi) arba invertuotą (tamsi).",
+            appearance_desc:
+                "Pasirinkite kontrastingą E-Ink popierių (šviesi) arba invertuotą (tamsi).",
             btn_cancel: "Atšaukti",
             menu_file: "Failas",
             menu_edit: "Redaguoti",
@@ -438,7 +447,8 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             label_icons_credit: "Icônes :",
             label_made_with: "Fait avec ♥ par RustedNewfie",
             settings_lang_heading: "Langue",
-            settings_lang_desc: "Choisissez la langue de l'interface et des infobulles (44 langues).",
+            settings_lang_desc:
+                "Choisissez la langue de l'interface et des infobulles (44 langues).",
             label_app_language: "Langue de l'app :",
             log_images: "images",
             log_resized: "redimensionnées",
@@ -542,9 +552,11 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             log_junk_removed: "Müll entfernt",
             log_grayscale: "Graustufen",
             log_issues: "Hinweise",
-            tooltip_add_comics: "Ein oder mehrere .cbz- / .cbr-Archive zur Warteschlange hinzufügen",
+            tooltip_add_comics:
+                "Ein oder mehrere .cbz- / .cbr-Archive zur Warteschlange hinzufügen",
             tooltip_output_folder: "Zielordner für optimierte Archive auswählen",
-            tooltip_image_format: "JPEG (weißer Hintergrund), WebP (verlustbehaftet/verlustfrei) oder PNG",
+            tooltip_image_format:
+                "JPEG (weißer Hintergrund), WebP (verlustbehaftet/verlustfrei) oder PNG",
             tooltip_quality: "Kompressionsqualität für JPEG oder WebP (Standard 80)",
             tooltip_archive_format: "Als .cbz (ZIP DEFLATE-9) oder .cbr (System-rar) speichern",
             tooltip_os_junk: "Entfernt .DS_Store, __MACOSX, Thumbs.db, desktop.ini u. a.",
