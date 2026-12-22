@@ -4,20 +4,7 @@ All notable changes to **Nuframe - CBR/CBZ Comic Optimizer** are documented in t
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Changed
-- Unified `README.md` and `USER_GUIDE.md` with the Nuflow/Nufolio documentation template (title, banner, nav links and badges, Features/Requirements/Tests/Safety/Repository structure/Documentation/License/Author sections; numbered user-guide sections with per-platform installation options).
-
-### Fixed
-- Committed `Cargo.lock` and `package-lock.json` so CI/release `--locked` and `npm ci` builds can run; aligned `esbuild` to `^0.27` for Vite 8 peer compatibility.
-- Raised `rust-version` and the CI/nightly/release toolchain pin from 1.92 to **1.95** (`eframe`/`egui` 0.38 require Rust 1.95) and pinned `parlance` 0.1.1 in the lockfile (0.1.2 requires Rust 1.96).
-- Applied `cargo fmt` across the codebase so `cargo fmt --check` passes, and fixed the one `clippy -D warnings` finding (`unnecessary_sort_by` in `src/archive.rs`).
-- Removed unused web-preview dependencies left over from the project scaffold (`express`, `dotenv`, `@google/genai`, `@types/express`, `autoprefixer` — 128 packages) and the unused `.env.example` / `metadata.json` scaffold files; Dependabot now ignores `@types/node` major bumps so the types stay aligned with the Node 22 used in CI.
-- Unified `assets/banner.png` with the Nuflow/Nufolio template (1280×420, paper background, icon tile, same typography) and regenerated `assets/icon.ico` with the full size set including 24×24.
-- Corrected the macOS first-launch instructions for macOS 15+ (System Settings → Privacy & Security → **Open Anyway**) in `USER_GUIDE.md` and the release notes.
-
-## [0.0.1] - 2026-12-21
+## [0.0.1] - 2026-12-22
 
 ### Added
 - Initial **Rust + egui (`eframe 0.38`)** desktop application architecture mirroring `RustedNewfie/Nuflow` and `RustedNewfie/Nufolio`.
@@ -34,3 +21,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Custom monochrome woodcut **Nuframe** app icon (Newfoundland dog compressing a stack of comic books), Windows multi-res `.ico`, `660×440` macOS DMG background, and README banner.
 - Rust test suites (`tests/*.rs`), including `tests/corpus_tests.rs` with 6 synthetic CC0 comic fixtures in `tests/corpus/` (`5` `.cbz` + `1` ZIP-backed `.cbr`), `CORPUS.md`, `LICENSE-CORPUS.md`, and optional `NUFRAME_CORPUS_DIR` scanning.
 - Packaging scripts (`build-universal.sh`, `build-appimage.sh` with `--arch`, `build-windows.ps1`, `check-version-sync.sh` with lockfile checks), Linux/Windows installers, GitHub Actions workflows (CI with PowerShell AST & Linux GUI deps, Nightly macOS `nightly-macos-<version>-<sha>`, Release with SHA-verified `macos_run_id` promotion, `SHA256SUMS.txt` + per-file `*.sha256`, `CHANGELOG.md` release notes extraction, Dependabot patch auto-merge), and interactive web preview.
+
+### Changed
+- Unified `README.md` and `USER_GUIDE.md` with the Nuflow/Nufolio documentation template (title, banner, nav links and badges, Features/Requirements/Tests/Safety/Repository structure/Documentation/License/Author sections; numbered user-guide sections with per-platform installation options).
+
+### Fixed
+- Committed `Cargo.lock` and `package-lock.json` so CI/release `--locked` and `npm ci` builds can run; aligned `esbuild` to `^0.27` for Vite 8 peer compatibility.
+- Raised `rust-version` and the CI/nightly/release toolchain pin from 1.92 to **1.95** (`eframe`/`egui` 0.38 require Rust 1.95) and pinned `parlance` 0.1.1 in the lockfile (0.1.2 requires Rust 1.96).
+- Applied `cargo fmt` across the codebase so `cargo fmt --check` passes, and fixed the one `clippy -D warnings` finding (`unnecessary_sort_by` in `src/archive.rs`).
+- Removed unused web-preview dependencies left over from the project scaffold (`express`, `dotenv`, `@google/genai`, `@types/express`, `autoprefixer` — 128 packages) and the unused `.env.example` / `metadata.json` scaffold files; Dependabot now ignores `@types/node` major bumps so the types stay aligned with the Node 22 used in CI.
+- Unified `assets/banner.png` with the Nuflow/Nufolio template (1280×420, paper background, icon tile, same typography) and regenerated `assets/icon.ico` with the full size set including 24×24.
+- Corrected the macOS first-launch instructions for macOS 15+ (System Settings → Privacy & Security → **Open Anyway**) in `USER_GUIDE.md` and the release notes.
+
