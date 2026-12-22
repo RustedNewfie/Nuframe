@@ -256,18 +256,18 @@ jobs:
             flag && $0 ~ "^## \\[" { exit }
             flag { print }
           ' CHANGELOG.md > release-notes.md
-          cat >> release-notes.md <<'EOF'
-
-### Install Notes
-
-- **macOS (ad-hoc signed)**: If Gatekeeper blocks first launch, open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nuframe message (on macOS 15+ right-click → **Open** no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
-- **Windows (unsigned)**: If SmartScreen warns, click **More info** → **Run anyway**.
-- **Linux (AppImage)**: Run `chmod +x Nuframe-*.AppImage` before launching.
-EOF
+                   {
+            echo ""
+            echo "### Install Notes"
+            echo ""
+            echo "- **macOS (ad-hoc signed)**: If Gatekeeper blocks first launch, open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nuframe message (on macOS 15+ right-click → **Open** no longer bypasses Gatekeeper), or run \`xattr -dr com.apple.quarantine /Applications/Nuframe.app\` in Terminal."
+            echo "- **Windows (unsigned)**: If SmartScreen warns, click **More info** → **Run anyway**."
+            echo "- **Linux (AppImage)**: Run \`chmod +x Nuframe-*.AppImage\` before launching."
+          } >> release-notes.md
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.validate.outputs.tag }}
+                   TAG: ${{ needs.validate.outputs.tag }}
           DRAFT: ${{ inputs.draft }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
