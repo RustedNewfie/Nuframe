@@ -1,70 +1,230 @@
+# Nuframe - CBR/CBZ Comic Optimizer
+
 <p align="center">
-  <img src="assets/banner.png" alt="Nuframe — CBR/CBZ Comic Optimizer" width="100%" />
+  <img src="assets/banner.png" alt="Nuframe - CBR/CBZ Comic Optimizer banner" width="100%">
 </p>
 
-# Nuframe — CBR/CBZ Comic Optimizer (`v0.0.1`)
+<p align="center">
+  <a href="#features">Features</a> · <a href="#documentation">Documentation</a> · <a href="#requirements-and-building-on-macos-windows--linux">Build</a>
+</p>
 
-Batch-optimize `.cbr` and `.cbz` comic book archives in a fast, native **Rust** desktop app (`eframe` / `egui`) with the high-contrast monochrome **E-Ink GUI** shared across **Nuflow** and **Nufolio**.
+<p align="center">
+  <a href="https://github.com/RustedNewfie/Nuframe/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RustedNewfie/Nuframe/ci.yml?style=flat-square&label=CI&color=black" alt="CI"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black?style=flat-square" alt="License: MIT"></a> <img src="https://img.shields.io/badge/Rust-1.95%2B-black?style=flat-square" alt="Rust"> <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-grey?style=flat-square" alt="macOS, Windows, Linux">
+</p>
 
-> Companion to [`RustedNewfie/Nuflow`](https://github.com/RustedNewfie/Nuflow) and [`RustedNewfie/Nufolio`](https://github.com/RustedNewfie/Nufolio).
+A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbr` and `.cbz` comic book archives for e-readers: queue comics via button or drag-and-drop, re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (maximum ZIP DEFLATE level 9) or `.cbr` — all non-destructively, with a safe dry-run **Preview** before you convert.
+
+> **v0.0.1:** First release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (paws on a stack of comics), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
-- **Batch & drag-and-drop scrollable queue** — add one or many `.cbz`/`.cbr` archives via button or drag-and-drop.
-- **Selectable output image format** (positioned directly above the quality slider):
-  - **JPEG** *(default)* — quality `80`, alpha composited over white (`image/jpeg`).
-  - **WebP** — lossy quality `80` or optional lossless encoding (`image/webp`).
-  - **PNG** — lossless RGBA encoding (`image/png`).
-- **Proportional resizing & persistent Settings defaults** — defaults to **800 px max width × 1280 px max height** (smaller images stay untouched), enforces bounds (**240–4,320 px** width, **320–7,680 px** height) with live validation prompts, and persists defaults + language + theme in `settings.cfg`.
-- **Archive root flattening** — moves page images out of nested sub-folder(s) directly to the root of the archive with case-insensitive collision-free naming.
-- **OS junk & non-image scrubbing** — toggleable removal of `.DS_Store`, `__MACOSX/`, `._*`, `Thumbs.db`, `desktop.ini`, and non-image trash files.
-- **Selectable archive container** — export as **`.cbz`** (maximum ZIP DEFLATE level 9) or **`.cbr`** (uses system `rar` CLI when installed; otherwise writes maximum-compression ZIP DEFLATE-9 with the `.cbr` extension, which modern comic readers open transparently).
-- **Safe dry-run preview & copyable console** — runs the full pipeline in `tempfile` temporary storage, reporting compact filename-only changes (`orig→new MB (% saved)`), non-zero cleanup counts, and a bold batch efficiency summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`). Selectable via mouse or `Cmd+A` / `Cmd+C`.
-- **Non-destructive output** — saves `<comicbook>.cbz` or `<comicbook>.cbr` into the user-selected output folder without overwriting existing files (auto-suffixing `-1`, `-2`, ... on collisions).
-- **Optional 4-level E-Ink grayscale** *(off by default)* — quantizes luminance to exact levels `0, 85, 170, 255` while preserving alpha. Pair with **Lossless WebP** or **PNG** to preserve exact values.
-- **Dual monochrome E-Ink themes** — **Paper (Light)** (`#FFFFFF` / `#000000`) and **Inverted (Dark)** (`#000000` / `#FFFFFF`), selectable inside **Settings**.
-- **44-language UI & hover tooltips** — matching Nuflow and Nufolio's 44-language set.
-- **Bundled typography & icons** — **Bitter Pro** (`Regular` & `Bold`, SIL OFL) with `DejaVuSans` fallback, **Lucide** monochrome icons (ISC), and the custom Nuframe Newfoundland dog woodcut icon.
+- **E-Ink Reader GUI & Dual Themes (from Nuflow):**
+  - **Paper (Light)** *(default)*: `#FFFFFF` canvas, `#000000` ink, zero corner rounding, 1px hairline borders, inverted solid CTAs.
+  - **Inverted (Dark)**: `#000000` canvas, `#FFFFFF` ink, zero corner rounding, 1px hairline borders, inverted solid CTAs.
+  - Persisted in `settings.cfg` alongside default dimensions and language.
+- **Batch Queue & Selectable Output Format:**
+  - Add one or many `.cbz`/`.cbr` archives via button or drag-and-drop into a scrollable queue.
+  - **JPEG** *(default)* — quality `80`, alpha composited over white.
+  - **WebP** — lossy quality `80` or optional lossless encoding.
+  - **PNG** — lossless RGBA encoding.
+  - Optional **4-level E-Ink grayscale** *(off by default)* quantizes luminance to exact levels `0, 85, 170, 255` while preserving alpha; pair with **Lossless WebP** or **PNG** to preserve exact values.
+- **Proportional Resizing & Persistent Defaults:**
+  - Defaults to **800 px max width × 1280 px max height**; smaller images stay untouched.
+  - Enforced bounds (**240–4,320 px** width, **320–7,680 px** height) with live validation prompts.
+  - Defaults, language, and theme persist in `settings.cfg`.
+- **Archive Cleanup & Flattening:**
+  - Moves page images out of nested sub-folder(s) directly to the root of the archive with case-insensitive collision-free naming.
+  - Toggleable removal of OS junk (`.DS_Store`, `__MACOSX/`, `._*`, `Thumbs.db`, `desktop.ini`) and non-image trash files.
+- **Selectable Archive Container:**
+  - Export as **`.cbz`** (maximum ZIP DEFLATE level 9) or **`.cbr`** (uses the system `rar` CLI when installed; otherwise writes maximum-compression ZIP DEFLATE-9 with the `.cbr` extension, which modern comic readers open transparently).
+  - Non-destructive output: saves into the user-selected output folder without overwriting existing files (auto-suffixing `-1`, `-2`, ... on collisions).
+- **Safe Dry-Run Preview & Copyable Console:**
+  - Runs the full pipeline in `tempfile` temporary storage without writing output files, reporting compact filename-only changes (`orig→new MB (% saved)`), non-zero cleanup counts, and a bold batch efficiency summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`).
+  - Console text is selectable via mouse or `Cmd+A` / `Cmd+C`.
+- **44-Language UI & Flag Picker (from Nuflow):**
+  - Supports all 44 Nuflow languages with automatic OS/browser locale detection, native-script dropdown with painted vector flags, hover tooltips, live macOS menu refresh, and `settings.cfg` persistence.
+- **Custom Newfoundland Dog Icon & Native Integration:**
+  - 512×512 monochrome line-art icon depicting a fluffy Newfoundland dog with its paws on a stack of comics (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
+  - Native macOS menu bar via `muda` (`About`, `Settings…`).
+  - Nuflow-style About dialog with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, `Lucide Icons (ISC)`, and `Made with ♥ by RustedNewfie`.
 
-## Folder Structure
+## Archive and image handling
 
-```text
-assets/                 Fonts, Lucide PNGs, licenses, app icon (.png/.ico), DMG background, banner
-installer/
-  linux/                .desktop entry & AppStream metainfo XML
-  windows/              Inno Setup script (nuframe.iss)
-scripts/                macOS 3-DMG, Linux AppImage, Windows .zip/.exe & version-sync scripts
-src/
-  app/                  egui UI shell (mod.rs, theme.rs, dialogs.rs, console.rs, flags.rs)
-  i18n/                 44-language UI & tooltip localization
-  archive.rs            CBZ/CBR reading, OS junk scrubbing, root flattening, max DEFLATE-9 zip writer
-  imaging.rs            Lanczos3 resize, JPEG/WebP/PNG encoding, 4-level E-Ink grayscale
-  menu.rs               Native macOS menu bar via muda
-  pipeline.rs           Dry-run tempfile & non-destructive batch runner
-  types.rs              Settings, themes, formats, bounds validation, settings.cfg persistence
-  preview/              Interactive web preview (React + Vite + Tailwind)
-tests/                  Rust unit, integration & corpus tests (tests/corpus/: 5 .cbz + 1 .cbr CC0 fixtures)
+The optimizer rewrites each comic archive page by page:
+
+1. Pages are decoded from the source `.cbz`/`.cbr`, proportionally resized with Lanczos3 to fit the configured maximum dimensions (smaller images are left untouched), and re-encoded as JPEG (alpha composited over white), WebP (lossy or lossless), or PNG; optional 4-level E-Ink grayscale quantizes luminance to `0, 85, 170, 255` before encoding.
+2. Nested sub-folders are flattened to the archive root with case-insensitive collision-free renaming, so duplicate page names from different folders never overwrite each other.
+3. OS junk (`.DS_Store`, `__MACOSX/`, `._*`, `Thumbs.db`, `desktop.ini`) and non-image files are scrubbed when the cleanup toggles are on.
+4. The output archive is written as `.cbz` with maximum ZIP DEFLATE level 9, or as `.cbr` via the system `rar` CLI when available (otherwise maximum-compression ZIP with the `.cbr` extension).
+5. Output is non-destructive: results land in the chosen output folder with `-1`, `-2`, ... suffixes instead of overwriting existing files, and **Preview** runs the identical pipeline in temporary storage first.
+
+## Requirements and building on macOS, Windows & Linux
+
+### macOS
+- **macOS** 11.0+ (Apple Silicon or Intel)
+- **Xcode Command Line Tools:** `xcode-select --install`
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.95+, per `rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require Rust 1.95, dependencies pinned in the committed `Cargo.lock`)
+- **Bundled font & E-Ink icon assets:** `assets/BitterPro-Bold.ttf`, `assets/BitterPro-Regular.ttf`, `assets/DejaVuSans.ttf` (`assets/FONT-LICENSE.txt`), monochrome Lucide PNG icons in `assets/icons/` (`assets/LUCIDE-LICENSE.txt`), `assets/icon.png` (macOS), and `assets/icon.ico` (Windows) are embedded at compile time.
+
+```sh
+git clone https://github.com/RustedNewfie/Nuframe.git
+cd Nuframe
+cargo run --release
 ```
 
-## Build & Verification
+To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
+- `dist/Nuframe-0.0.1-universal.dmg` (`arm64` + `x86_64`)
+- `dist/Nuframe-0.0.1-apple-silicon.dmg` (`arm64`)
+- `dist/Nuframe-0.0.1-intel.dmg` (`x86_64`)
+
+```sh
+bash scripts/build-universal.sh
+```
+
+### Windows 11 / 10 (x64)
+- **Windows 11 or 10 (x64)** with **Visual Studio Build Tools** ("Desktop development with C++", provides `rc.exe` for `build.rs`)
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.95+, `x86_64-pc-windows-msvc`)
+- **Inno Setup 6:** `choco install innosetup` (or from [jrsoftware.org](https://jrsoftware.org/isinfo.php))
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+```
+
+This builds the Windows x64 portable archive `dist\Nuframe-0.0.1-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nuframe.iss` to produce `dist\Nuframe-0.0.1-windows-x64-setup.exe`.
+
+### Linux (`x86_64` & `aarch64` AppImage)
+- **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
+- **System development libraries (for building from source):** `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, `file` (and `curl` for `appimagetool`)
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.95+, `--locked` build against `Cargo.lock`)
+
+```sh
+sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg-config desktop-file-utils file
+bash scripts/build-appimage.sh
+```
+
+This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nuframe-0.0.1-linux-x86_64.AppImage` or `dist/Nuframe-0.0.1-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml`.
+
+Release artifacts:
+- `dist/Nuframe-0.0.1-universal.dmg` (macOS `arm64` + `x86_64`)
+- `dist/Nuframe-0.0.1-apple-silicon.dmg` (macOS `arm64`)
+- `dist/Nuframe-0.0.1-intel.dmg` (macOS `x86_64`)
+- `dist/Nuframe-0.0.1-linux-x86_64.AppImage` (Linux `x86_64`)
+- `dist/Nuframe-0.0.1-linux-aarch64.AppImage` (Linux `aarch64`)
+- `dist/Nuframe-0.0.1-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
+- `dist/Nuframe-0.0.1-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
+
+## Unit and regression tests
+
+The codebase includes **22 standalone integration tests** across 7 per-module files in `tests/`, plus a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
+
+- `tests/archive_tests.rs` (4 tests): OS junk detection, junk scrubbing + nested-folder flattening without collisions, case-insensitive unique root naming, and non-destructive output paths that never overwrite existing files.
+- `tests/imaging_tests.rs` (3 tests): 4-level E-Ink grayscale quantization preserving alpha, resize leaving smaller images untouched, and JPEG compositing transparency onto white.
+- `tests/pipeline_tests.rs` (1 test): dry-run and convert flattening/scrubbing while preserving the source archive.
+- `tests/types_tests.rs` (5 tests): spec defaults, dimension bounds enforcement, theme/format alias parsing, comic extension and path-traversal guards, and `settings.cfg` prefs round-trip.
+- `tests/app_tests.rs` (2 tests): bundled assets/licenses presence and compact console filename/batch-summary formatting.
+- `tests/i18n_tests.rs` (2 tests): all 44 Nuflow languages exposed with unique codes, and locale alias resolution.
+- `tests/corpus_tests.rs` (5 tests): corpus inventory and license docs, nested-junk flattening/collision/scrubbing, alpha + E-Ink grayscale level preservation with PNG and lossless WebP, mixed-format/flat/small/empty archives and the `.cbr` fixture, and an optional external corpus dry-run (`NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --nocapture`, read-only).
+
+GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
+
+Run checks locally before creating release `v0.0.1`:
 
 ```sh
 cargo fmt --check
-cargo test
-NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --nocapture
-cargo clippy --all-targets -- -D warnings
+cargo check --locked --all-targets
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
 bash scripts/check-version-sync.sh
 ```
 
-Packaging targets (parity with Nuflow & Nufolio):
-- **macOS (3 DMGs)**: `bash scripts/build-universal.sh` → `Nuframe-0.0.1-universal.dmg`, `Nuframe-0.0.1-apple-silicon.dmg`, `Nuframe-0.0.1-intel.dmg`
-- **Windows x64**: `pwsh -File scripts/build-windows.ps1` → `Nuframe-0.0.1-windows-x64-portable.zip` + `Nuframe-0.0.1-windows-x64-setup.exe` (Inno Setup)
-- **Linux AppImage**: `bash scripts/build-appimage.sh` → `Nuframe-0.0.1-linux-x86_64.AppImage` and `Nuframe-0.0.1-linux-aarch64.AppImage`
-- **CI, Nightly & Release Promotion**: `.github/workflows/ci.yml` (Windows, Linux x86_64/aarch64, web preview via `npm ci`), `nightly-macos.yml` (3 DMGs daily at 02:30 UTC, 30-day artifact `nightly-macos-<version>-<sha>`), `release.yml` (all 7 targets, SHA-verified `macos_run_id` promotion, `SHA256SUMS.txt` + per-file `*.sha256`, extracted `CHANGELOG.md` notes), and `dependabot-auto-merge.yml` (patch-only).
-- **Toolchain & lockfiles**: Rust **1.95+** (`rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require 1.95) and Node 22 for the web preview. `Cargo.lock` and `package-lock.json` are committed; all scripts and workflows enforce `--locked` / `npm ci`.
+## Safety and known limitations
 
-## License & Credits
+- Nuframe never modifies the source archives; optimized comics are written to the chosen output folder, with `-1`, `-2`, ... suffixes instead of overwriting existing files. **Preview** runs the full pipeline in temporary storage before anything is written.
+- `.cbr` output uses the system `rar` CLI when installed; without it, Nuframe writes maximum-compression ZIP data with the `.cbr` extension, which modern comic readers open transparently but strict RAR-only tools may reject.
+- Re-encoding pages as JPEG or lossy WebP is lossy; choose **PNG** or **Lossless WebP** to preserve exact pixels (including exact 4-level E-Ink grayscale values).
+- DRM-protected comics are unsupported.
 
-- **MIT License** — © 2026 [RustedNewfie](https://RustedNewfie.github.io) (`RustedNewfie@iCloud.com`)
-- **Fonts**: Bitter Pro (SIL Open Font License — see `assets/FONT-LICENSE.txt`) & DejaVu Sans
-- **Icons**: [Lucide Icons](https://lucide.dev) (ISC — see `assets/LUCIDE-LICENSE.txt`)
+## Repository structure
+
+```text
+Nuframe/
+├── .github/
+│   ├── workflows/
+│   │   ├── ci.yml            # Windows & Linux (x86_64/aarch64) Rust CI + web preview CI
+│   │   ├── release.yml       # Release workflow (3 macOS DMGs + Windows Setup/ZIP + 2 Linux AppImages; optional macos_run_id nightly promotion)
+│   │   ├── nightly-macos.yml # Nightly macOS-only DMG build, non-public artifacts kept 30 days
+│   │   └── dependabot-auto-merge.yml # Auto-merges Dependabot patch updates after green CI
+│   └── dependabot.yml        # Weekly Cargo/npm/GitHub Actions dependency updates
+├── build.rs                  # Windows-only icon/VERSIONINFO resource embedder (rc.exe / windres)
+├── Cargo.toml                # Defines [lib] nuframe_comic_optimizer + [[bin]] nuframe-comic-optimizer
+├── Cargo.lock                # Pinned Rust dependencies for reproducible builds
+├── package.json              # Web preview dependencies & scripts (version synced with Cargo.toml)
+├── package-lock.json         # Pinned preview dependencies for `npm ci`
+├── CHANGELOG.md
+├── LICENSE
+├── README.md
+├── SKILL.md
+├── USER_GUIDE.md             # End-user guide for batch-optimizing CBR/CBZ comics, formats, and themes
+├── assets/
+│   ├── icons/                      # Monochrome Lucide E-Ink PNG icons
+│   ├── LUCIDE-LICENSE.txt          # Lucide Icons ISC attribution & notice
+│   ├── BitterPro-Bold.ttf          # Bold E-Ink slab-serif font for headings & CTAs (bundled, SIL OFL 1.1)
+│   ├── BitterPro-Regular.ttf       # Primary E-Ink slab-serif UI font (bundled, SIL OFL 1.1)
+│   ├── DejaVuSans.ttf              # Secondary Unicode fallback & monospace UI font (bundled)
+│   ├── FONT-LICENSE.txt            # Bitter Pro (SIL OFL 1.1) & Bitstream Vera / DejaVu license
+│   ├── banner.png                  # README banner & social preview (1280x420, Nuflow/Nufolio template)
+│   ├── dmg_background.png          # Monochrome E-Ink macOS DMG installer background
+│   ├── icon.ico                    # Multi-res Windows icon (embedded via build.rs)
+│   └── icon.png                    # Default macOS/Linux bundle & window icon (Line-Art Squircle, 512x512)
+├── installer/
+│   ├── linux/
+│   │   ├── io.github.rustednewfie.nuframe-comic-optimizer.desktop     # Freedesktop .desktop entry for Linux AppImage
+│   │   └── io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml # AppStream metadata for Linux AppImage
+│   └── windows/
+│       └── nuframe.iss             # Inno Setup 6 x64 installer script
+├── scripts/
+│   ├── build-appimage.sh           # Linux AppImage builder (x86_64 & aarch64)
+│   ├── build-universal.sh          # macOS E-Ink .dmg builder
+│   ├── build-windows.ps1           # Windows x64 Setup .exe + portable .zip builder
+│   └── check-version-sync.sh       # Cross-file version sync guard run in CI
+├── src/
+│   ├── lib.rs                      # Library crate root exposing modules for binary & standalone tests
+│   ├── main.rs                     # Thin launcher delegating to app::run()
+│   ├── app/                        # Modularized egui GUI (mod.rs, console.rs, theme.rs, dialogs.rs, flags.rs)
+│   ├── types.rs                    # AppTheme, OutputFormat, ArchiveFormat, Settings & prefs persistence
+│   ├── menu.rs                     # Localized macOS native menu (About/Settings)
+│   ├── archive.rs                  # CBZ/CBR reading, OS junk scrubbing, root flattening, DEFLATE-9 zip writer
+│   ├── imaging.rs                  # Lanczos3 resize, JPEG/WebP/PNG encoding, 4-level E-Ink grayscale
+│   ├── pipeline.rs                 # Dry-run tempfile & non-destructive batch runner
+│   ├── i18n/                       # 44-language UI localization + locale auto-detection
+│   └── preview/                    # Interactive web preview (React + Vite + Tailwind)
+└── tests/
+    ├── app_tests.rs                # Bundled assets/licenses & console formatting tests
+    ├── archive_tests.rs            # Junk detection, flattening, collision & output-path tests
+    ├── corpus_tests.rs             # CC0 sample corpus round-trip tests (tests/corpus/)
+    ├── i18n_tests.rs               # 44-language schema and locale alias tests
+    ├── imaging_tests.rs            # Grayscale, resize & JPEG alpha compositing tests
+    ├── pipeline_tests.rs           # Dry-run/convert end-to-end tests
+    └── types_tests.rs              # Defaults, bounds, aliases, traversal guards & prefs tests
+```
+
+## Documentation
+
+- [USER_GUIDE.md](USER_GUIDE.md) — End-user guide for batch-optimizing CBR/CBZ comics, formats, and themes.
+- [CHANGELOG.md](CHANGELOG.md) — Version history and release notes.
+- [SKILL.md](SKILL.md) — Architecture, conventions, and contributor/agent reference.
+
+## License
+
+**Nuframe - CBR/CBZ Comic Optimizer** is licensed under the [MIT License](LICENSE) — © RustedNewfie (`RustedNewfie@iCloud.com`).
+
+The bundled `assets/BitterPro-Regular.ttf` and `assets/BitterPro-Bold.ttf` fonts are licensed under the **SIL Open Font License, Version 1.1**, and `assets/DejaVuSans.ttf` is distributed under the permissive Bitstream Vera / DejaVu Fonts license; see [`assets/FONT-LICENSE.txt`](assets/FONT-LICENSE.txt).
+
+Desktop GUI icons in `assets/icons/` are sourced from **Lucide Icons** ([lucide.dev](https://lucide.dev)) under the **ISC License**; see [`assets/LUCIDE-LICENSE.txt`](assets/LUCIDE-LICENSE.txt).
+
+## Author
+
+- Website: [RustedNewfie.github.io](https://RustedNewfie.github.io)
+- Contact: [RustedNewfie@iCloud.com](mailto:RustedNewfie@iCloud.com)
+
+Made with ❤️ by RustedNewfie
