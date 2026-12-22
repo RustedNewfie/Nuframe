@@ -13,7 +13,8 @@ on:
         description: "Mark as pre-release"
         type: boolean
         default: false
-      macos_run_id:        description: "Optional Nightly macOS run ID to promote (must match current commit SHA)"
+      macos_run_id:
+        description: "Optional Nightly macOS run ID to promote (must match current commit SHA)"
         type: string
         default: ""
 
