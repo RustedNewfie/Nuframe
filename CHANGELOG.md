@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Raised `rust-version` and the CI/nightly/release toolchain pin from 1.92 to **1.95** (`eframe`/`egui` 0.38 require Rust 1.95) and pinned `parlance` 0.1.1 in the lockfile (0.1.2 requires Rust 1.96).
 - Applied `cargo fmt` across the codebase so `cargo fmt --check` passes, and fixed the one `clippy -D warnings` finding (`unnecessary_sort_by` in `src/archive.rs`).
 - Removed unused web-preview dependencies left over from the project scaffold (`express`, `dotenv`, `@google/genai`, `@types/express`, `autoprefixer` — 128 packages) and the unused `.env.example` / `metadata.json` scaffold files; Dependabot now ignores `@types/node` major bumps so the types stay aligned with the Node 22 used in CI.
+- Unified `assets/banner.png` with the Nuflow/Nufolio template (1280×420, paper background, icon tile, same typography) and regenerated `assets/icon.ico` with the full size set including 24×24.
 - Corrected the macOS first-launch instructions for macOS 15+ (System Settings → Privacy & Security → **Open Anyway**) in `USER_GUIDE.md` and the release notes.
 
 ## [0.0.1] - 2026-12-21
