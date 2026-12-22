@@ -256,7 +256,7 @@ jobs:
             flag && $0 ~ "^## \\[" { exit }
             flag { print }
           ' CHANGELOG.md > release-notes.md
-                   {
+          {
             echo ""
             echo "### Install Notes"
             echo ""
@@ -267,7 +267,7 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-                   TAG: ${{ needs.validate.outputs.tag }}
+          TAG: ${{ needs.validate.outputs.tag }}
           DRAFT: ${{ inputs.draft }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
