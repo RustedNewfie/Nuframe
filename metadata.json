@@ -1,6 +1,0 @@
-{
-  "name": "Nuframe — CBR/CBZ Comic Optimizer",
-  "description": "Batch CBR/CBZ comic book optimizer in Rust (egui) with JPEG/WebP/PNG output, proportional resizing, root flattening, OS junk scrubbing, 4-level E-Ink grayscale, 44 languages, and dual monochrome E-Ink themes.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
