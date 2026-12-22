@@ -1,5 +1,8 @@
 //! 44-language UI & tooltip localization matching RustedNewfie/Nuflow and Nufolio.
 
+mod locales_a;
+mod locales_b;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Language {
     #[default]
@@ -47,6 +50,46 @@ pub enum Language {
     El,
     Hy,
     Ka,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LocaleExtras {
+    pub theme_light_label: &'static str,
+    pub theme_dark_label: &'static str,
+    pub appearance_heading: &'static str,
+    pub appearance_desc: &'static str,
+    pub btn_cancel: &'static str,
+    pub menu_file: &'static str,
+    pub menu_edit: &'static str,
+    pub status_settings_saved: &'static str,
+    pub status_settings_save_failed: &'static str,
+    pub batch_cancelled: &'static str,
+    pub batch_worker_stopped: &'static str,
+    pub summary_mid: &'static str,
+    pub summary_tail: &'static str,
+    pub summary_saved: &'static str,
+}
+
+impl LocaleExtras {
+    pub(crate) const fn english() -> Self {
+        Self {
+            theme_light_label: "Paper (Light)",
+            theme_dark_label: "Inverted (Dark)",
+            appearance_heading: "Appearance",
+            appearance_desc:
+                "Choose between high-contrast monochrome E-Ink Paper (Light) and Inverted (Dark).",
+            btn_cancel: "Cancel",
+            menu_file: "File",
+            menu_edit: "Edit",
+            status_settings_saved: "Saved default settings.",
+            status_settings_save_failed: "Could not save settings",
+            batch_cancelled: "Batch cancelled.",
+            batch_worker_stopped: "Batch worker stopped unexpectedly.",
+            summary_mid: " out of ",
+            summary_tail: " successfully converted - ",
+            summary_saved: "Saved",
+        }
+    }
 }
 
 impl Language {
@@ -208,112 +251,66 @@ impl Language {
             .find(|l| l.code() == normalized || l.code() == primary)
     }
 
-    pub fn theme_light_label(self) -> &'static str {
-        match self {
-            Self::Es => "Papel (Claro)",
-            Self::Fr => "Papier (Clair)",
-            Self::De => "Papier (Hell)",
-            Self::It => "Carta (Chiaro)",
-            Self::Pt => "Papel (Claro)",
-            Self::Pl => "Papier (Jasny)",
-            Self::Ru => "Бумага (Светлая)",
-            Self::Uk => "Папір (Світла)",
-            _ => "Paper (Light)",
+    pub(crate) fn extras(self) -> LocaleExtras {
+        if self == Self::En {
+            return LocaleExtras::english();
         }
+        locales_a::extras(self)
+            .or_else(|| locales_b::extras(self))
+            .unwrap_or_else(LocaleExtras::english)
+    }
+
+    pub fn theme_light_label(self) -> &'static str {
+        self.extras().theme_light_label
     }
 
     pub fn theme_dark_label(self) -> &'static str {
-        match self {
-            Self::Es => "Invertido (Oscuro)",
-            Self::Fr => "Inversé (Sombre)",
-            Self::De => "Invertiert (Dunkel)",
-            Self::It => "Invertito (Scuro)",
-            Self::Pt => "Invertido (Escuro)",
-            Self::Pl => "Odwrócony (Ciemny)",
-            Self::Ru => "Инверсия (Тёмная)",
-            Self::Uk => "Інверсія (Темна)",
-            _ => "Inverted (Dark)",
-        }
+        self.extras().theme_dark_label
     }
 
     pub fn appearance_heading(self) -> &'static str {
-        match self {
-            Self::Es => "Apariencia",
-            Self::Fr => "Apparence",
-            Self::De => "Darstellung",
-            Self::It => "Aspetto",
-            Self::Pt => "Aparência",
-            Self::Pl => "Wygląd",
-            Self::Ru => "Оформление",
-            Self::Uk => "Оформлення",
-            _ => "Appearance",
-        }
+        self.extras().appearance_heading
     }
 
     pub fn appearance_desc(self) -> &'static str {
-        "Choose between high-contrast monochrome E-Ink Paper (Light) and Inverted (Dark)."
+        self.extras().appearance_desc
+    }
+
+    pub fn btn_cancel(self) -> &'static str {
+        self.extras().btn_cancel
+    }
+
+    pub fn menu_file(self) -> &'static str {
+        self.extras().menu_file
+    }
+
+    pub fn menu_edit(self) -> &'static str {
+        self.extras().menu_edit
+    }
+
+    pub fn status_settings_saved(self) -> &'static str {
+        self.extras().status_settings_saved
+    }
+
+    pub fn status_settings_save_failed(self) -> &'static str {
+        self.extras().status_settings_save_failed
+    }
+
+    pub fn batch_cancelled(self) -> &'static str {
+        self.extras().batch_cancelled
+    }
+
+    pub fn batch_worker_stopped(self) -> &'static str {
+        self.extras().batch_worker_stopped
     }
 
     pub fn tr(self) -> Translations {
-        match self {
-            Self::Es => Translations {
-                btn_add_comics: "Añadir cómics",
-                btn_clear: "Limpiar",
-                btn_output_folder: "Carpeta de salida",
-                btn_preview: "Vista previa",
-                btn_convert: "Convertir",
-                btn_settings: "Ajustes",
-                btn_about: "Acerca de",
-                btn_close: "Cerrar",
-                btn_save_default: "Guardar por defecto",
-                btn_reset_defaults: "Restablecer",
-                label_made_with: "Hecho con ♥ por RustedNewfie",
-                ..Translations::english()
-            },
-            Self::Fr => Translations {
-                btn_add_comics: "Ajouter des BD",
-                btn_clear: "Vider",
-                btn_output_folder: "Dossier de sortie",
-                btn_preview: "Aperçu",
-                btn_convert: "Convertir",
-                btn_settings: "Réglages",
-                btn_about: "À propos",
-                btn_close: "Fermer",
-                btn_save_default: "Enregistrer par défaut",
-                btn_reset_defaults: "Réinitialiser",
-                label_made_with: "Fait avec ♥ par RustedNewfie",
-                ..Translations::english()
-            },
-            Self::De => Translations {
-                btn_add_comics: "Comics hinzufügen",
-                btn_clear: "Leeren",
-                btn_output_folder: "Ausgabeordner",
-                btn_preview: "Vorschau",
-                btn_convert: "Konvertieren",
-                btn_settings: "Einstellungen",
-                btn_about: "Über",
-                btn_close: "Schließen",
-                btn_save_default: "Als Standard speichern",
-                btn_reset_defaults: "Zurücksetzen",
-                label_made_with: "Mit ♥ erstellt von RustedNewfie",
-                ..Translations::english()
-            },
-            Self::Pl => Translations {
-                btn_add_comics: "Dodaj komiksy",
-                btn_clear: "Wyczyść",
-                btn_output_folder: "Folder wyjściowy",
-                btn_preview: "Podgląd",
-                btn_convert: "Konwertuj",
-                btn_settings: "Ustawienia",
-                btn_about: "O programie",
-                btn_close: "Zamknij",
-                btn_save_default: "Zapisz domyślne",
-                btn_reset_defaults: "Resetuj",
-                label_made_with: "Stworzono z ♥ przez RustedNewfie",
-                ..Translations::english()
-            },
-            _ => Translations::english(),
+        if self == Self::En {
+            return Translations::english();
         }
+        locales_a::translations(self)
+            .or_else(|| locales_b::translations(self))
+            .unwrap_or_else(Translations::english)
     }
 
     pub fn format_batch_summary(
@@ -323,9 +320,13 @@ impl Language {
         saved_mb: f64,
         pct: f64,
     ) -> (String, String) {
-        let prefix = format!("{success} out of {total} successfully converted - ");
+        let ex = self.extras();
+        let prefix = format!(
+            "{success}{}{total}{}",
+            ex.summary_mid, ex.summary_tail
+        );
         let span = if saved_mb >= 0.0 {
-            format!("Saved {saved_mb:.2} MB ({pct:.1}%)")
+            format!("{} {saved_mb:.2} MB ({pct:.1}%)", ex.summary_saved)
         } else {
             format!("+{:.2} MB ({pct:+.1}%)", -saved_mb)
         };

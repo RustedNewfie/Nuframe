@@ -141,3 +141,50 @@ pub fn log_line_color(kind: LogKind, is_dark: bool) -> egui::Color32 {
         (LogKind::Info, false) => egui::Color32::BLACK,
     }
 }
+
+pub fn build_console_layout_job(
+    lines: &[LogLine],
+    is_dark: bool,
+    base_font: egui::FontId,
+    bold_font: egui::FontId,
+    wrap_width: f32,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = wrap_width;
+    for (idx, line) in lines.iter().enumerate() {
+        let color = log_line_color(line.kind, is_dark);
+        let normal_fmt = egui::TextFormat {
+            font_id: base_font.clone(),
+            color,
+            ..Default::default()
+        };
+        let bold_fmt = egui::TextFormat {
+            font_id: bold_font.clone(),
+            color,
+            ..Default::default()
+        };
+        if let Some(range) = &line.bold_range {
+            if range.start < range.end
+                && range.end <= line.text.len()
+                && line.text.is_char_boundary(range.start)
+                && line.text.is_char_boundary(range.end)
+            {
+                if range.start > 0 {
+                    job.append(&line.text[..range.start], 0.0, normal_fmt.clone());
+                }
+                job.append(&line.text[range.start..range.end], 0.0, bold_fmt);
+                if range.end < line.text.len() {
+                    job.append(&line.text[range.end..], 0.0, normal_fmt.clone());
+                }
+            } else {
+                job.append(&line.text, 0.0, normal_fmt.clone());
+            }
+        } else {
+            job.append(&line.text, 0.0, normal_fmt.clone());
+        }
+        if idx + 1 < lines.len() {
+            job.append("\n", 0.0, normal_fmt);
+        }
+    }
+    job
+}

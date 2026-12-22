@@ -44,6 +44,7 @@ fn dry_run_and_convert_flatten_scrub_and_preserve_source() {
     };
 
     let dry = process_comic(&src, Some(&out_dir), settings, true).unwrap();
+    assert!(dry.output_path.is_none());
     assert_eq!(dry.stats.images, 1);
     assert_eq!(dry.stats.resized, 1);
     assert_eq!(dry.stats.flattened, 1);
@@ -52,11 +53,99 @@ fn dry_run_and_convert_flatten_scrub_and_preserve_source() {
     assert!(!out_dir.join("sample.cbz").exists());
 
     let real = process_comic(&src, Some(&out_dir), settings, false).unwrap();
-    assert!(real.output_path.exists());
-    let written = read_comic_entries(&real.output_path).unwrap();
+    let real_path = real.output_path.expect("convert must return output path");
+    assert!(real_path.exists());
+    let written = read_comic_entries(&real_path).unwrap();
     assert_eq!(written.len(), 1);
     assert_eq!(written[0].0, "page_01.jpg");
     let decoded = image::load_from_memory(&written[0].1).unwrap();
-    assert!(matches!(decoded, DynamicImage::ImageRgb8(_)) || decoded.width() <= 800);
+    assert!(matches!(decoded, DynamicImage::ImageRgb8(_)));
     assert!(decoded.width() <= 800 && decoded.height() <= 1280);
+}
+
+#[test]
+fn cross_extension_collisions_do_not_drop_pages() {
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("collide.cbz");
+    let out_dir = tmp.path().join("out");
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    let entries = vec![
+        ("ch1/001.png".into(), make_png(200, 300), false),
+        ("ch2/001.jpg".into(), make_png(200, 300), false),
+    ];
+    write_zip_max_compression(&src, &entries).unwrap();
+
+    let res = process_comic(
+        &src,
+        Some(&out_dir),
+        Settings {
+            format: OutputFormat::Jpeg,
+            flatten_to_root: true,
+            ..Settings::default()
+        },
+        false,
+    )
+    .unwrap();
+    let out_path = res.output_path.expect("output path");
+    let written = read_comic_entries(&out_path).unwrap();
+    let names: Vec<&str> = written.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(names, vec!["001.jpg", "001_1.jpg"]);
+}
+
+#[test]
+fn non_default_toggles_preserve_subfolders_and_non_images() {
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("preserve.cbz");
+    let out_dir = tmp.path().join("out");
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    let entries = vec![
+        ("ch1/001.png".into(), make_png(200, 300), false),
+        ("ch1/001.jpg".into(), make_png(200, 300), false),
+        ("ch1/ComicInfo.xml".into(), b"<ComicInfo/>".to_vec(), false),
+        (".DS_Store".into(), b"junk".to_vec(), false),
+    ];
+    write_zip_max_compression(&src, &entries).unwrap();
+
+    let res = process_comic(
+        &src,
+        Some(&out_dir),
+        Settings {
+            format: OutputFormat::Jpeg,
+            remove_os_junk: false,
+            flatten_to_root: false,
+            ..Settings::default()
+        },
+        false,
+    )
+    .unwrap();
+    assert_eq!(res.stats.flattened, 0);
+    assert_eq!(res.stats.os_junk_removed, 0);
+    assert_eq!(res.stats.non_images_removed, 0);
+    let out_path = res.output_path.expect("output path");
+    let written = read_comic_entries(&out_path).unwrap();
+    let names: Vec<&str> = written.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            ".DS_Store",
+            "ch1/001.jpg",
+            "ch1/001_1.jpg",
+            "ch1/ComicInfo.xml"
+        ]
+    );
+}
+
+#[test]
+fn corrupt_archive_and_corrupt_image_return_errors() {
+    let tmp = TempDir::new().unwrap();
+    let corrupt_zip = tmp.path().join("broken.cbz");
+    std::fs::write(&corrupt_zip, b"not a zip archive").unwrap();
+    assert!(process_comic(&corrupt_zip, None, Settings::default(), true).is_err());
+
+    let bad_img_zip = tmp.path().join("bad_img.cbz");
+    write_zip_max_compression(&bad_img_zip, &[("001.png".into(), b"corrupt".to_vec(), false)])
+        .unwrap();
+    assert!(process_comic(&bad_img_zip, None, Settings::default(), true).is_err());
 }

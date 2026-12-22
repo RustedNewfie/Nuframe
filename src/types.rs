@@ -1,6 +1,7 @@
 use crate::i18n::{self, Language};
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -360,9 +361,14 @@ pub fn load_prefs(path: &Path) -> Prefs {
 }
 
 pub fn save_prefs(path: &Path, prefs: &Prefs) -> anyhow::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, serialize_prefs(prefs))?;
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    fs::create_dir_all(parent)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(serialize_prefs(prefs).as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path).map_err(|err| err.error)?;
     Ok(())
 }

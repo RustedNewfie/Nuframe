@@ -112,6 +112,11 @@ pub fn load_app_fonts(ctx: &egui::Context) {
         .entry(egui::FontFamily::Proportional)
         .or_default()
         .splice(0..0, ["BitterRegular".into(), "DejaVuFallback".into()]);
+    fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default()
+        .push("DejaVuFallback".into());
     fonts.families.insert(
         egui::FontFamily::Name("BitterBold".into()),
         vec!["BitterBold".into(), "DejaVuFallback".into()],

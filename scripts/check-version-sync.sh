@@ -62,6 +62,9 @@ if [[ -f "Cargo.lock" ]]; then
     echo "ERROR: Cargo.lock root version out of sync (got '$lock_ver', expected '$cargo_ver')" >&2
     fail=1
   fi
+else
+  echo "ERROR: Missing required lockfile: Cargo.lock (required for --locked Rust builds)" >&2
+  fail=1
 fi
 
 if [[ -f "package-lock.json" ]]; then
@@ -71,10 +74,13 @@ if [[ -f "package-lock.json" ]]; then
       fail=1
     fi
   fi
+else
+  echo "ERROR: Missing required lockfile: package-lock.json (required for npm ci)" >&2
+  fail=1
 fi
 
 if [[ "$fail" -ne 0 ]]; then
   exit 1
 fi
 
-echo "OK: version $cargo_ver synced across Cargo.toml, package.json, package-lock.json, installer/windows/nuframe.iss, and docs."
+echo "OK: version $cargo_ver synced across Cargo.toml, Cargo.lock, package.json, package-lock.json, installer/windows/nuframe.iss, and docs."

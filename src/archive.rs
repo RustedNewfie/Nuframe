@@ -5,13 +5,21 @@ use crate::{
 use anyhow::{bail, Context, Result};
 use std::{
     collections::HashSet,
-    fs::{self, File},
-    io::{Read, Write},
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::Command,
 };
 use tempfile::{NamedTempFile, TempDir};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+
+/// Maximum uncompressed size allowed for a single archive entry (128 MiB).
+pub const MAX_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
+/// Maximum cumulative uncompressed size allowed for an entire comic archive (1 GiB).
+pub const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
+/// Maximum number of entries accepted from a single comic archive.
+pub const MAX_ARCHIVE_ENTRIES: usize = 20_000;
+const MAX_NOCLOBBER_ATTEMPTS: usize = 10_000;
 
 /// Detect common macOS/Windows/Linux junk files inside comic archives.
 pub fn is_os_junk_entry(path: &str) -> bool {
@@ -71,11 +79,11 @@ pub fn unique_root_name(candidate: &str, used_lower: &mut HashSet<String>) -> St
     }
 }
 
-/// Compute a non-destructive output path inside `output_dir`, never overwriting existing files.
-pub fn non_destructive_output_path(
+fn output_path_candidate(
     output_dir: &Path,
     source_path: &Path,
     archive_format: ArchiveFormat,
+    index: usize,
 ) -> PathBuf {
     let stem = source_path
         .file_stem()
@@ -83,18 +91,36 @@ pub fn non_destructive_output_path(
         .filter(|s| !s.is_empty())
         .unwrap_or("comic");
     let ext = archive_format.extension();
-    let candidate = output_dir.join(format!("{stem}.{ext}"));
-    if !candidate.exists() {
-        return candidate;
+    if index == 0 {
+        output_dir.join(format!("{stem}.{ext}"))
+    } else {
+        output_dir.join(format!("{stem}-{index}.{ext}"))
     }
-    let mut index = 1usize;
+}
+
+/// Compute a non-destructive output path inside `output_dir`, never overwriting existing files.
+pub fn non_destructive_output_path(
+    output_dir: &Path,
+    source_path: &Path,
+    archive_format: ArchiveFormat,
+) -> PathBuf {
+    let mut index = 0usize;
     loop {
-        let alt = output_dir.join(format!("{stem}-{index}.{ext}"));
-        if !alt.exists() {
-            return alt;
+        let candidate = output_path_candidate(output_dir, source_path, archive_format, index);
+        if !candidate.exists() {
+            return candidate;
         }
         index += 1;
     }
+}
+
+fn absolutize_path(path: &Path) -> Result<PathBuf> {
+    if path.is_absolute() {
+        return Ok(path.to_path_buf());
+    }
+    Ok(std::env::current_dir()
+        .context("Resolve current working directory")?
+        .join(path))
 }
 
 /// Return true if the file header begins with a ZIP magic signature.
@@ -126,12 +152,29 @@ pub fn read_comic_entries(path: &Path) -> Result<Vec<Entry>> {
 }
 
 fn read_zip_entries(path: &Path) -> Result<Vec<Entry>> {
+    read_zip_entries_with_limits(path, MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES)
+}
+
+/// Read ZIP archive entries while enforcing per-entry, total, and entry-count caps.
+pub fn read_zip_entries_with_limits(
+    path: &Path,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+) -> Result<Vec<Entry>> {
     let file = File::open(path).with_context(|| format!("Open {}", path.display()))?;
     let mut archive =
         ZipArchive::new(file).with_context(|| format!("Read ZIP {}", path.display()))?;
-    let mut entries = Vec::with_capacity(archive.len());
+    if archive.len() > MAX_ARCHIVE_ENTRIES {
+        bail!(
+            "Archive has too many entries ({} > {MAX_ARCHIVE_ENTRIES}): {}",
+            archive.len(),
+            path.display()
+        );
+    }
+    let mut entries = Vec::with_capacity(archive.len().min(4096));
+    let mut total_bytes = 0u64;
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i)?;
+        let entry = archive.by_index(i)?;
         let raw_name = entry.name()?.into_owned();
         if !is_safe_archive_path(&raw_name) {
             bail!("Unsafe archive path rejected: {raw_name}");
@@ -139,7 +182,21 @@ fn read_zip_entries(path: &Path) -> Result<Vec<Entry>> {
         let is_dir = entry.is_dir() || raw_name.ends_with('/');
         let mut bytes = Vec::new();
         if !is_dir {
-            entry.read_to_end(&mut bytes)?;
+            entry
+                .take(max_entry_bytes.saturating_add(1))
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > max_entry_bytes {
+                bail!("Archive entry exceeds size limit ({max_entry_bytes} bytes): {raw_name}");
+            }
+            total_bytes = total_bytes
+                .checked_add(bytes.len() as u64)
+                .context("Archive size overflow")?;
+            if total_bytes > max_total_bytes {
+                bail!(
+                    "Archive exceeds total uncompressed size limit ({max_total_bytes} bytes): {}",
+                    path.display()
+                );
+            }
         }
         entries.push((raw_name, bytes, is_dir));
     }
@@ -147,38 +204,100 @@ fn read_zip_entries(path: &Path) -> Result<Vec<Entry>> {
 }
 
 fn read_rar_entries(path: &Path) -> Result<Vec<Entry>> {
+    let abs_path = absolutize_path(path)?;
     let tmp = TempDir::new().context("Create temp extraction directory")?;
-    let status_unrar = Command::new("unrar")
+    let unrar_out = Command::new("unrar")
         .arg("x")
         .arg("-o+")
         .arg("-y")
-        .arg(path)
+        .arg("--")
+        .arg(&abs_path)
         .arg(tmp.path())
-        .status();
-    let extracted = match status_unrar {
-        Ok(s) if s.success() => true,
-        _ => Command::new("bsdtar")
-            .arg("-xf")
-            .arg(path)
+        .output();
+    let mut errors = Vec::new();
+    let extracted = match unrar_out {
+        Ok(out) if out.status.success() => true,
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            errors.push(format!(
+                "unrar exited with {}{}",
+                out.status,
+                if stderr.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {stderr}")
+                }
+            ));
+            false
+        }
+        Err(err) => {
+            errors.push(format!("unrar: {err}"));
+            false
+        }
+    };
+    let extracted = if extracted {
+        true
+    } else {
+        match Command::new("bsdtar")
+            .arg("-x")
+            .arg("--no-same-owner")
+            .arg("--no-same-permissions")
             .arg("-C")
             .arg(tmp.path())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false),
+            .arg("-f")
+            .arg(&abs_path)
+            .output()
+        {
+            Ok(out) if out.status.success() => true,
+            Ok(out) => {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                errors.push(format!(
+                    "bsdtar exited with {}{}",
+                    out.status,
+                    if stderr.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {stderr}")
+                    }
+                ));
+                false
+            }
+            Err(err) => {
+                errors.push(format!("bsdtar: {err}"));
+                false
+            }
+        }
     };
     if !extracted {
         bail!(
-            "Cannot extract RAR-based .cbr archive ({}): install `unrar` or `bsdtar`.",
-            path.display()
+            "Cannot extract RAR-based .cbr archive ({}): install `unrar` or `bsdtar` ({}).",
+            path.display(),
+            errors.join("; ")
         );
     }
     let mut entries = Vec::new();
-    collect_dir_entries(tmp.path(), tmp.path(), &mut entries)?;
+    let mut total_bytes = 0u64;
+    collect_dir_entries_with_limits(
+        tmp.path(),
+        tmp.path(),
+        &mut entries,
+        &mut total_bytes,
+        MAX_ENTRY_BYTES,
+        MAX_ARCHIVE_BYTES,
+    )?;
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(entries)
 }
 
-fn collect_dir_entries(root: &Path, dir: &Path, out: &mut Vec<Entry>) -> Result<()> {
+/// Recursively collect extracted archive files while rejecting symlinks, unsafe paths, and oversized files.
+pub fn collect_dir_entries_with_limits(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<Entry>,
+    total_bytes: &mut u64,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+) -> Result<()> {
     for item in fs::read_dir(dir)? {
         let item = item?;
         let p = item.path();
@@ -187,10 +306,42 @@ fn collect_dir_entries(root: &Path, dir: &Path, out: &mut Vec<Entry>) -> Result<
             .unwrap_or(&p)
             .to_string_lossy()
             .replace('\\', "/");
-        if p.is_dir() {
-            collect_dir_entries(root, &p, out)?;
-        } else {
-            let bytes = fs::read(&p)?;
+        if !is_safe_archive_path(&rel) {
+            bail!("Unsafe archive path rejected: {rel}");
+        }
+        let meta = fs::symlink_metadata(&p)?;
+        if meta.file_type().is_symlink() {
+            bail!("Unsafe symlink in extracted archive rejected: {rel}");
+        }
+        if meta.is_dir() {
+            collect_dir_entries_with_limits(
+                root,
+                &p,
+                out,
+                total_bytes,
+                max_entry_bytes,
+                max_total_bytes,
+            )?;
+        } else if meta.is_file() {
+            if out.len() >= MAX_ARCHIVE_ENTRIES {
+                bail!("Archive has too many entries (> {MAX_ARCHIVE_ENTRIES})");
+            }
+            if meta.len() > max_entry_bytes {
+                bail!("Archive entry exceeds size limit ({max_entry_bytes} bytes): {rel}");
+            }
+            let mut bytes = Vec::new();
+            File::open(&p)?
+                .take(max_entry_bytes.saturating_add(1))
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > max_entry_bytes {
+                bail!("Archive entry exceeds size limit ({max_entry_bytes} bytes): {rel}");
+            }
+            *total_bytes = total_bytes
+                .checked_add(bytes.len() as u64)
+                .context("Archive size overflow")?;
+            if *total_bytes > max_total_bytes {
+                bail!("Archive exceeds total uncompressed size limit ({max_total_bytes} bytes)");
+            }
             out.push((rel, bytes, false));
         }
     }
@@ -202,16 +353,57 @@ fn collect_dir_entries(root: &Path, dir: &Path, out: &mut Vec<Entry>) -> Result<
 /// otherwise writes a maximum-compression ZIP-Deflate-9 archive with the `.cbr` extension and
 /// returns `used_zip_fallback = true`.
 pub fn write_comic_archive(dest: &Path, entries: &[Entry], format: ArchiveFormat) -> Result<bool> {
-    if format == ArchiveFormat::Cbr && try_write_rar_archive(dest, entries).is_ok() {
-        return Ok(false);
+    if format == ArchiveFormat::Cbr {
+        let abs_dest = absolutize_path(dest)?;
+        let parent = abs_dest
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent)?;
+        if let Some(staged) = stage_rar_archive(parent, entries)? {
+            persist_exact_noclobber(staged.path(), &abs_dest)?;
+            return Ok(false);
+        }
     }
     write_zip_max_compression(dest, entries)?;
     Ok(format == ArchiveFormat::Cbr)
 }
 
+/// Atomically write a comic archive into `output_dir` without ever overwriting an existing file.
+/// Returns `(final_output_path, used_zip_fallback)`.
+pub fn write_comic_archive_noclobber(
+    output_dir: &Path,
+    source_path: &Path,
+    entries: &[Entry],
+    format: ArchiveFormat,
+) -> Result<(PathBuf, bool)> {
+    fs::create_dir_all(output_dir)?;
+    let abs_out_dir = absolutize_path(output_dir)?;
+    if format == ArchiveFormat::Cbr {
+        if let Some(staged) = stage_rar_archive(&abs_out_dir, entries)? {
+            let final_path =
+                persist_file_noclobber(staged.path(), &abs_out_dir, source_path, format)?;
+            return Ok((final_path, false));
+        }
+    }
+    let tmp = build_zip_tempfile(&abs_out_dir, entries)?;
+    let final_path = persist_tempfile_noclobber(tmp, &abs_out_dir, source_path, format)?;
+    Ok((final_path, format == ArchiveFormat::Cbr))
+}
+
 pub fn write_zip_max_compression(dest: &Path, entries: &[Entry]) -> Result<()> {
-    let parent = dest.parent().unwrap_or_else(|| Path::new("."));
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
+    let tmp = build_zip_tempfile(parent, entries)?;
+    tmp.persist_noclobber(dest)
+        .map_err(|e| anyhow::anyhow!("Persist archive {}: {}", dest.display(), e.error))?;
+    Ok(())
+}
+
+fn build_zip_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile> {
     let tmp = NamedTempFile::new_in(parent).context("Create temporary output file")?;
     {
         let mut writer = ZipWriter::new(tmp.as_file());
@@ -222,42 +414,166 @@ pub fn write_zip_max_compression(dest: &Path, entries: &[Entry]) -> Result<()> {
             if *is_dir {
                 continue;
             }
+            if !is_safe_archive_path(name) {
+                bail!("Unsafe archive path rejected: {name}");
+            }
             writer.start_file(name, opts)?;
             writer.write_all(bytes)?;
         }
         writer.finish()?;
     }
-    tmp.persist(dest)
-        .map_err(|e| anyhow::anyhow!("Persist archive {}: {}", dest.display(), e.error))?;
-    Ok(())
+    Ok(tmp)
 }
 
-fn try_write_rar_archive(dest: &Path, entries: &[Entry]) -> Result<()> {
-    let tmp = TempDir::new()?;
-    let mut names = Vec::new();
+fn persist_tempfile_noclobber(
+    mut tmp: NamedTempFile,
+    output_dir: &Path,
+    source_path: &Path,
+    archive_format: ArchiveFormat,
+) -> Result<PathBuf> {
+    let mut index = 0usize;
+    loop {
+        let candidate = output_path_candidate(output_dir, source_path, archive_format, index);
+        match tmp.persist_noclobber(&candidate) {
+            Ok(_) => return Ok(candidate),
+            Err(err)
+                if err.error.kind() == io::ErrorKind::AlreadyExists
+                    && index < MAX_NOCLOBBER_ATTEMPTS =>
+            {
+                tmp = err.file;
+                index += 1;
+            }
+            Err(err) => {
+                return Err(anyhow::anyhow!(
+                    "Persist archive {}: {}",
+                    candidate.display(),
+                    err.error
+                ));
+            }
+        }
+    }
+}
+
+fn persist_exact_noclobber(staged_path: &Path, candidate: &Path) -> Result<()> {
+    match fs::hard_link(staged_path, candidate) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Err(err.into()),
+        Err(_) => {
+            // Fallback for filesystems without hard-link support (e.g., exFAT/FAT32).
+            let mut out = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(candidate)?;
+            let mut src = File::open(staged_path)?;
+            io::copy(&mut src, &mut out)?;
+            Ok(())
+        }
+    }
+}
+
+fn persist_file_noclobber(
+    staged_path: &Path,
+    output_dir: &Path,
+    source_path: &Path,
+    archive_format: ArchiveFormat,
+) -> Result<PathBuf> {
+    let mut index = 0usize;
+    loop {
+        let candidate = output_path_candidate(output_dir, source_path, archive_format, index);
+        match persist_exact_noclobber(staged_path, &candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(err)
+                if err
+                    .downcast_ref::<io::Error>()
+                    .is_some_and(|io_err| io_err.kind() == io::ErrorKind::AlreadyExists)
+                    && index < MAX_NOCLOBBER_ATTEMPTS =>
+            {
+                index += 1;
+            }
+            Err(err) => {
+                return Err(err.context(format!("Persist archive {}", candidate.display())));
+            }
+        }
+    }
+}
+
+struct StagedRar {
+    _dir: TempDir,
+    archive_path: PathBuf,
+}
+
+impl StagedRar {
+    fn path(&self) -> &Path {
+        &self.archive_path
+    }
+}
+
+fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<StagedRar>> {
+    let payload_dir = TempDir::new().context("Create temporary RAR staging directory")?;
+    let list_dir = TempDir::new().context("Create temporary RAR listfile directory")?;
+    let stage_dir =
+        TempDir::new_in(output_parent).context("Create temporary RAR output directory")?;
+    let stage_rar = stage_dir.path().join("archive.rar");
+
+    let mut list_content = String::new();
     for (name, bytes, is_dir) in entries {
         if *is_dir {
             continue;
         }
-        let target = tmp.path().join(name);
+        if !is_safe_archive_path(name) || name.contains('\n') || name.contains('\r') {
+            bail!("Unsafe archive path rejected: {name}");
+        }
+        let target = payload_dir.path().join(name);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
         fs::write(&target, bytes)?;
-        names.push(name.clone());
+        list_content.push_str(name);
+        list_content.push('\n');
     }
-    let status = Command::new("rar")
+    if list_content.is_empty() {
+        return Ok(None);
+    }
+
+    let list_path = list_dir.path().join("files.lst");
+    fs::write(&list_path, list_content).context("Write RAR listfile")?;
+    let list_arg = format!("@{}", list_path.display());
+
+    let output = match Command::new("rar")
         .arg("a")
         .arg("-ep1")
         .arg("-m5")
-        .arg(dest)
-        .args(&names)
-        .current_dir(tmp.path())
-        .status()?;
-    if !status.success() {
-        bail!("rar exited with status {status}");
+        .arg("-o-")
+        .arg("--")
+        .arg(&stage_rar)
+        .arg(&list_arg)
+        .current_dir(payload_dir.path())
+        .output()
+    {
+        Ok(out) => out,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Ok(None);
+        }
+        Err(err) => {
+            return Err(err).context("Run system `rar` command");
+        }
+    };
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        bail!(
+            "rar exited with status {}{}",
+            output.status,
+            if stderr.is_empty() {
+                String::new()
+            } else {
+                format!(": {stderr}")
+            }
+        );
     }
-    Ok(())
+    Ok(Some(StagedRar {
+        _dir: stage_dir,
+        archive_path: stage_rar,
+    }))
 }
 
 /// Filter OS junk and optional non-image trash files, and flatten nested subfolders to root.

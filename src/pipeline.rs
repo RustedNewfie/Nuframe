@@ -1,20 +1,21 @@
 use crate::{
-    archive::{
-        non_destructive_output_path, read_comic_entries, scrub_and_flatten_entries,
-        write_comic_archive,
-    },
+    archive::{read_comic_entries, scrub_and_flatten_entries, write_comic_archive_noclobber},
     imaging::convert_image_entries,
     types::{Settings, Stats},
 };
 use anyhow::{bail, Result};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 use tempfile::TempDir;
 
 #[derive(Clone, Debug)]
 pub struct ProcessResult {
     pub orig_bytes: u64,
     pub new_bytes: u64,
-    pub output_path: std::path::PathBuf,
+    /// Destination path of the written archive, or `None` when `dry_run` is true.
+    pub output_path: Option<PathBuf>,
     pub stats: Stats,
 }
 
@@ -50,34 +51,34 @@ pub fn process_comic(
         stats.add_detail("warning", "No convertible image pages found in archive");
     }
 
-    let _temp_guard;
-    let destination = if dry_run {
+    let (_temp_guard, out_root) = if dry_run {
         let dir = TempDir::new()?;
-        let path = non_destructive_output_path(dir.path(), source_path, settings.archive_format);
-        _temp_guard = Some(dir);
-        path
+        let path = dir.path().to_path_buf();
+        (Some(dir), path)
     } else {
-        _temp_guard = None;
-        let out_root = output_dir.unwrap_or_else(|| {
-            source_path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new("."))
-        });
-        non_destructive_output_path(out_root, source_path, settings.archive_format)
+        let path = output_dir
+            .unwrap_or_else(|| {
+                source_path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."))
+            })
+            .to_path_buf();
+        (None, path)
     };
 
-    let used_fallback = write_comic_archive(&destination, &entries, settings.archive_format)?;
+    let (written_path, used_fallback) =
+        write_comic_archive_noclobber(&out_root, source_path, &entries, settings.archive_format)?;
     stats.cbr_zip_fallback = used_fallback;
     if used_fallback {
         stats.add_detail("container", "ZIP DEFLATE-9 (.cbr extension, no system rar)");
     }
-    let new_bytes = fs::metadata(&destination)?.len();
+    let new_bytes = fs::metadata(&written_path)?.len();
 
     Ok(ProcessResult {
         orig_bytes,
         new_bytes,
-        output_path: destination,
+        output_path: if dry_run { None } else { Some(written_path) },
         stats,
     })
 }

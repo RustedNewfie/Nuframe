@@ -87,3 +87,57 @@ test('isSupportedComic matches .cbz and .cbr case-insensitively', () => {
   assert.equal(isSupportedComic('issue.cbr'), true);
   assert.equal(isSupportedComic('book.epub'), false);
 });
+
+test('cross-extension filename collisions stay unique after format conversion', () => {
+  const item = {
+    id: 'collide',
+    name: 'collide.cbz',
+    sourcePath: '~/Comics/collide.cbz',
+    origBytes: 1_000_000,
+    format: 'cbz' as const,
+    entries: [
+      { path: 'ch1/001.png', bytes: 400_000, width: 800, height: 1200 },
+      { path: 'ch2/001.jpg', bytes: 400_000, width: 800, height: 1200 },
+    ],
+  };
+  const flatRes = simulateArchiveConversion(
+    item,
+    {
+      format: 'jpeg',
+      archiveFormat: 'cbz',
+      quality: 80,
+      lossless: false,
+      maxWidth: 800,
+      maxHeight: 1280,
+      removeOsJunk: true,
+      flattenToRoot: true,
+      grayscale: false,
+    },
+    new Set(),
+  );
+  assert.deepEqual(flatRes.flattenedPreview, ['001.jpg', '001_1.jpg']);
+
+  const nestedItem = {
+    ...item,
+    entries: [
+      { path: 'ch1/001.png', bytes: 400_000, width: 800, height: 1200 },
+      { path: 'ch1/001.jpg', bytes: 400_000, width: 800, height: 1200 },
+    ],
+  };
+  const nestedRes = simulateArchiveConversion(
+    nestedItem,
+    {
+      format: 'jpeg',
+      archiveFormat: 'cbz',
+      quality: 80,
+      lossless: false,
+      maxWidth: 800,
+      maxHeight: 1280,
+      removeOsJunk: true,
+      flattenToRoot: false,
+      grayscale: false,
+    },
+    new Set(),
+  );
+  assert.deepEqual(nestedRes.flattenedPreview, ['ch1/001.jpg', 'ch1/001_1.jpg']);
+});

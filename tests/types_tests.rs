@@ -1,9 +1,10 @@
 use nuframe_comic_optimizer::types::{
-    is_safe_archive_path, is_supported_comic, parse_prefs, serialize_prefs, validate_dimensions,
-    AppTheme, ArchiveFormat, OutputFormat, Prefs, Settings, DEFAULT_MAX_HEIGHT, DEFAULT_MAX_WIDTH,
-    DEFAULT_QUALITY,
+    is_safe_archive_path, is_supported_comic, load_prefs, parse_prefs, save_prefs, serialize_prefs,
+    validate_dimensions, AppTheme, ArchiveFormat, OutputFormat, Prefs, Settings,
+    DEFAULT_MAX_HEIGHT, DEFAULT_MAX_WIDTH, DEFAULT_QUALITY,
 };
 use std::path::Path;
+use tempfile::TempDir;
 
 #[test]
 fn defaults_match_nuframe_spec() {
@@ -68,4 +69,74 @@ fn prefs_round_trip() {
     assert_eq!(parsed.theme, AppTheme::Dark);
     assert_eq!(parsed.default_archive_format, ArchiveFormat::Cbr);
     assert_eq!(parsed.default_image_format, OutputFormat::Webp);
+}
+
+#[test]
+fn save_and_load_prefs_handle_disk_round_trip_and_invalid_values() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = tmp.path().join("nested").join("settings.cfg");
+    let prefs = Prefs {
+        max_width: 960,
+        max_height: 1440,
+        theme: AppTheme::Dark,
+        default_archive_format: ArchiveFormat::Cbr,
+        default_image_format: OutputFormat::Png,
+        ..Prefs::default()
+    };
+    save_prefs(&cfg, &prefs).unwrap();
+    let loaded = load_prefs(&cfg);
+    assert_eq!(loaded.max_width, 960);
+    assert_eq!(loaded.max_height, 1440);
+    assert_eq!(loaded.theme, AppTheme::Dark);
+    assert_eq!(loaded.default_archive_format, ArchiveFormat::Cbr);
+    assert_eq!(loaded.default_image_format, OutputFormat::Png);
+
+    // Out-of-bounds and unknown values fall back safely
+    let bad_cfg = tmp.path().join("bad.cfg");
+    std::fs::write(
+        &bad_cfg,
+        "max_width=50\nmax_height=99999\ntheme=unknown\nimage_format=bmp\n",
+    )
+    .unwrap();
+    let fallback = load_prefs(&bad_cfg);
+    assert_eq!(fallback.max_width, DEFAULT_MAX_WIDTH);
+    assert_eq!(fallback.max_height, DEFAULT_MAX_HEIGHT);
+    assert_eq!(fallback.theme, AppTheme::Light);
+    assert_eq!(fallback.default_image_format, OutputFormat::Jpeg);
+}
+
+#[test]
+fn atomic_save_prefs_replaces_existing_and_persist_validates_dimensions() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = tmp.path().join("settings.cfg");
+    let first = Prefs {
+        max_width: 800,
+        max_height: 1280,
+        ..Prefs::default()
+    };
+    save_prefs(&cfg, &first).unwrap();
+    let second = Prefs {
+        max_width: 1024,
+        max_height: 1536,
+        theme: AppTheme::Dark,
+        ..Prefs::default()
+    };
+    save_prefs(&cfg, &second).unwrap();
+    let loaded = load_prefs(&cfg);
+    assert_eq!(loaded.max_width, 1024);
+    assert_eq!(loaded.max_height, 1536);
+    assert_eq!(loaded.theme, AppTheme::Dark);
+    let entries: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(entries.len(), 1, "leftover temp files: {entries:?}");
+
+    // save_prefs returns Err when target path is an existing directory
+    assert!(save_prefs(tmp.path(), &second).is_err());
+
+    // NuframeApp::persist_prefs rejects out-of-bounds dimensions instead of substituting defaults
+    let mut app = nuframe_comic_optimizer::app::NuframeApp::default();
+    app.max_width = "100".to_string();
+    assert!(app.persist_prefs().is_err());
 }

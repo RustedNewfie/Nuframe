@@ -237,8 +237,25 @@ impl NuframeApp {
                             self.lang = self.settings_lang;
                             self.theme = self.settings_theme;
                             ctx.set_visuals(eink_visuals(self.theme));
-                            self.persist_prefs();
-                            self.settings_status = Some((true, "Saved default settings.".into()));
+                            self.sync_menu_language();
+                            let active_lang = self.lang;
+                            match self.persist_prefs() {
+                                Ok(()) => {
+                                    self.settings_status = Some((
+                                        true,
+                                        active_lang.status_settings_saved().into(),
+                                    ));
+                                }
+                                Err(err) => {
+                                    self.settings_status = Some((
+                                        false,
+                                        format!(
+                                            "{}: {err}",
+                                            active_lang.status_settings_save_failed()
+                                        ),
+                                    ));
+                                }
+                            }
                         }
                     }
                     if ui.button(tr.btn_reset_defaults).clicked() {

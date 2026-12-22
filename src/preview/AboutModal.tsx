@@ -66,7 +66,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
             <div>
               <h3 className="text-sm font-bold">Nuframe — CBR/CBZ Comic Optimizer</h3>
               <p className={`text-xs font-mono tabular-nums mt-0.5 ${t.mutedClass}`}>
-                {tr.label_version} 0.0.1 (MIT License)
+                {tr.label_version} 0.0.2 (MIT License)
               </p>
               <p className={`text-xs mt-1.5 leading-relaxed ${t.mutedClass}`}>
                 Native macOS, Windows &amp; Linux Rust GUI (eframe/egui) with Nuflow&apos;s E-Ink

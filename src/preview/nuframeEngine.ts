@@ -203,6 +203,14 @@ export function simulateArchiveConversion(
   const usedLower = new Set<string>();
   const flattenedPreview: string[] = [];
 
+  const usedFinalLower = new Set<string>();
+  for (const entry of item.entries) {
+    if (!isOsJunkEntry(entry.path) && !isConvertibleImage(entry.path) && !opts.removeOsJunk) {
+      usedFinalLower.add(entry.path.replace(/\\/g, '/').toLowerCase());
+    }
+  }
+  const outputExt = opts.format === 'jpeg' ? 'jpg' : opts.format;
+
   for (const entry of item.entries) {
     if (isOsJunkEntry(entry.path)) {
       if (opts.removeOsJunk) {
@@ -227,10 +235,32 @@ export function simulateArchiveConversion(
       if (isInSubfolder(targetName)) flattened += 1;
       targetName = uniqueRootName(entryFileName(targetName), usedLower);
     }
-    const stemDot = targetName.lastIndexOf('.');
-    const stem = stemDot > 0 ? targetName.slice(0, stemDot) : targetName;
-    const ext = opts.format === 'jpeg' ? 'jpg' : opts.format;
-    flattenedPreview.push(`${stem}.${ext}`);
+    const slashIdx = targetName.lastIndexOf('/');
+    const dirPrefix = slashIdx >= 0 ? targetName.slice(0, slashIdx) : '';
+    const fileName = slashIdx >= 0 ? targetName.slice(slashIdx + 1) : targetName;
+    const stemDot = fileName.lastIndexOf('.');
+    const stem = stemDot > 0 ? fileName.slice(0, stemDot) : fileName;
+    const candidate = `${stem}.${outputExt}`;
+    if (dirPrefix) {
+      const first = `${dirPrefix}/${candidate}`;
+      if (!usedFinalLower.has(first.toLowerCase())) {
+        usedFinalLower.add(first.toLowerCase());
+        flattenedPreview.push(first);
+      } else {
+        let counter = 1;
+        while (true) {
+          const alt = `${dirPrefix}/${stem}_${counter}.${outputExt}`;
+          if (!usedFinalLower.has(alt.toLowerCase())) {
+            usedFinalLower.add(alt.toLowerCase());
+            flattenedPreview.push(alt);
+            break;
+          }
+          counter += 1;
+        }
+      }
+    } else {
+      flattenedPreview.push(uniqueRootName(candidate, usedFinalLower));
+    }
 
     const origW = entry.width ?? 1400;
     const origH = entry.height ?? 2100;

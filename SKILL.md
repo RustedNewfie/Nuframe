@@ -1,21 +1,21 @@
 ---
 name: "nuframe-comic-optimizer"
-description: "Architecture, conventions, CBZ/CBR archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.0.1."
+description: "Architecture, conventions, CBZ/CBR archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.0.2."
 ---
 
-# Nuframe Engineering Guide (`v0.0.1`)
+# Nuframe Engineering Guide (`v0.0.2`)
 
 Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitter Pro typography, Lucide icon licensing, About dialog, 44-language framework, and 3-DMG + Windows + Linux AppImage release pipeline of **`RustedNewfie/Nuflow`** and **`RustedNewfie/Nufolio`**.
 
 ## Core Modules
 
-- `src/types.rs` — `AppTheme` (`Paper (Light)` / `Inverted (Dark)`), `OutputFormat` (`JPEG`, `WebP`, `PNG`), `ArchiveFormat` (`CBZ`, `CBR`), `Settings`, `Stats`, `Prefs`, `settings.cfg` load/save, resize bounds validation (`240–4,320 px` width × `320–7,680 px` height), and POSIX + Windows archive path-traversal guards (`is_safe_archive_path`).
-- `src/imaging.rs` — `apply_eink_grayscale` (exact 4-level luminance quantization `0, 85, 170, 255` preserving alpha), `resize_if_needed` (Lanczos3, smaller images untouched), and `encode_image` (JPEG alpha composited over pure white, WebP lossy/lossless, PNG RGBA).
-- `src/archive.rs` — `read_comic_entries` (ZIP magic-byte detection + `unrar`/`bsdtar` fallback for RAR-backed `.cbr`), `scrub_and_flatten_entries` (OS junk & non-image scrubbing + root flattening with case-insensitive collision resolution), `non_destructive_output_path`, and `write_comic_archive` (maximum DEFLATE level 9; uses system `rar` if available for `.cbr`, otherwise writes ZIP DEFLATE-9 with `.cbr` extension and flags `cbr_zip_fallback`).
-- `src/pipeline.rs` — `process_comic` orchestrating dry-run (`tempfile::TempDir`) and non-destructive output writes.
-- `src/i18n/mod.rs` — Exact 44-language `Language` enum, native names, system locale detection, localized theme labels, and batch summary formatter.
-- `src/menu.rs` — Native macOS menu bar via `muda 0.22`.
-- `src/app/` — `theme.rs` (exact Nuflow `eink_visuals`, `CornerRadius::ZERO`, zero shadows, Lucide PNG loader), `dialogs.rs` (About dialog with `#DC2626` heart + Settings dialog), `console.rs` (compact filename-only log lines and batch summary), `flags.rs` (language indicator badge), and `mod.rs` (scrollable batch drop queue, format selector directly above quality slider, archive format toggle, resize bounds, toggles, copyable console).
+- `src/types.rs` — `AppTheme` (`Paper (Light)` / `Inverted (Dark)`), `OutputFormat` (`JPEG`, `WebP`, `PNG`), `ArchiveFormat` (`CBZ`, `CBR`), `Settings`, `Stats`, `Prefs`, atomic `settings.cfg` `save_prefs` (`NamedTempFile` + `sync_all` + `persist`), resize bounds validation (`240–4,320 px` width × `320–7,680 px` height), and POSIX + Windows archive path-traversal guards (`is_safe_archive_path`).
+- `src/imaging.rs` — `apply_eink_grayscale` (exact 4-level luminance quantization `0, 85, 170, 255` preserving alpha), `resize_if_needed` (Lanczos3, smaller images untouched), `decode_image_with_limits` (`MAX_IMAGE_WIDTH`/`MAX_IMAGE_HEIGHT` 20,000 px, `MAX_IMAGE_ALLOC_BYTES` 512 MiB), `encode_image` (JPEG alpha composited over pure white, WebP lossy/lossless, PNG RGBA), and `convert_image_entries` (post-conversion cross-extension collision-free naming).
+- `src/archive.rs` — `read_comic_entries` (ZIP magic-byte detection with `MAX_ENTRY_BYTES` 128 MiB / `MAX_ARCHIVE_BYTES` 1 GiB / `MAX_ARCHIVE_ENTRIES` 20,000 caps + hardened `unrar`/`bsdtar` extraction rejecting symlinks and unsafe paths), `scrub_and_flatten_entries` (OS junk & non-image scrubbing + root flattening with case-insensitive collision resolution), `non_destructive_output_path`, and atomic `persist_noclobber` writers (`write_comic_archive`, `write_comic_archive_noclobber`, `write_zip_max_compression`) with staged `@listfile` native `rar` support for `.cbr`.
+- `src/pipeline.rs` — `process_comic` returning `ProcessResult` with `output_path: Option<PathBuf>` (`None` on `dry_run = true`, `Some(path)` on real writes) via `write_comic_archive_noclobber`.
+- `src/i18n/` — Exact 44-language `Language` enum, native names, system locale detection, full localized UI/tooltip/extra bundles (`locales_a.rs`, `locales_b.rs`), theme labels, Cancel/status strings, and batch summary formatter.
+- `src/menu.rs` — Localized native macOS menu bar via `muda 0.22` (`MenuLabels::for_language`, `install_native_menu_localized`, `NativeMenu::update_language`).
+- `src/app/` — `theme.rs` (exact Nuflow `eink_visuals`, `CornerRadius::ZERO`, zero shadows, Lucide PNG loader, `DejaVuFallback` on `Proportional`, `Monospace`, and `BitterBold`), `dialogs.rs` (About dialog with `#DC2626` heart + Settings dialog surfacing real `persist_prefs` errors), `console.rs` (compact filename-only log lines, batch summary, and `build_console_layout_job`), `flags.rs` (language indicator badge), and `mod.rs` (native menu polling & language sync, fallible `persist_prefs`, scrollable batch drop queue, background `std::thread` batch worker with progress bar & Cancel button, format selector directly above quality slider, archive format toggle, resize bounds, toggles, read-only selectable styled `LayoutJob` console).
 
 ## Visual & Design Invariants
 
@@ -30,13 +30,13 @@ Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitt
 
 - `cargo fmt --check`
 - `cargo test --locked`
-- `NUFRAME_CORPUS_DIR=/path/to/comics cargo test --locked --test corpus_tests -- --nocapture` (optional real-world comic corpus runner; `tests/corpus/` includes 5 `.cbz` + 1 ZIP-backed `.cbr` CC0 fixtures documented in `tests/corpus/CORPUS.md` and `tests/corpus/LICENSE-CORPUS.md`)
+- `NUFRAME_CORPUS_DIR=/path/to/comics cargo test --locked --test corpus_tests -- --ignored --nocapture` (optional real-world comic corpus runner; `tests/corpus/` includes 5 `.cbz` + 1 ZIP-backed `.cbr` CC0 fixtures documented in `tests/corpus/CORPUS.md` and `tests/corpus/LICENSE-CORPUS.md`)
 - `cargo clippy --locked --all-targets -- -D warnings`
-- `bash scripts/check-version-sync.sh`
+- `bash scripts/check-version-sync.sh` (requires both `Cargo.lock` and `package-lock.json`)
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`)
-- `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`)
-- `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`)
-- `assets/dmg_background.png` (`660×440`) matches Nuflow's DMG style and shows `v0.0.1` in the header; regenerate on every version bump.
+- `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`, pins `appimagetool 1.9.1` with SHA-256 verification)
+- `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`; pass `-RequireInstaller` to fail if `ISCC.exe` is missing)
+- `assets/dmg_background.png` (`660×440`) matches Nuflow's DMG style and shows `v0.0.2` in the header; regenerate on every version bump.
 
 ## Nightly Builds, Release Promotion & Automation
 

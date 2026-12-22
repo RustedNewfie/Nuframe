@@ -1,5 +1,6 @@
 param(
-  [string]$Version = ""
+  [string]$Version = "",
+  [switch]$RequireInstaller
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
@@ -11,6 +12,9 @@ if (-not $Version) {
 
 Write-Host "Building Nuframe v$Version (Windows x64)..."
 cargo build --locked --release
+if ($LASTEXITCODE -ne 0) {
+  throw "cargo build failed with exit code $LASTEXITCODE"
+}
 
 New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 $stage = "target\win-portable"
@@ -25,8 +29,25 @@ if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path "$stage\*" -DestinationPath $zipPath
 Write-Host "Created $zipPath"
 
-if (Get-Command iscc -ErrorAction SilentlyContinue) {
-  iscc "/DAppVersion=$Version" "installer\windows\nuframe.iss"
+$isccCmd = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
+if (-not $isccCmd) { $isccCmd = Get-Command "iscc" -ErrorAction SilentlyContinue }
+$isccPath = if ($isccCmd) {
+  $isccCmd.Source
+} elseif (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") {
+  "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+} elseif (Test-Path "${env:ProgramFiles}\Inno Setup 6\ISCC.exe") {
+  "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
 } else {
-  Write-Host "Inno Setup (iscc) not found; skipping setup .exe build."
+  $null
+}
+
+if ($isccPath) {
+  & $isccPath "/DAppVersion=$Version" "installer\windows\nuframe.iss"
+  if ($LASTEXITCODE -ne 0) {
+    throw "Inno Setup (ISCC.exe) failed with exit code $LASTEXITCODE"
+  }
+} elseif ($RequireInstaller) {
+  throw "Inno Setup (ISCC.exe) not found in PATH or default Program Files locations."
+} else {
+  Write-Host "Inno Setup (ISCC.exe) not found; skipping setup .exe build."
 }

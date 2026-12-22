@@ -20,5 +20,5 @@ cargo test --test corpus_tests
 Optional read-only external corpus scan (never modifies source files):
 
 ```sh
-NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --nocapture
+NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --ignored --nocapture
 ```

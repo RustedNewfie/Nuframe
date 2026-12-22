@@ -1,11 +1,14 @@
 use nuframe_comic_optimizer::{
     archive::{
-        is_os_junk_entry, non_destructive_output_path, scrub_and_flatten_entries, unique_root_name,
+        collect_dir_entries_with_limits, is_os_junk_entry, non_destructive_output_path,
+        read_comic_entries, read_zip_entries_with_limits, scrub_and_flatten_entries,
+        unique_root_name, write_comic_archive_noclobber, write_zip_max_compression,
     },
     types::ArchiveFormat,
 };
-use std::collections::HashSet;
+use std::{collections::HashSet, io::Write};
 use tempfile::TempDir;
+use zip::{write::SimpleFileOptions, ZipWriter};
 
 #[test]
 fn detects_common_os_junk_entries() {
@@ -48,4 +51,84 @@ fn output_path_never_overwrites_existing_files() {
     std::fs::write(&src, b"dummy").unwrap();
     let next = non_destructive_output_path(dir.path(), &src, ArchiveFormat::Cbz);
     assert_eq!(next.file_name().unwrap(), "issue-1.cbz");
+}
+
+#[test]
+fn write_zip_max_compression_refuses_to_overwrite_existing_file() {
+    let dir = TempDir::new().unwrap();
+    let target = dir.path().join("existing.cbz");
+    std::fs::write(&target, b"original-bytes").unwrap();
+    let err = write_zip_max_compression(&target, &[("001.jpg".into(), vec![1, 2, 3], false)]);
+    assert!(err.is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), b"original-bytes");
+}
+
+#[test]
+fn noclobber_writer_assigns_sequential_suffixes() {
+    let dir = TempDir::new().unwrap();
+    let src = dir.path().join("series.cbz");
+    let entries = vec![("001.txt".into(), b"hello".to_vec(), false)];
+
+    let (first, fallback1) =
+        write_comic_archive_noclobber(dir.path(), &src, &entries, ArchiveFormat::Cbz).unwrap();
+    let (second, fallback2) =
+        write_comic_archive_noclobber(dir.path(), &src, &entries, ArchiveFormat::Cbz).unwrap();
+    let (third, fallback3) =
+        write_comic_archive_noclobber(dir.path(), &src, &entries, ArchiveFormat::Cbz).unwrap();
+
+    assert!(!fallback1 && !fallback2 && !fallback3);
+    assert_eq!(first.file_name().unwrap(), "series.cbz");
+    assert_eq!(second.file_name().unwrap(), "series-1.cbz");
+    assert_eq!(third.file_name().unwrap(), "series-2.cbz");
+}
+
+#[test]
+fn zip_reader_rejects_path_traversal_and_enforces_size_limits() {
+    let dir = TempDir::new().unwrap();
+    let traversal = dir.path().join("traversal.cbz");
+    {
+        let file = std::fs::File::create(&traversal).unwrap();
+        let mut writer = ZipWriter::new(file);
+        writer
+            .start_file("../evil.jpg", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"evil").unwrap();
+        writer.finish().unwrap();
+    }
+    assert!(read_comic_entries(&traversal).is_err());
+
+    let limited = dir.path().join("limited.cbz");
+    write_zip_max_compression(
+        &limited,
+        &[
+            ("a.bin".into(), vec![0u8; 64], false),
+            ("b.bin".into(), vec![0u8; 64], false),
+        ],
+    )
+    .unwrap();
+    assert!(read_zip_entries_with_limits(&limited, 32, 1024).is_err());
+    assert!(read_zip_entries_with_limits(&limited, 128, 100).is_err());
+    assert_eq!(read_zip_entries_with_limits(&limited, 128, 128).unwrap().len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn collect_dir_entries_rejects_symlinks() {
+    let root = TempDir::new().unwrap();
+    let secret = TempDir::new().unwrap();
+    let secret_file = secret.path().join("secret.txt");
+    std::fs::write(&secret_file, b"secret").unwrap();
+    std::os::unix::fs::symlink(&secret_file, root.path().join("link.txt")).unwrap();
+
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    assert!(collect_dir_entries_with_limits(
+        root.path(),
+        root.path(),
+        &mut out,
+        &mut total,
+        1024,
+        4096
+    )
+    .is_err());
 }

@@ -1,11 +1,11 @@
-# Nuframe User Guide (`v0.0.1`)
+# Nuframe User Guide (`v0.0.2`)
 
 Welcome to **Nuframe - CBR/CBZ Comic Optimizer**, a batch comic book optimizer designed for e-readers and compact comic libraries, styled with the monochrome E-Ink interface shared by [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Nuframe never modifies your source archives: optimized comics are written to a folder you choose, and a safe dry-run **Preview** shows exactly what will change before you convert.
 
 ## 1. Installation & Launching (macOS, Windows & Linux)
 
 ### macOS — Option A: Pre-Built `.dmg` Installer
-Open `Nuframe-0.0.1-universal.dmg` (Apple Silicon + Intel), `Nuframe-0.0.1-apple-silicon.dmg`, or `Nuframe-0.0.1-intel.dmg` and drag **Nuframe.app** into **Applications**.
+Open `Nuframe-0.0.2-universal.dmg` (Apple Silicon + Intel), `Nuframe-0.0.2-apple-silicon.dmg`, or `Nuframe-0.0.2-intel.dmg` and drag **Nuframe.app** into **Applications**.
 
 The app is ad-hoc signed, so Gatekeeper may block the first launch. On macOS 15+ the old right-click → **Open** shortcut no longer bypasses Gatekeeper; instead open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nuframe message, or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
 
@@ -19,10 +19,10 @@ cargo run --release
 ```
 
 ### Windows 11 / 10 (x64) — Option A: Standard Setup `.exe` Installer
-Run `Nuframe-0.0.1-windows-x64-setup.exe` (Inno Setup). The installer is unsigned, so SmartScreen may warn on first launch — click **More info** → **Run anyway**.
+Run `Nuframe-0.0.2-windows-x64-setup.exe` (Inno Setup). The installer is unsigned, so SmartScreen may warn on first launch — click **More info** → **Run anyway**.
 
 ### Windows 11 / 10 (x64) — Option B: Portable `.zip`
-Extract `Nuframe-0.0.1-windows-x64-portable.zip` anywhere and launch the executable; no installation required.
+Extract `Nuframe-0.0.2-windows-x64-portable.zip` anywhere and launch the executable; no installation required.
 
 ### Windows 11 / 10 (x64) — Option C: Building from Source
 Requires Rust **1.95+** (`x86_64-pc-windows-msvc`) and Visual Studio Build Tools ("Desktop development with C++"):
@@ -32,7 +32,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
 ### Linux (`x86_64` & `aarch64`) — Option A: Pre-Built `.AppImage`
-Make `Nuframe-0.0.1-linux-x86_64.AppImage` or `Nuframe-0.0.1-linux-aarch64.AppImage` executable (`chmod +x`) and launch it.
+Make `Nuframe-0.0.2-linux-x86_64.AppImage` or `Nuframe-0.0.2-linux-aarch64.AppImage` executable (`chmod +x`) and launch it.
 
 ### Linux (`x86_64` & `aarch64`) — Option B: Building from Source
 Requires Rust **1.95+** and the system development libraries `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, and `file`:
@@ -68,14 +68,15 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 
 ## 5. Preview vs. Convert & Reading the Log
 
-- **Preview** runs the full pipeline inside temporary storage without writing output files. Review filename-only size changes (`orig→new MB (% saved)`), cleanup counts, and the bold batch summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`) inside the selectable console (`Cmd+A` / `Cmd+C`).
+- **Preview** runs the full pipeline inside temporary storage without writing output files. Review filename-only size changes (`orig→new MB (% saved)`), cleanup counts, and the bold batch summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`) inside the read-only, color-coded selectable console (`Cmd+A` / `Cmd+C`).
 - **Convert** runs the same pipeline and writes the optimized archives to the chosen output folder, auto-suffixing `-1`, `-2`, ... instead of overwriting existing files. Source archives are never modified.
+- Both **Preview** and **Convert** run in the background with a live progress bar and a **Cancel** button so the window stays responsive during large batches.
 
 ## 6. Settings & Themes
 
-Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS) to persist your preferences in `settings.cfg`:
+Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; native macOS menus update immediately when you change language) to save your preferences atomically to `settings.cfg` (any validation or disk error is reported inline in the dialog):
 - **Default max dimensions** (width `240–4,320 px`, height `320–7,680 px`)
-- **App language** (44 languages with live tooltips)
+- **App language** (all 44 languages fully localized with live tooltips)
 - **Appearance theme**: **Paper (Light)** or **Inverted (Dark)**
 
 ## 7. Troubleshooting & Known Limitations

@@ -1,12 +1,18 @@
+use eframe::egui;
 use nuframe_comic_optimizer::{
-    app::console::{display_file_name, format_compact_log_lines, format_summary_log_line},
+    app::console::{
+        build_console_layout_job, display_file_name, format_compact_log_lines,
+        format_summary_log_line, log_line_color, LogKind, LogLine,
+    },
     i18n::Language,
+    menu::MenuLabels,
     types::{OutputFormat, Stats},
 };
 use std::path::Path;
 
 #[test]
 fn bundled_assets_and_licenses_exist() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for rel in [
         "assets/BitterPro-Regular.ttf",
         "assets/BitterPro-Bold.ttf",
@@ -17,8 +23,21 @@ fn bundled_assets_and_licenses_exist() {
         "assets/icon.ico",
         "assets/dmg_background.png",
         "assets/banner.png",
+        "assets/icons/about.png",
+        "assets/icons/add_files.png",
+        "assets/icons/book.png",
+        "assets/icons/clear.png",
+        "assets/icons/compress.png",
+        "assets/icons/folder.png",
+        "assets/icons/image_resizer.png",
+        "assets/icons/layout.png",
+        "assets/icons/preview.png",
+        "assets/icons/settings.png",
+        "assets/icons/sliders.png",
+        "assets/icons/sparkles.png",
+        "assets/icons/translate.png",
     ] {
-        assert!(Path::new(rel).is_file(), "missing asset: {rel}");
+        assert!(root.join(rel).is_file(), "missing asset: {rel}");
     }
 }
 
@@ -55,4 +74,77 @@ fn compact_console_formats_filename_and_batch_summary() {
         summary.text,
         "2 out of 2 successfully converted - Saved 12.00 MB (60.0%)"
     );
+}
+
+#[test]
+fn console_layout_job_honors_colors_bold_range_and_utf8_safety() {
+    let base_font = egui::FontId::new(12.0, egui::FontFamily::Monospace);
+    let bold_font = egui::FontId::new(12.0, egui::FontFamily::Name("BitterBold".into()));
+    let lines = vec![
+        LogLine {
+            kind: LogKind::Success,
+            text: "✓ comic.cbz: 2.00→1.00 MB (+50.0%)".to_string(),
+            bold_range: Some(15..38),
+        },
+        LogLine {
+            kind: LogKind::Error,
+            text: "✗ bad.cbz: →".to_string(),
+            // Invalid mid-character UTF-8 range must fall back safely without panicking
+            bold_range: Some(1..2),
+        },
+        LogLine {
+            kind: LogKind::Info,
+            text: "  note".to_string(),
+            bold_range: Some(10..999),
+        },
+    ];
+    let job = build_console_layout_job(&lines, false, base_font, bold_font.clone(), 400.0);
+    assert_eq!(
+        job.text,
+        "✓ comic.cbz: 2.00→1.00 MB (+50.0%)\n✗ bad.cbz: →\n  note"
+    );
+    assert_eq!(job.wrap.max_width, 400.0);
+    assert!(job
+        .sections
+        .iter()
+        .any(|s| s.format.font_id == bold_font
+            && s.format.color == log_line_color(LogKind::Success, false)
+            && &job.text[s.byte_range.clone()] == "2.00→1.00 MB (+50.0%)"));
+    assert!(job
+        .sections
+        .iter()
+        .any(|s| s.format.color == log_line_color(LogKind::Error, false)));
+    assert!(job
+        .sections
+        .iter()
+        .any(|s| s.format.color == log_line_color(LogKind::Info, false)));
+}
+
+#[test]
+fn menu_labels_localize_across_all_languages() {
+    let en = MenuLabels::for_language(Language::En);
+    assert_eq!(en.app_name, "Nuframe");
+    assert_eq!(en.file, "File");
+    assert_eq!(en.edit, "Edit");
+    assert_eq!(en.about, "About Nuframe");
+    assert_eq!(en.settings, "Settings...");
+    assert_eq!(en.open, "Add comics...");
+
+    for lang in Language::ALL {
+        let labels = MenuLabels::for_language(lang);
+        assert_eq!(labels.app_name, "Nuframe");
+        assert!(!labels.file.is_empty());
+        assert!(!labels.edit.is_empty());
+        assert!(labels.about.contains("Nuframe"));
+        assert!(labels.settings.ends_with("..."));
+        assert!(labels.open.ends_with("..."));
+        if lang != Language::En {
+            assert_ne!(labels.about, en.about, "untranslated about for {:?}", lang);
+            assert_ne!(
+                labels.settings, en.settings,
+                "untranslated settings for {:?}",
+                lang
+            );
+        }
+    }
 }

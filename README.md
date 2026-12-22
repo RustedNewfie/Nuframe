@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbr` and `.cbz` comic book archives for e-readers: queue comics via button or drag-and-drop, re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (maximum ZIP DEFLATE level 9) or `.cbr` — all non-destructively, with a safe dry-run **Preview** before you convert.
 
-> **v0.0.1:** First release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (paws on a stack of comics), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.0.2:** Adds a responsive background batch worker with progress bar and Cancel button, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, cross-extension filename collision resolution, localized macOS native menu bar, styled read-only `LayoutJob` console, atomic `save_prefs` with real error reporting, complete 44-language UI/tooltip localization, and expanded tests (33 Rust + 8 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -73,9 +73,9 @@ cargo run --release
 ```
 
 To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
-- `dist/Nuframe-0.0.1-universal.dmg` (`arm64` + `x86_64`)
-- `dist/Nuframe-0.0.1-apple-silicon.dmg` (`arm64`)
-- `dist/Nuframe-0.0.1-intel.dmg` (`x86_64`)
+- `dist/Nuframe-0.0.2-universal.dmg` (`arm64` + `x86_64`)
+- `dist/Nuframe-0.0.2-apple-silicon.dmg` (`arm64`)
+- `dist/Nuframe-0.0.2-intel.dmg` (`x86_64`)
 
 ```sh
 bash scripts/build-universal.sh
@@ -90,7 +90,7 @@ bash scripts/build-universal.sh
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
-This builds the Windows x64 portable archive `dist\Nuframe-0.0.1-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nuframe.iss` to produce `dist\Nuframe-0.0.1-windows-x64-setup.exe`.
+This builds the Windows x64 portable archive `dist\Nuframe-0.0.2-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nuframe.iss` to produce `dist\Nuframe-0.0.2-windows-x64-setup.exe`.
 
 ### Linux (`x86_64` & `aarch64` AppImage)
 - **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
@@ -102,32 +102,32 @@ sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg
 bash scripts/build-appimage.sh
 ```
 
-This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nuframe-0.0.1-linux-x86_64.AppImage` or `dist/Nuframe-0.0.1-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml`.
+This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nuframe-0.0.2-linux-x86_64.AppImage` or `dist/Nuframe-0.0.2-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml`.
 
 Release artifacts:
-- `dist/Nuframe-0.0.1-universal.dmg` (macOS `arm64` + `x86_64`)
-- `dist/Nuframe-0.0.1-apple-silicon.dmg` (macOS `arm64`)
-- `dist/Nuframe-0.0.1-intel.dmg` (macOS `x86_64`)
-- `dist/Nuframe-0.0.1-linux-x86_64.AppImage` (Linux `x86_64`)
-- `dist/Nuframe-0.0.1-linux-aarch64.AppImage` (Linux `aarch64`)
-- `dist/Nuframe-0.0.1-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
-- `dist/Nuframe-0.0.1-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
+- `dist/Nuframe-0.0.2-universal.dmg` (macOS `arm64` + `x86_64`)
+- `dist/Nuframe-0.0.2-apple-silicon.dmg` (macOS `arm64`)
+- `dist/Nuframe-0.0.2-intel.dmg` (macOS `x86_64`)
+- `dist/Nuframe-0.0.2-linux-x86_64.AppImage` (Linux `x86_64`)
+- `dist/Nuframe-0.0.2-linux-aarch64.AppImage` (Linux `aarch64`)
+- `dist/Nuframe-0.0.2-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
+- `dist/Nuframe-0.0.2-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
 
 ## Unit and regression tests
 
-The codebase includes **22 standalone integration tests** across 7 per-module files in `tests/`, plus a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
+The codebase includes **33 standalone integration tests** across 7 per-module files in `tests/`, plus a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
 
-- `tests/archive_tests.rs` (4 tests): OS junk detection, junk scrubbing + nested-folder flattening without collisions, case-insensitive unique root naming, and non-destructive output paths that never overwrite existing files.
+- `tests/archive_tests.rs` (8 tests): OS junk detection, junk scrubbing + nested-folder flattening without collisions, case-insensitive unique root naming, non-destructive output paths, `persist_noclobber` refusal & sequential suffixes, path traversal & ZIP decompression size limits, and Unix symlink rejection.
 - `tests/imaging_tests.rs` (3 tests): 4-level E-Ink grayscale quantization preserving alpha, resize leaving smaller images untouched, and JPEG compositing transparency onto white.
-- `tests/pipeline_tests.rs` (1 test): dry-run and convert flattening/scrubbing while preserving the source archive.
-- `tests/types_tests.rs` (5 tests): spec defaults, dimension bounds enforcement, theme/format alias parsing, comic extension and path-traversal guards, and `settings.cfg` prefs round-trip.
-- `tests/app_tests.rs` (2 tests): bundled assets/licenses presence and compact console filename/batch-summary formatting.
-- `tests/i18n_tests.rs` (2 tests): all 44 Nuflow languages exposed with unique codes, and locale alias resolution.
-- `tests/corpus_tests.rs` (5 tests): corpus inventory and license docs, nested-junk flattening/collision/scrubbing, alpha + E-Ink grayscale level preservation with PNG and lossless WebP, mixed-format/flat/small/empty archives and the `.cbr` fixture, and an optional external corpus dry-run (`NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --nocapture`, read-only).
+- `tests/pipeline_tests.rs` (4 tests): dry-run (`output_path = None`) and convert flattening/scrubbing while preserving the source archive, cross-extension filename collision handling, non-default toggle preservation, and corrupt archive/image errors.
+- `tests/types_tests.rs` (7 tests): spec defaults, dimension bounds enforcement, theme/format alias parsing, comic extension and path-traversal guards, `settings.cfg` prefs round-trip, disk persistence with invalid-value fallbacks, and atomic `save_prefs` overwrite + `persist_prefs` validation errors.
+- `tests/app_tests.rs` (4 tests): bundled assets/Lucide icons/licenses presence (via `CARGO_MANIFEST_DIR`), compact console filename/batch-summary formatting, `LayoutJob` styling & UTF-8 bounds safety, and localized `MenuLabels` across all 44 languages.
+- `tests/i18n_tests.rs` (2 tests): all 44 Nuflow languages verified with unique codes, non-empty localized UI/tooltip/extra strings & batch summaries, and locale alias resolution.
+- `tests/corpus_tests.rs` (5 tests): corpus inventory and license docs, nested-junk flattening/collision/scrubbing, alpha + E-Ink grayscale level preservation with PNG and lossless WebP plus JPEG white-compositing, mixed-format `.webp` decoding/flat/small/empty/dry-run and `.cbr` fixtures, and an optional ignored external corpus dry-run (`NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --ignored --nocapture`, read-only).
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
-Run checks locally before creating release `v0.0.1`:
+Run checks locally before creating release `v0.0.2`:
 
 ```sh
 cargo fmt --check

@@ -5,14 +5,17 @@ pub mod theme;
 
 use crate::{
     app::{
-        console::{format_compact_log_lines, format_summary_log_line, LogLine},
+        console::{
+            build_console_layout_job, format_compact_log_lines, format_summary_log_line, LogLine,
+        },
         theme::{
             draw_icon, eink_visuals, load_app_fonts, load_app_icon_texture, load_window_icon,
             primary_icon_button, secondary_icon_button, AppIcons,
         },
     },
     i18n::Language,
-    pipeline::process_comic,
+    menu::{install_native_menu_localized, MenuAction, NativeMenu},
+    pipeline::{process_comic, ProcessResult},
     types::{
         is_supported_comic, load_prefs, resolve_settings_path, save_prefs, validate_dimensions,
         AppTheme, ArchiveFormat, OutputFormat, Prefs, Settings, DEFAULT_MAX_HEIGHT,
@@ -20,7 +23,39 @@ use crate::{
     },
 };
 use eframe::egui;
-use std::path::PathBuf;
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+    thread,
+};
+
+enum BatchEvent {
+    ItemDone {
+        path: PathBuf,
+        result: Result<ProcessResult, String>,
+        completed: usize,
+        total: usize,
+    },
+    Finished {
+        ok_count: usize,
+        total_count: usize,
+        total_orig: u64,
+        total_new: u64,
+        cancelled: bool,
+    },
+}
+
+struct BatchJob {
+    rx: mpsc::Receiver<BatchEvent>,
+    cancel: Arc<AtomicBool>,
+    completed: usize,
+    total: usize,
+    lang: Language,
+    format: OutputFormat,
+}
 
 pub struct NuframeApp {
     pub icons: Option<AppIcons>,
@@ -46,6 +81,10 @@ pub struct NuframeApp {
     pub settings_lang: Language,
     pub settings_theme: AppTheme,
     pub settings_status: Option<(bool, String)>,
+    active_job: Option<BatchJob>,
+    native_menu: Option<NativeMenu>,
+    menu_rx: Option<mpsc::Receiver<MenuAction>>,
+    menu_lang: Language,
 }
 
 impl Default for NuframeApp {
@@ -74,6 +113,10 @@ impl Default for NuframeApp {
             settings_lang: Language::En,
             settings_theme: AppTheme::Light,
             settings_status: None,
+            active_job: None,
+            native_menu: None,
+            menu_rx: None,
+            menu_lang: Language::En,
         }
     }
 }
@@ -85,6 +128,12 @@ impl NuframeApp {
             .map(|p| load_prefs(&p))
             .unwrap_or_default();
         cc.egui_ctx.set_visuals(eink_visuals(prefs.theme));
+        let (menu_tx, menu_rx) = mpsc::channel();
+        let menu_ctx = cc.egui_ctx.clone();
+        let native_menu = install_native_menu_localized(prefs.language, move |action| {
+            let _ = menu_tx.send(action);
+            menu_ctx.request_repaint();
+        });
         Self {
             icons: Some(AppIcons::load(&cc.egui_ctx)),
             app_icon_texture: Some(load_app_icon_texture(&cc.egui_ctx)),
@@ -98,6 +147,9 @@ impl NuframeApp {
             settings_lang: prefs.language,
             theme: prefs.theme,
             settings_theme: prefs.theme,
+            native_menu,
+            menu_rx: Some(menu_rx),
+            menu_lang: prefs.language,
             ..Self::default()
         }
     }
@@ -110,25 +162,68 @@ impl NuframeApp {
         }
     }
 
-    pub fn persist_prefs(&self) {
-        if let Some(path) = resolve_settings_path() {
-            let prefs = Prefs {
-                max_width: self.max_width.parse().unwrap_or(DEFAULT_MAX_WIDTH),
-                max_height: self.max_height.parse().unwrap_or(DEFAULT_MAX_HEIGHT),
-                language: self.lang,
-                theme: self.theme,
-                default_archive_format: self.archive_format,
-                default_image_format: self.format,
-            };
-            let _ = save_prefs(&path, &prefs);
+    pub fn sync_menu_language(&mut self) {
+        if self.lang != self.menu_lang {
+            if let Some(menu) = &self.native_menu {
+                menu.update_language(self.lang);
+            }
+            self.menu_lang = self.lang;
         }
     }
 
-    pub fn run_batch(&mut self, dry_run: bool) {
-        let Ok(limits) = validate_dimensions(&self.max_width, &self.max_height) else {
-            return;
+    fn open_comics_dialog(&mut self) {
+        if let Some(files) = rfd::FileDialog::new()
+            .add_filter("Comic Archives", &["cbz", "cbr"])
+            .pick_files()
+        {
+            self.add_paths(files);
+        }
+    }
+
+    fn open_settings_dialog(&mut self) {
+        self.settings_width = self.max_width.clone();
+        self.settings_height = self.max_height.clone();
+        self.settings_lang = self.lang;
+        self.settings_theme = self.theme;
+        self.settings_status = None;
+        self.show_settings = true;
+    }
+
+    fn poll_menu(&mut self) {
+        let mut actions = Vec::new();
+        if let Some(rx) = &self.menu_rx {
+            while let Ok(action) = rx.try_recv() {
+                actions.push(action);
+            }
+        }
+        for action in actions {
+            match action {
+                MenuAction::OpenComics => self.open_comics_dialog(),
+                MenuAction::Settings => self.open_settings_dialog(),
+                MenuAction::About => self.show_about = true,
+            }
+        }
+    }
+
+    pub fn persist_prefs(&self) -> anyhow::Result<()> {
+        let (max_width, max_height) = validate_dimensions(&self.max_width, &self.max_height)
+            .map_err(|err| anyhow::anyhow!(err))?;
+        let path = resolve_settings_path()
+            .ok_or_else(|| anyhow::anyhow!("Could not determine settings file location."))?;
+        let prefs = Prefs {
+            max_width,
+            max_height,
+            language: self.lang,
+            theme: self.theme,
+            default_archive_format: self.archive_format,
+            default_image_format: self.format,
         };
-        let settings = Settings {
+        save_prefs(&path, &prefs)
+    }
+
+    fn build_settings(&self) -> Option<Settings> {
+        let limits = validate_dimensions(&self.max_width, &self.max_height).ok()?;
+        Some(Settings {
             format: self.format,
             archive_format: self.archive_format,
             quality: self.quality,
@@ -137,32 +232,204 @@ impl NuframeApp {
             remove_os_junk: self.remove_os_junk,
             flatten_to_root: self.flatten_to_root,
             grayscale: self.grayscale,
+        })
+    }
+
+    fn append_item_result(
+        log_lines: &mut Vec<LogLine>,
+        path: &Path,
+        result: Result<ProcessResult, String>,
+        format: OutputFormat,
+        lang: Language,
+    ) -> Option<(u64, u64)> {
+        match result {
+            Ok(res) => {
+                log_lines.extend(format_compact_log_lines(
+                    path,
+                    Some(res.orig_bytes),
+                    Some(res.new_bytes),
+                    &res.stats,
+                    format,
+                    lang,
+                ));
+                Some((res.orig_bytes, res.new_bytes))
+            }
+            Err(err) => {
+                log_lines.push(LogLine {
+                    kind: console::LogKind::Error,
+                    text: format!("✗ {}: {err}", console::display_file_name(path)),
+                    bold_range: None,
+                });
+                None
+            }
+        }
+    }
+
+    pub fn is_batch_running(&self) -> bool {
+        self.active_job.is_some()
+    }
+
+    pub fn cancel_batch(&self) {
+        if let Some(job) = &self.active_job {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn start_batch(&mut self, dry_run: bool, ctx: egui::Context) {
+        if self.active_job.is_some() || self.queue.is_empty() {
+            return;
+        }
+        let Some(settings) = self.build_settings() else {
+            return;
+        };
+        let paths = self.queue.clone();
+        let total = paths.len();
+        let output_dir = self.output_dir.clone();
+        let lang = self.lang;
+        let format = settings.format;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_worker = Arc::clone(&cancel);
+        let (tx, rx) = mpsc::channel();
+
+        thread::spawn(move || {
+            let mut ok_count = 0usize;
+            let mut total_orig = 0u64;
+            let mut total_new = 0u64;
+            let mut cancelled = false;
+
+            for (idx, path) in paths.into_iter().enumerate() {
+                if cancel_worker.load(Ordering::Relaxed) {
+                    cancelled = true;
+                    break;
+                }
+                let result = process_comic(&path, output_dir.as_deref(), settings, dry_run)
+                    .map_err(|err| err.to_string());
+                if let Ok(res) = &result {
+                    ok_count += 1;
+                    total_orig += res.orig_bytes;
+                    total_new += res.new_bytes;
+                }
+                if tx
+                    .send(BatchEvent::ItemDone {
+                        path,
+                        result,
+                        completed: idx + 1,
+                        total,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                ctx.request_repaint();
+            }
+
+            let _ = tx.send(BatchEvent::Finished {
+                ok_count,
+                total_count: total,
+                total_orig,
+                total_new,
+                cancelled,
+            });
+            ctx.request_repaint();
+        });
+
+        self.active_job = Some(BatchJob {
+            rx,
+            cancel,
+            completed: 0,
+            total,
+            lang,
+            format,
+        });
+    }
+
+    fn poll_batch(&mut self) {
+        let mut finished = false;
+        let mut worker_disconnected_lang = None;
+        if let Some(job) = self.active_job.as_mut() {
+            loop {
+                match job.rx.try_recv() {
+                    Ok(BatchEvent::ItemDone {
+                        path,
+                        result,
+                        completed,
+                        total,
+                    }) => {
+                        job.completed = completed;
+                        job.total = total;
+                        Self::append_item_result(
+                            &mut self.log_lines,
+                            &path,
+                            result,
+                            job.format,
+                            job.lang,
+                        );
+                    }
+                    Ok(BatchEvent::Finished {
+                        ok_count,
+                        total_count,
+                        total_orig,
+                        total_new,
+                        cancelled,
+                    }) => {
+                        if cancelled {
+                            self.log_lines.push(LogLine {
+                                kind: console::LogKind::Info,
+                                text: job.lang.batch_cancelled().to_string(),
+                                bold_range: None,
+                            });
+                        }
+                        self.log_lines.push(format_summary_log_line(
+                            ok_count,
+                            total_count,
+                            total_orig,
+                            total_new,
+                            job.lang,
+                        ));
+                        finished = true;
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        worker_disconnected_lang = Some(job.lang);
+                        finished = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(lang) = worker_disconnected_lang {
+            self.log_lines.push(LogLine {
+                kind: console::LogKind::Error,
+                text: format!("✗ {}", lang.batch_worker_stopped()),
+                bold_range: None,
+            });
+        }
+        if finished {
+            self.active_job = None;
+        }
+    }
+
+    pub fn run_batch(&mut self, dry_run: bool) {
+        let Some(settings) = self.build_settings() else {
+            return;
         };
         let mut ok_count = 0usize;
         let mut total_orig = 0u64;
         let mut total_new = 0u64;
         for path in &self.queue {
-            match process_comic(path, self.output_dir.as_deref(), settings, dry_run) {
-                Ok(res) => {
-                    ok_count += 1;
-                    total_orig += res.orig_bytes;
-                    total_new += res.new_bytes;
-                    self.log_lines.extend(format_compact_log_lines(
-                        path,
-                        Some(res.orig_bytes),
-                        Some(res.new_bytes),
-                        &res.stats,
-                        settings.format,
-                        self.lang,
-                    ));
-                }
-                Err(err) => {
-                    self.log_lines.push(LogLine {
-                        kind: console::LogKind::Error,
-                        text: format!("✗ {}: {err}", console::display_file_name(path)),
-                        bold_range: None,
-                    });
-                }
+            let result = process_comic(path, self.output_dir.as_deref(), settings, dry_run)
+                .map_err(|err| err.to_string());
+            if let Some((orig, new)) = Self::append_item_result(
+                &mut self.log_lines,
+                path,
+                result,
+                settings.format,
+                self.lang,
+            ) {
+                ok_count += 1;
+                total_orig += orig;
+                total_new += new;
             }
         }
         if !self.queue.is_empty() {
@@ -180,6 +447,9 @@ impl NuframeApp {
 impl eframe::App for NuframeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.poll_menu();
+        self.poll_batch();
+        self.sync_menu_language();
         // Handle drag-and-drop comic files
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -224,12 +494,7 @@ impl eframe::App for NuframeApp {
                         ))
                         .clicked()
                     {
-                        self.settings_width = self.max_width.clone();
-                        self.settings_height = self.max_height.clone();
-                        self.settings_lang = self.lang;
-                        self.settings_theme = self.theme;
-                        self.settings_status = None;
-                        self.show_settings = true;
+                        self.open_settings_dialog();
                     }
                 });
             });
@@ -247,12 +512,7 @@ impl eframe::App for NuframeApp {
                     .on_hover_text(tr.tooltip_add_comics)
                     .clicked()
                 {
-                    if let Some(files) = rfd::FileDialog::new()
-                        .add_filter("Comic Archives", &["cbz", "cbr"])
-                        .pick_files()
-                    {
-                        self.add_paths(files);
-                    }
+                    self.open_comics_dialog();
                 }
                 if ui
                     .add(secondary_icon_button(
@@ -348,7 +608,9 @@ impl eframe::App for NuframeApp {
                 .on_hover_text(tr.tooltip_grayscale);
             ui.separator();
 
-            let valid = validate_dimensions(&self.max_width, &self.max_height).is_ok()
+            let running = self.is_batch_running();
+            let valid = !running
+                && validate_dimensions(&self.max_width, &self.max_height).is_ok()
                 && !self.queue.is_empty();
             ui.horizontal(|ui| {
                 if ui
@@ -361,7 +623,7 @@ impl eframe::App for NuframeApp {
                     .on_hover_text(tr.tooltip_preview)
                     .clicked()
                 {
-                    self.run_batch(true);
+                    self.start_batch(true, ctx.clone());
                 }
                 if ui
                     .add(primary_icon_button(
@@ -373,28 +635,82 @@ impl eframe::App for NuframeApp {
                     .on_hover_text(tr.tooltip_convert)
                     .clicked()
                 {
-                    self.run_batch(false);
+                    self.start_batch(false, ctx.clone());
+                }
+                if let Some(job) = &self.active_job {
+                    let frac = if job.total > 0 {
+                        job.completed as f32 / job.total as f32
+                    } else {
+                        0.0
+                    };
+                    let cancelling = job.cancel.load(Ordering::Relaxed);
+                    ui.add(
+                        egui::ProgressBar::new(frac)
+                            .desired_width(140.0)
+                            .text(format!("{}/{}", job.completed, job.total)),
+                    );
+                    if ui
+                        .add(secondary_icon_button(
+                            None,
+                            self.lang.btn_cancel(),
+                            ui,
+                            !cancelling,
+                        ))
+                        .clicked()
+                    {
+                        self.cancel_batch();
+                    }
                 }
             });
 
-            // Copyable console
+            // Copyable read-only styled console
             ui.add_space(6.0);
             ui.label(tr.heading_console)
                 .on_hover_text(tr.tooltip_console);
-            let mut log_text = self
+            let log_text = self
                 .log_lines
                 .iter()
                 .map(|l| l.text.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
+            let lines = &self.log_lines;
+            let is_dark = self.theme.is_dark();
+            let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+                let mono_size = ui
+                    .style()
+                    .text_styles
+                    .get(&egui::TextStyle::Monospace)
+                    .map(|f| f.size)
+                    .unwrap_or(12.0);
+                let base_font = egui::FontId::new(mono_size, egui::FontFamily::Monospace);
+                let bold_font =
+                    egui::FontId::new(mono_size, egui::FontFamily::Name("BitterBold".into()));
+                let job = if buf.as_str() == log_text {
+                    build_console_layout_job(lines, is_dark, base_font, bold_font, wrap_width)
+                } else {
+                    let mut job = egui::text::LayoutJob::single_section(
+                        buf.as_str().to_owned(),
+                        egui::TextFormat {
+                            font_id: base_font,
+                            color: console::log_line_color(console::LogKind::Info, is_dark),
+                            ..Default::default()
+                        },
+                    );
+                    job.wrap.max_width = wrap_width;
+                    job
+                };
+                ui.fonts_mut(|f| f.layout_job(job))
+            };
+            let mut log_str = log_text.as_str();
             egui::ScrollArea::vertical()
                 .max_height(140.0)
                 .show(ui, |ui| {
                     ui.add(
-                        egui::TextEdit::multiline(&mut log_text)
+                        egui::TextEdit::multiline(&mut log_str)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY)
-                            .interactive(true),
+                            .desired_rows(4)
+                            .layouter(&mut layouter),
                     );
                 });
         });

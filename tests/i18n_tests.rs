@@ -6,6 +6,7 @@ fn forty_four_unique_languages_match_nuflow_set() {
     assert_eq!(Language::ALL.len(), 44);
     let mut codes = HashSet::new();
     let mut names = HashSet::new();
+    let en = Language::En.tr();
     for lang in Language::ALL {
         assert!(codes.insert(lang.code()), "duplicate code: {}", lang.code());
         assert!(
@@ -13,9 +14,80 @@ fn forty_four_unique_languages_match_nuflow_set() {
             "duplicate native name: {}",
             lang.native_name()
         );
-        assert!(lang.tr().label_made_with.contains('♥'));
+        let tr = lang.tr();
+        assert!(tr.label_made_with.contains('♥'), "missing heart: {:?}", lang);
         assert!(!lang.theme_light_label().is_empty());
         assert!(!lang.theme_dark_label().is_empty());
+        assert!(!lang.appearance_heading().is_empty());
+        assert!(!lang.appearance_desc().is_empty());
+        assert!(!lang.btn_cancel().is_empty());
+        assert!(!lang.menu_file().is_empty());
+        assert!(!lang.menu_edit().is_empty());
+        assert!(!lang.status_settings_saved().is_empty());
+        assert!(!lang.status_settings_save_failed().is_empty());
+        assert!(!lang.batch_cancelled().is_empty());
+        assert!(!lang.batch_worker_stopped().is_empty());
+
+        for (field, val) in [
+            ("btn_add_comics", tr.btn_add_comics),
+            ("btn_clear", tr.btn_clear),
+            ("btn_output_folder", tr.btn_output_folder),
+            ("btn_preview", tr.btn_preview),
+            ("btn_convert", tr.btn_convert),
+            ("btn_settings", tr.btn_settings),
+            ("btn_about", tr.btn_about),
+            ("btn_close", tr.btn_close),
+            ("drop_prompt", tr.drop_prompt),
+            ("tooltip_add_comics", tr.tooltip_add_comics),
+            ("tooltip_output_folder", tr.tooltip_output_folder),
+            ("tooltip_image_format", tr.tooltip_image_format),
+            ("tooltip_quality", tr.tooltip_quality),
+            ("tooltip_archive_format", tr.tooltip_archive_format),
+            ("tooltip_os_junk", tr.tooltip_os_junk),
+            ("tooltip_flatten", tr.tooltip_flatten),
+            ("tooltip_grayscale", tr.tooltip_grayscale),
+            ("tooltip_preview", tr.tooltip_preview),
+            ("tooltip_convert", tr.tooltip_convert),
+            ("tooltip_console", tr.tooltip_console),
+        ] {
+            assert!(!val.is_empty(), "empty {field} for {:?}", lang);
+        }
+
+        if lang != Language::En {
+            assert_ne!(
+                tr.btn_add_comics, en.btn_add_comics,
+                "untranslated btn_add_comics for {:?}",
+                lang
+            );
+            assert_ne!(
+                tr.btn_convert, en.btn_convert,
+                "untranslated btn_convert for {:?}",
+                lang
+            );
+            assert_ne!(
+                tr.tooltip_preview, en.tooltip_preview,
+                "untranslated tooltip_preview for {:?}",
+                lang
+            );
+            assert_ne!(
+                lang.theme_light_label(),
+                Language::En.theme_light_label(),
+                "untranslated theme_light_label for {:?}",
+                lang
+            );
+            assert_ne!(
+                lang.appearance_desc(),
+                Language::En.appearance_desc(),
+                "untranslated appearance_desc for {:?}",
+                lang
+            );
+        }
+
+        let (prefix, span) = lang.format_batch_summary(3, 4, 1.25, 25.0);
+        assert!(prefix.contains('3') && prefix.contains('4'), "{:?}", lang);
+        assert!(span.contains("1.25 MB") && span.contains("25.0%"), "{:?}", lang);
+        let (_, neg_span) = lang.format_batch_summary(1, 1, -0.5, -10.0);
+        assert!(neg_span.contains("+0.50 MB"), "{:?}", lang);
     }
 }
 

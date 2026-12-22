@@ -6,8 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-22
+
+### Added
+- Background batch worker thread in the desktop GUI (`std::thread`, `mpsc`, `AtomicBool`) with live progress bar and **Cancel** button so Preview/Convert never freezes the UI thread (NF-09).
+- Atomic `write_comic_archive_noclobber` persistence and explicit decompression/image-decoding safety limits (`MAX_ENTRY_BYTES`, `MAX_ARCHIVE_BYTES`, `MAX_ARCHIVE_ENTRIES`, `MAX_IMAGE_WIDTH`, `MAX_IMAGE_HEIGHT`, `MAX_IMAGE_ALLOC_BYTES`) (NF-04, NF-05).
+- Expanded Rust & web-preview regression tests (33 Rust `#[test]` functions across 7 files, 8 Node preview tests): cross-extension filename collisions, non-default toggles, corrupt archives/images, noclobber sequential suffixes, path traversal & size caps, Unix symlink rejection, `save_prefs`/`load_prefs` I/O & atomic overwrite, `persist_prefs` validation errors, `MenuLabels` localization, `build_console_layout_job` colors/bold/UTF-8 safety, full 44-language coverage, PNG/Lossless WebP alpha + 4-level grayscale exactness, JPEG white-compositing on corpus, and `.webp` output extension checks (NF-14, NF-10, NF-11, NF-12, NF-13).
+- Wired the native macOS `muda` menu bar (`src/menu.rs`) into `NuframeApp` with `MenuLabels::for_language`, `install_native_menu_localized`, and live `NativeMenu::update_language` refresh on language changes (NF-10).
+- Complete 44-language translations across all UI controls, tooltips, theme/appearance labels, menu labels, Cancel/batch status messages, and batch summary formatting in both Rust (`src/i18n/locales_a.rs`, `src/i18n/locales_b.rs`) and web preview (`src/preview/localesA.ts`, `src/preview/localesB.ts`) (NF-13).
+
 ### Changed
+- `ProcessResult.output_path` is now `Option<PathBuf>` (`None` on dry-run previews) so callers never receive a deleted `TempDir` path (NF-08).
+- `NuframeApp::persist_prefs` now validates dimensions and returns `anyhow::Result<()>`; `save_prefs` writes atomically via `NamedTempFile` + `sync_all` + `persist` and handles empty parent paths; Settings dialog now surfaces real save errors instead of reporting false success (NF-12).
+- Console widget now uses a read-only selectable `TextEdit` (`&str` buffer) with a custom `LayoutJob` (`build_console_layout_job`) honoring `LogKind` colors and `LogLine.bold_range` with safe UTF-8 bounds checking, and adds `DejaVuFallback` to the `Monospace` font family (NF-11).
+- `scripts/check-version-sync.sh` now fails if `Cargo.lock` or `package-lock.json` is missing instead of silently skipping; generated and verified `package-lock.json` (NF-01).
+- `scripts/build-windows.ps1` now searches both default Inno Setup 6 `Program Files` paths, verifies `$LASTEXITCODE` on `cargo build` and `ISCC.exe`, and supports `-RequireInstaller`; CI resolves the script path before `Parser::ParseFile` and CI/release invoke the script without a nested `pwsh` call (NF-07).
+- `tests/corpus_tests.rs::optional_external_corpus_dir_dry_run` is now marked `#[ignore]` so regular test runs do not silently pass it as a no-op (NF-14).
 - Corrected `SKILL.md` verification commands to use `--locked` (matching README and CI) and documented the enabled GitHub repository settings and branch protection instead of conditional setup notes.
+
+### Fixed
+- Resolved post-conversion cross-extension filename collisions (e.g., `ch1/001.png` + `ch2/001.jpg` -> JPEG now produces `001.jpg` and `001_1.jpg` instead of duplicate entries) in both `src/imaging.rs` and `src/preview/nuframeEngine.ts` (NF-02).
+- Hardened external `rar`/`unrar`/`bsdtar` handling in `src/archive.rs`: absolutized output paths so relative destinations no longer vanish into `TempDir`, replaced CLI file arg lists with `@listfile` (avoiding `ARG_MAX` and newline injection), staged `.rar` output before noclobber persistence, propagated real `rar` errors instead of swallowing them, added `--` and `--no-same-owner`/`--no-same-permissions` guards, captured stderr, and rejected symlinks/unsafe paths during extraction (NF-03).
+- Replaced `tmp.persist(dest)` with atomic `persist_noclobber` retry loops (`-1`, `-2`, …) and hard-link / `create_new(true)` fallback to eliminate TOCTOU overwrites (NF-05).
+- Pinned `appimagetool` in `scripts/build-appimage.sh` to release `1.9.1` with SHA-256 verification and added host-architecture mismatch validation (NF-06).
 
 ## [0.0.1] - 2026-12-22
 

@@ -1,7 +1,13 @@
+use crate::archive::unique_root_name;
 use crate::types::{Entry, OutputFormat, Settings, Stats};
 use anyhow::{Context, Result};
-use image::{imageops::FilterType, DynamicImage, ExtendedColorType, ImageEncoder};
-use std::path::Path;
+use image::{imageops::FilterType, DynamicImage, ExtendedColorType, ImageEncoder, ImageReader};
+use std::{collections::HashSet, io::Cursor, path::Path};
+
+/// Safety limits guarding against image decompression bombs during comic conversion.
+pub const MAX_IMAGE_WIDTH: u32 = 20_000;
+pub const MAX_IMAGE_HEIGHT: u32 = 20_000;
+pub const MAX_IMAGE_ALLOC_BYTES: u64 = 512 * 1024 * 1024;
 
 pub fn is_convertible_image(path: &str) -> bool {
     matches!(
@@ -89,16 +95,56 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
     }
 }
 
+/// Decode raw image bytes with explicit dimension and allocation caps.
+pub fn decode_image_with_limits(bytes: &[u8]) -> Result<DynamicImage> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .context("Detect image format")?;
+    let mut limits = image::Limits::no_limits();
+    limits.max_image_width = Some(MAX_IMAGE_WIDTH);
+    limits.max_image_height = Some(MAX_IMAGE_HEIGHT);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
+    reader.limits(limits);
+    reader.decode().map_err(Into::into)
+}
+
+fn unique_path_in_dir(dir: &str, candidate: &str, used_lower: &mut HashSet<String>) -> String {
+    let first = format!("{dir}/{candidate}");
+    if used_lower.insert(first.to_ascii_lowercase()) {
+        return first;
+    }
+    let (stem, ext) = match candidate.rsplit_once('.') {
+        Some((s, e)) => (s, format!(".{e}")),
+        None => (candidate, String::new()),
+    };
+    let mut counter = 1usize;
+    loop {
+        let next = format!("{dir}/{stem}_{counter}{ext}");
+        if used_lower.insert(next.to_ascii_lowercase()) {
+            return next;
+        }
+        counter += 1;
+    }
+}
+
 pub fn convert_image_entries(
     entries: &mut [Entry],
     settings: Settings,
     stats: &mut Stats,
 ) -> Result<()> {
+    // Seed with kept non-image paths so rewritten image names can never collide with them.
+    let mut used_lower: HashSet<String> = entries
+        .iter()
+        .filter(|(name, _, is_dir)| !*is_dir && !is_convertible_image(name))
+        .map(|(name, _, _)| name.replace('\\', "/").to_ascii_lowercase())
+        .collect();
+    let target_ext = settings.format.extension();
+
     for (name, bytes, is_dir) in entries.iter_mut() {
         if *is_dir || !is_convertible_image(name) {
             continue;
         }
-        let img = image::load_from_memory(bytes).with_context(|| format!("Decode {name}"))?;
+        let img = decode_image_with_limits(bytes).with_context(|| format!("Decode {name}"))?;
         let (mut processed, was_resized) = resize_if_needed(img, settings.limits);
         if was_resized {
             stats.resized += 1;
@@ -108,9 +154,22 @@ pub fn convert_image_entries(
             stats.grayscale += 1;
         }
         *bytes = encode_image(&processed, settings).with_context(|| format!("Encode {name}"))?;
-        let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name);
-        *name = format!("{stem}.{}", settings.format.extension());
+        let normalized = name.replace('\\', "/");
+        let (dir_prefix, file_name) = match normalized.rsplit_once('/') {
+            Some((dir, file)) => (Some(dir), file),
+            None => (None, normalized.as_str()),
+        };
+        let stem = file_name
+            .rsplit_once('.')
+            .map(|(s, _)| s)
+            .unwrap_or(file_name);
+        let candidate = format!("{stem}.{target_ext}");
+        *name = match dir_prefix {
+            Some(dir) => unique_path_in_dir(dir, &candidate, &mut used_lower),
+            None => unique_root_name(&candidate, &mut used_lower),
+        };
         stats.images += 1;
     }
+    entries.sort_by_key(|a| a.0.to_ascii_lowercase());
     Ok(())
 }
