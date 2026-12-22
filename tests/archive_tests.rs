@@ -108,7 +108,12 @@ fn zip_reader_rejects_path_traversal_and_enforces_size_limits() {
     .unwrap();
     assert!(read_zip_entries_with_limits(&limited, 32, 1024).is_err());
     assert!(read_zip_entries_with_limits(&limited, 128, 100).is_err());
-    assert_eq!(read_zip_entries_with_limits(&limited, 128, 128).unwrap().len(), 2);
+    assert_eq!(
+        read_zip_entries_with_limits(&limited, 128, 128)
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[cfg(unix)]
