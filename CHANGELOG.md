@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Synced `Cargo.lock` root package version to 0.0.2 and applied `cargo fmt` so `check-version-sync.sh` and CI pass.
+- Fixed `tests/app_tests.rs` console layout assertion to index `job.text` with `usize` byte offsets (`byte_range.start.0..byte_range.end.0`) instead of `Range<ByteIndex>`, which did not compile.
+- Translated the Maltese Settings label to "Is-Settings" in Rust and web preview so the menu localization test passes for all 44 languages.
+
 ## [0.0.2] - 2026-12-22
 
 ### Added
