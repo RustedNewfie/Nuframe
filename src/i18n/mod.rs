@@ -321,10 +321,7 @@ impl Language {
         pct: f64,
     ) -> (String, String) {
         let ex = self.extras();
-        let prefix = format!(
-            "{success}{}{total}{}",
-            ex.summary_mid, ex.summary_tail
-        );
+        let prefix = format!("{success}{}{total}{}", ex.summary_mid, ex.summary_tail);
         let span = if saved_mb >= 0.0 {
             format!("{} {saved_mb:.2} MB ({pct:.1}%)", ex.summary_saved)
         } else {
