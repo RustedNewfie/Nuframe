@@ -295,7 +295,7 @@ pub fn read_zip_entries_with_limits_filtered(
         }
         let is_dir = entry.is_dir() || raw_name.ends_with('/');
         let mut bytes = Vec::new();
-        if !is_dir && !(filter_junk && is_name_filtered_entry(&raw_name)) {
+        if !(is_dir || filter_junk && is_name_filtered_entry(&raw_name)) {
             entry
                 .take(max_entry_bytes.saturating_add(1))
                 .read_to_end(&mut bytes)?;
