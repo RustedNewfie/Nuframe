@@ -230,35 +230,31 @@ impl NuframeApp {
                             live_check.is_ok(),
                         ))
                         .clicked()
+                        && live_check.is_ok()
                     {
-                        if live_check.is_ok() {
-                            let width = self.settings_width.clone();
-                            let height = self.settings_height.clone();
-                            let lang = self.settings_lang;
-                            let theme = self.settings_theme;
-                            let save_result = types::resolve_settings_path()
-                                .ok_or_else(|| {
-                                    anyhow::anyhow!("Could not determine settings file location.")
-                                })
-                                .and_then(|path| {
-                                    self.save_and_commit_settings(&path, &width, &height, lang, theme)
-                                });
-                            match save_result {
-                                Ok(()) => {
-                                    ctx.set_visuals(eink_visuals(self.theme));
-                                    self.sync_menu_language();
-                                    self.settings_status =
-                                        Some((true, self.lang.status_settings_saved().into()));
-                                }
-                                Err(err) => {
-                                    self.settings_status = Some((
-                                        false,
-                                        format!(
-                                            "{}: {err}",
-                                            self.lang.status_settings_save_failed()
-                                        ),
-                                    ));
-                                }
+                        let width = self.settings_width.clone();
+                        let height = self.settings_height.clone();
+                        let lang = self.settings_lang;
+                        let theme = self.settings_theme;
+                        let save_result = types::resolve_settings_path()
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("Could not determine settings file location.")
+                            })
+                            .and_then(|path| {
+                                self.save_and_commit_settings(&path, &width, &height, lang, theme)
+                            });
+                        match save_result {
+                            Ok(()) => {
+                                ctx.set_visuals(eink_visuals(self.theme));
+                                self.sync_menu_language();
+                                self.settings_status =
+                                    Some((true, self.lang.status_settings_saved().into()));
+                            }
+                            Err(err) => {
+                                self.settings_status = Some((
+                                    false,
+                                    format!("{}: {err}", self.lang.status_settings_save_failed()),
+                                ));
                             }
                         }
                     }
