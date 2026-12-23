@@ -14,7 +14,7 @@ jobs:
     name: Build Nightly macOS DMGs (3 Targets)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
