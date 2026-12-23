@@ -488,8 +488,10 @@ pub fn convert_image_entries_with_progress(
     let done = std::sync::atomic::AtomicUsize::new(0);
     let progress_lock = std::sync::Mutex::new(progress);
     let report = |done: &std::sync::atomic::AtomicUsize| {
-        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+        // Increment inside the lock so emitted counts are monotonic
+        // even when workers finish out of order.
         if let Ok(guard) = progress_lock.lock() {
+            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
             if let Some(cb) = *guard {
                 cb(n, total_pages);
             }
