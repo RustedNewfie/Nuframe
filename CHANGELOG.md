@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.3] - Unreleased
 
+### Fixed
+- Audit Wave 1 (NR-02/03/04/09/12/13/15/16): zero-page archives now fail without writing an empty output; pages use natural numeric ordering (`2.jpg` before `10.jpg`); `ComicInfo.xml` is preserved at the root by default; ZIP entries store already-compressed JPEG/WebP/PNG pages (DEFLATE-9 kept for text/XML) and PNG uses Best compression with gray8/LA8/RGB8 when alpha allows; the output folder is shown with a reset-to-source control, queue items can be removed individually, and queue dedup is canonical (44-language strings); GitHub Actions are SHA-pinned, CI declares `permissions: contents: read` and runs `cargo audit`/`npm audit`; duplicate/case-variant entries are deduped in all modes and Windows reserved/ADS/trailing-dot names are rejected; disabled/success text meets WCAG AA 4.5:1 contrast and dimension/quality controls are label-associated for AccessKit.
+
 ### Changed
 - Bumped version to 0.0.3 across Cargo/package manifests and lockfiles, installer metadata, documentation, web preview, and the DMG background.
 - Tightened `.github/workflows/ci.yml` preview CI to require `package-lock.json` (`npm ci` only) and run both `src/preview/nuframeEngine.test.ts` and `src/preview/i18n.test.ts` with `npx --no-install` (NF-16).

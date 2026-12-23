@@ -57,6 +57,31 @@ fn comic_extensions_and_path_traversal_guards() {
     assert!(!is_safe_archive_path("../evil.png"));
     assert!(!is_safe_archive_path("/abs/page.png"));
     assert!(!is_safe_archive_path("C:\\windows\\page.png"));
+    // NR-15: Windows reserved / ADS / trailing-dot / dot-segment names.
+    for bad in [
+        "CON.jpg",
+        "ch1/nul.png",
+        "com1.txt",
+        "LPT9",
+        "a/b:c.jpg",
+        "page.jpg ",
+        "page.",
+        "ch1/./page.jpg",
+        "ch1//page.jpg",
+        "page?.jpg",
+        "aux/001.jpg",
+    ] {
+        assert!(!is_safe_archive_path(bad), "must reject {bad}");
+    }
+    for good in [
+        "ch1/page01.png",
+        "ComicInfo.xml",
+        ".DS_Store",
+        "001a.jpg",
+        "ch1/",
+    ] {
+        assert!(is_safe_archive_path(good), "must accept {good}");
+    }
 }
 
 #[test]

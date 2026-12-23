@@ -152,3 +152,61 @@ fn corrupt_archive_and_corrupt_image_return_errors() {
     .unwrap();
     assert!(process_comic(&bad_img_zip, None, Settings::default(), true).is_err());
 }
+
+#[test]
+fn zero_page_archive_fails_without_writing_output() {
+    // NR-02
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("empty.cbz");
+    let out_dir = tmp.path().join("out");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    write_zip_max_compression(
+        &src,
+        &[
+            ("readme.txt".into(), b"hi".to_vec(), false),
+            (".DS_Store".into(), b"junk".to_vec(), false),
+        ],
+    )
+    .unwrap();
+    for dry_run in [true, false] {
+        let err = process_comic(&src, Some(&out_dir), Settings::default(), dry_run)
+            .expect_err("zero-page archive must fail");
+        assert!(
+            err.to_string().contains("No convertible image pages"),
+            "{err}"
+        );
+    }
+    assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0);
+}
+
+#[test]
+fn natural_page_order_and_comicinfo_preserved_by_default() {
+    // NR-03 + NR-04
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("order.cbz");
+    let out_dir = tmp.path().join("out");
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let entries = vec![
+        ("10.png".into(), make_png(50, 60), false),
+        ("2.png".into(), make_png(50, 60), false),
+        ("001a.png".into(), make_png(50, 60), false),
+        ("1.png".into(), make_png(50, 60), false),
+        (
+            "meta/comicinfo.XML".into(),
+            b"<ComicInfo><Series>X</Series></ComicInfo>".to_vec(),
+            false,
+        ),
+        ("notes.txt".into(), b"trash".to_vec(), false),
+    ];
+    write_zip_max_compression(&src, &entries).unwrap();
+    let res = process_comic(&src, Some(&out_dir), Settings::default(), false).unwrap();
+    assert_eq!(res.stats.comicinfo_preserved, 1);
+    assert_eq!(res.stats.non_images_removed, 1);
+    let written = read_comic_entries(&res.output_path.unwrap()).unwrap();
+    let names: Vec<&str> = written.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["1.jpg", "001a.jpg", "2.jpg", "10.jpg", "comicinfo.XML"]
+    );
+    assert!(written[4].1.windows(6).any(|w| w == b"Series"));
+}

@@ -164,6 +164,21 @@ pub fn draw_icon(ui: &mut egui::Ui, tex: Option<&egui::TextureHandle>, size: f32
     }
 }
 
+/// Disabled-button foreground/background pairs, both themes (NR-16 contrast test).
+pub fn disabled_button_colors(is_dark: bool) -> [(egui::Color32, egui::Color32); 2] {
+    if is_dark {
+        [
+            (egui::Color32::from_gray(140), egui::Color32::BLACK),
+            (egui::Color32::from_gray(140), egui::Color32::from_gray(30)),
+        ]
+    } else {
+        [
+            (egui::Color32::from_gray(110), egui::Color32::WHITE),
+            (egui::Color32::from_gray(100), egui::Color32::from_gray(230)),
+        ]
+    }
+}
+
 pub fn secondary_icon_button(
     tex: Option<&egui::TextureHandle>,
     label: &str,
@@ -177,10 +192,11 @@ pub fn secondary_icon_button(
         egui::Color32::WHITE
     };
     let fg = if !enabled {
+        // Disabled text still meets WCAG AA 4.5:1 (NR-16).
         if is_dark {
-            egui::Color32::from_gray(100)
+            egui::Color32::from_gray(140)
         } else {
-            egui::Color32::from_gray(160)
+            egui::Color32::from_gray(110)
         }
     } else if is_dark {
         egui::Color32::WHITE
@@ -189,9 +205,9 @@ pub fn secondary_icon_button(
     };
     let border = if !enabled {
         if is_dark {
-            egui::Color32::from_gray(60)
+            egui::Color32::from_gray(140)
         } else {
-            egui::Color32::from_gray(200)
+            egui::Color32::from_gray(110)
         }
     } else {
         fg
@@ -218,9 +234,9 @@ pub fn primary_icon_button(
                 egui::Color32::from_gray(230)
             },
             if is_dark {
-                egui::Color32::from_gray(100)
+                egui::Color32::from_gray(140)
             } else {
-                egui::Color32::from_gray(150)
+                egui::Color32::from_gray(100)
             },
         )
     } else if is_dark {
