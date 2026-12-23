@@ -65,7 +65,7 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Build ad-hoc signed macOS DMGs (universal, apple-silicon, intel)
         run: bash scripts/build-universal.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-dist
           path: |
@@ -127,7 +127,7 @@ jobs:
               exit 1
             fi
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-dist
           path: macos-nightly/*.dmg
@@ -159,7 +159,7 @@ jobs:
       - name: Build Windows x64 installer (.exe) and portable (.zip)
         shell: pwsh
         run: "& scripts/build-windows.ps1 -RequireInstaller"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-dist
           path: |
@@ -203,7 +203,7 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
       - name: Build Linux AppImage (${{ matrix.arch }})
         run: bash scripts/build-appimage.sh --arch "${{ matrix.arch }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-dist-${{ matrix.arch }}
           path: dist/Nuframe-${{ needs.validate.outputs.version }}-linux-${{ matrix.arch }}.AppImage

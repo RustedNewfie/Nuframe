@@ -43,7 +43,7 @@ jobs:
         run: bash scripts/build-universal.sh
 
       - name: Upload non-public nightly DMGs (30-day retention)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-macos-${{ steps.meta.outputs.version }}-${{ github.sha }}
           path: |
