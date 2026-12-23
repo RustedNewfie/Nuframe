@@ -1,0 +1,38 @@
+[package]
+name = "nuframe-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tempfile = "3"
+nuframe-comic-optimizer = { path = ".." }
+
+[[bin]]
+name = "path_predicate"
+path = "fuzz_targets/path_predicate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zip_reader"
+path = "fuzz_targets/zip_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "image_decode"
+path = "fuzz_targets/image_decode.rs"
+test = false
+doc = false
+bench = false
+
+# Separate workspace so `cargo check --all-targets` in CI never builds the
+# fuzz targets (they need nightly + libFuzzer via cargo-fuzz).
+[workspace]

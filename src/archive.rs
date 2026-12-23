@@ -1,8 +1,9 @@
 use crate::{
+    error::NuframeError,
     imaging::is_convertible_image,
     types::{is_safe_archive_path, ArchiveFormat, Entry},
 };
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use std::{
     collections::HashSet,
     ffi::OsString,
@@ -10,6 +11,7 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::{Duration, Instant},
 };
 use tempfile::{NamedTempFile, TempDir};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
@@ -21,6 +23,13 @@ pub const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
 /// Maximum number of entries accepted from a single comic archive.
 pub const MAX_ARCHIVE_ENTRIES: usize = 20_000;
 const MAX_NOCLOBBER_ATTEMPTS: usize = 10_000;
+/// Wall-clock bound for listing a RAR archive before extraction (NR-01).
+pub const RAR_LIST_TIMEOUT: Duration = Duration::from_secs(60);
+/// Wall-clock bound for extracting a RAR archive; the child is killed on
+/// expiry so a hanging `unrar`/`bsdtar` cannot stall the batch (NR-01).
+pub const RAR_EXTRACT_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_LISTING_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_STDERR_BYTES: u64 = 1024 * 1024;
 
 /// Detect common macOS/Windows/Linux junk files inside comic archives.
 pub fn is_os_junk_entry(path: &str) -> bool {
@@ -244,11 +253,11 @@ pub fn read_zip_entries_with_limits(
     let mut archive =
         ZipArchive::new(file).with_context(|| format!("Read ZIP {}", path.display()))?;
     if archive.len() > MAX_ARCHIVE_ENTRIES {
-        bail!(
-            "Archive has too many entries ({} > {MAX_ARCHIVE_ENTRIES}): {}",
-            archive.len(),
-            path.display()
-        );
+        return Err(NuframeError::TooManyEntries {
+            count: archive.len(),
+            limit: MAX_ARCHIVE_ENTRIES,
+        }
+        .into());
     }
     let mut entries = Vec::with_capacity(archive.len().min(4096));
     let mut total_bytes = 0u64;
@@ -256,7 +265,7 @@ pub fn read_zip_entries_with_limits(
         let entry = archive.by_index(i)?;
         let raw_name = entry.name()?.into_owned();
         if !is_safe_archive_path(&raw_name) {
-            bail!("Unsafe archive path rejected: {raw_name}");
+            return Err(NuframeError::UnsafePath { name: raw_name }.into());
         }
         let is_dir = entry.is_dir() || raw_name.ends_with('/');
         let mut bytes = Vec::new();
@@ -265,16 +274,20 @@ pub fn read_zip_entries_with_limits(
                 .take(max_entry_bytes.saturating_add(1))
                 .read_to_end(&mut bytes)?;
             if bytes.len() as u64 > max_entry_bytes {
-                bail!("Archive entry exceeds size limit ({max_entry_bytes} bytes): {raw_name}");
+                return Err(NuframeError::EntryTooLarge {
+                    name: raw_name,
+                    limit: max_entry_bytes,
+                }
+                .into());
             }
             total_bytes = total_bytes
                 .checked_add(bytes.len() as u64)
                 .context("Archive size overflow")?;
             if total_bytes > max_total_bytes {
-                bail!(
-                    "Archive exceeds total uncompressed size limit ({max_total_bytes} bytes): {}",
-                    path.display()
-                );
+                return Err(NuframeError::ArchiveTooLarge {
+                    limit: max_total_bytes,
+                }
+                .into());
             }
         }
         entries.push((raw_name, bytes, is_dir));
@@ -298,106 +311,375 @@ fn read_rar_entries(path: &Path) -> Result<Vec<Entry>> {
     read_rar_entries_with_bins(path, Path::new("unrar"), Path::new("bsdtar"))
 }
 
-/// Extract a RAR-based `.cbr` archive using explicit `unrar` and `bsdtar` binaries.
-/// Uses `Stdio::null()`, passes `-p-` to `unrar`, and isolates the `bsdtar` fallback in a fresh
-/// temporary directory so partial files left by a failed `unrar` run are never collected.
+/// One entry from a pre-extraction RAR listing (NR-01).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedEntry {
+    pub name: String,
+    pub size: Option<u64>,
+    pub is_dir: bool,
+    pub is_link: bool,
+}
+
+/// Parse `unrar lt` (technical list) output. Blocks carry `Name:`, `Type:`
+/// and `Size:` fields; unknown fields are ignored.
+pub fn parse_unrar_listing(text: &str) -> Vec<ListedEntry> {
+    let mut out = Vec::new();
+    let mut current: Option<ListedEntry> = None;
+    for line in text.lines() {
+        let line = line.trim_start();
+        if let Some(name) = line.strip_prefix("Name: ") {
+            if let Some(done) = current.take() {
+                out.push(done);
+            }
+            current = Some(ListedEntry {
+                name: name.trim_end().to_string(),
+                size: None,
+                is_dir: false,
+                is_link: false,
+            });
+        } else if let Some(entry) = current.as_mut() {
+            if let Some(kind) = line.strip_prefix("Type: ") {
+                let kind = kind.trim().to_ascii_lowercase();
+                entry.is_dir = kind.contains("directory") || kind.contains("folder");
+                entry.is_link = kind.contains("link");
+            } else if let Some(size) = line.strip_prefix("Size: ") {
+                entry.size = size.trim().parse::<u64>().ok();
+            }
+        }
+    }
+    if let Some(done) = current.take() {
+        out.push(done);
+    }
+    out
+}
+
+/// Parse `bsdtar -tvf` output (both libarchive and GNU-style columns).
+/// Size/name extraction is heuristic across tool versions; entry count,
+/// unsafe names, and link markers are always recovered, and the
+/// post-extraction collection caps remain the hard backstop.
+pub fn parse_bsdtar_listing(text: &str) -> Vec<ListedEntry> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.len() < 11 {
+            continue;
+        }
+        let mode = &line[..10];
+        if !mode.chars().next().is_some_and(|c| "-dlhb cps".contains(c)) {
+            continue;
+        }
+        // Tokenize with byte offsets so the name (which may contain
+        // spaces) can be recovered verbatim from its first token.
+        let mut tokens: Vec<(usize, &str)> = Vec::new();
+        let mut rest = line;
+        let mut offset = 0usize;
+        while !rest.is_empty() {
+            let trimmed = rest.trim_start();
+            offset += rest.len() - trimmed.len();
+            if trimmed.is_empty() {
+                break;
+            }
+            let tok_len = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
+            tokens.push((offset, &trimmed[..tok_len]));
+            offset += tok_len;
+            rest = &trimmed[tok_len..];
+        }
+        if tokens.len() < 6 {
+            continue;
+        }
+        let (size, name_start) = if tokens[1].1.contains('/')
+            && tokens[2].1.chars().all(|c| c.is_ascii_digit())
+            && tokens[3].1.contains('-')
+        {
+            // GNU tar: mode owner/group size YYYY-MM-DD HH:MM name
+            (tokens[2].1.parse::<u64>().ok(), tokens.get(5).map(|t| t.0))
+        } else if tokens.len() >= 9 && tokens[4].1.chars().all(|c| c.is_ascii_digit()) {
+            // bsdtar: mode links owner group size Mon DD YYYY|HH:MM name
+            (tokens[4].1.parse::<u64>().ok(), tokens.get(8).map(|t| t.0))
+        } else {
+            (None, tokens.last().map(|t| t.0))
+        };
+        let Some(name_start) = name_start else {
+            continue;
+        };
+        let raw_name = line[name_start..].trim_end();
+        let (name, link_target) = match raw_name.split_once(" -> ") {
+            Some((n, t)) => (n, Some(t)),
+            None => match raw_name.split_once(" link to ") {
+                Some((n, t)) => (n, Some(t)),
+                None => (raw_name, None),
+            },
+        };
+        out.push(ListedEntry {
+            name: name.to_string(),
+            size,
+            is_dir: mode.starts_with('d') || name.ends_with('/'),
+            is_link: mode.starts_with('l') || link_target.is_some(),
+        });
+    }
+    out
+}
+
+/// Enforce archive caps on a pre-extraction listing (NR-01): entry count,
+/// per-entry and total uncompressed size, unsafe paths, and link entries
+/// are all rejected before a single byte is extracted, so a RAR bomb or a
+/// symlink-redirect archive never reaches the filesystem.
+pub fn enforce_listing_limits(listed: &[ListedEntry]) -> Result<()> {
+    if listed.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(NuframeError::TooManyEntries {
+            count: listed.len(),
+            limit: MAX_ARCHIVE_ENTRIES,
+        }
+        .into());
+    }
+    let mut total = 0u64;
+    for entry in listed {
+        if entry.is_link {
+            return Err(NuframeError::UnsafeLink {
+                name: entry.name.clone(),
+            }
+            .into());
+        }
+        if !entry.name.is_empty() && !is_safe_archive_path(&entry.name) {
+            return Err(NuframeError::UnsafePath {
+                name: entry.name.clone(),
+            }
+            .into());
+        }
+        if let Some(size) = entry.size {
+            if size > MAX_ENTRY_BYTES {
+                return Err(NuframeError::EntryTooLarge {
+                    name: entry.name.clone(),
+                    limit: MAX_ENTRY_BYTES,
+                }
+                .into());
+            }
+            total = total.saturating_add(size);
+            if total > MAX_ARCHIVE_BYTES {
+                return Err(NuframeError::ArchiveTooLarge {
+                    limit: MAX_ARCHIVE_BYTES,
+                }
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
+struct TimedOutput {
+    success: bool,
+    status: String,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    timed_out: bool,
+}
+
+/// Run a child with piped, byte-capped output and a wall-clock timeout.
+/// On expiry the child is killed and reaped (NR-01). Note: grandchildren
+/// spawned by the child are not tracked; `unrar`/`bsdtar` do not spawn any.
+fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<TimedOutput> {
+    // Own process group on Unix so a timeout kill also reaches any
+    // grandchildren holding the output pipes open.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut out_pipe = child.stdout.take().expect("stdout piped");
+    let mut err_pipe = child.stderr.take().expect("stderr piped");
+    let (out_tx, out_rx) = std::sync::mpsc::channel();
+    let (err_tx, err_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = out_pipe
+            .by_ref()
+            .take(MAX_LISTING_BYTES)
+            .read_to_end(&mut buf);
+        let _ = out_tx.send(buf);
+    });
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = err_pipe
+            .by_ref()
+            .take(MAX_STDERR_BYTES)
+            .read_to_end(&mut buf);
+        let _ = err_tx.send(buf);
+    });
+    let deadline = Instant::now() + timeout;
+    let (status, timed_out) = loop {
+        match child.try_wait()? {
+            Some(status) => break (status, false),
+            None if Instant::now() >= deadline => {
+                #[cfg(unix)]
+                {
+                    let _ = Command::new("kill")
+                        .arg("-KILL")
+                        .arg(format!("-{}", child.id()))
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+                let _ = child.kill();
+                break (child.wait()?, true);
+            }
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    // Bounded wait for pipe readers: a surviving grandchild must not
+    // stall the caller after the child itself is dead.
+    let collect = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
+        rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default()
+    };
+    Ok(TimedOutput {
+        success: status.success() && !timed_out,
+        status: status.to_string(),
+        stdout: collect(out_rx),
+        stderr: collect(err_rx),
+        timed_out,
+    })
+}
+
+fn stderr_detail(out: &TimedOutput) -> String {
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if stderr.is_empty() {
+        out.status.clone()
+    } else {
+        format!("{}: {stderr}", out.status)
+    }
+}
+
+/// Extract a RAR-based `.cbr` archive using explicit `unrar` and `bsdtar`
+/// binaries. Each tool first *lists* the archive; count/size/path/link
+/// caps are enforced on the listing before extraction (NR-01). Listing and
+/// extraction run under wall-clock timeouts with kill-on-expiry, `unrar`
+/// gets `-p-`, and each attempt uses a fresh temporary directory so
+/// partial files from a failed run are never collected.
 pub fn read_rar_entries_with_bins(
     path: &Path,
     unrar_bin: &Path,
     bsdtar_bin: &Path,
 ) -> Result<Vec<Entry>> {
+    read_rar_entries_with_bins_and_timeouts(
+        path,
+        unrar_bin,
+        bsdtar_bin,
+        RAR_LIST_TIMEOUT,
+        RAR_EXTRACT_TIMEOUT,
+    )
+}
+
+pub fn read_rar_entries_with_bins_and_timeouts(
+    path: &Path,
+    unrar_bin: &Path,
+    bsdtar_bin: &Path,
+    list_timeout: Duration,
+    extract_timeout: Duration,
+) -> Result<Vec<Entry>> {
     let abs_path = absolutize_path(path)?;
     let mut errors = Vec::new();
-    let unrar_tmp = TempDir::new().context("Create temp extraction directory")?;
-    let unrar_dest = ensure_trailing_separator(unrar_tmp.path());
-    let unrar_out = Command::new(unrar_bin)
-        .arg("x")
-        .arg("-o+")
-        .arg("-y")
-        .arg("-p-")
-        .arg("--")
-        .arg(&abs_path)
-        .arg(&unrar_dest)
-        .stdin(Stdio::null())
-        .output();
-    let extract_tmp = match unrar_out {
-        Ok(out) if out.status.success() => Some(unrar_tmp),
-        Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            errors.push(format!(
-                "unrar exited with {}{}",
-                out.status,
-                if stderr.is_empty() {
-                    String::new()
+
+    for tool in ["unrar", "bsdtar"] {
+        let bin = if tool == "unrar" {
+            unrar_bin
+        } else {
+            bsdtar_bin
+        };
+        // --- Pre-list and enforce caps before extracting anything. ---
+        let mut list_cmd = Command::new(bin);
+        if tool == "unrar" {
+            list_cmd.arg("lt").arg("-p-").arg("--").arg(&abs_path);
+        } else {
+            list_cmd.arg("-tvf").arg(&abs_path);
+        }
+        let listed = match run_with_timeout(list_cmd, list_timeout) {
+            Ok(out) if out.success => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                if tool == "unrar" {
+                    parse_unrar_listing(&text)
                 } else {
-                    format!(": {stderr}")
+                    parse_bsdtar_listing(&text)
                 }
-            ));
-            drop(unrar_tmp);
-            None
-        }
-        Err(err) => {
-            errors.push(format!("unrar: {err}"));
-            drop(unrar_tmp);
-            None
-        }
-    };
-    let extract_tmp = match extract_tmp {
-        Some(tmp) => tmp,
-        None => {
-            let bsdtar_tmp = TempDir::new().context("Create fallback temp extraction directory")?;
-            match Command::new(bsdtar_bin)
+            }
+            Ok(out) if out.timed_out => {
+                errors.push(format!("{tool} list timed out"));
+                continue;
+            }
+            Ok(out) => {
+                errors.push(format!("{tool} list exited with {}", stderr_detail(&out)));
+                continue;
+            }
+            Err(err) => {
+                errors.push(format!("{tool}: {err}"));
+                continue;
+            }
+        };
+        // A listing that violates caps is definitive for this archive:
+        // do not fall through to the other extractor.
+        enforce_listing_limits(&listed)?;
+
+        // --- Extract into a fresh temp dir under timeout. ---
+        let tmp = TempDir::new().context("Create temp extraction directory")?;
+        let mut extract_cmd = Command::new(bin);
+        if tool == "unrar" {
+            let dest = ensure_trailing_separator(tmp.path());
+            extract_cmd
+                .arg("x")
+                .arg("-o+")
+                .arg("-y")
+                .arg("-p-")
+                .arg("--")
+                .arg(&abs_path)
+                .arg(&dest);
+        } else {
+            extract_cmd
                 .arg("-x")
                 .arg("--no-same-owner")
                 .arg("--no-same-permissions")
                 .arg("-C")
-                .arg(bsdtar_tmp.path())
+                .arg(tmp.path())
                 .arg("-f")
-                .arg(&abs_path)
-                .stdin(Stdio::null())
-                .output()
-            {
-                Ok(out) if out.status.success() => bsdtar_tmp,
-                Ok(out) => {
-                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                    errors.push(format!(
-                        "bsdtar exited with {}{}",
-                        out.status,
-                        if stderr.is_empty() {
-                            String::new()
-                        } else {
-                            format!(": {stderr}")
-                        }
-                    ));
-                    bail!(
-                        "Cannot extract RAR-based .cbr archive ({}): install `unrar` or `bsdtar` ({}).",
-                        path.display(),
-                        errors.join("; ")
-                    );
+                .arg(&abs_path);
+        }
+        match run_with_timeout(extract_cmd, extract_timeout) {
+            Ok(out) if out.success => {
+                let mut entries = Vec::new();
+                let mut total_bytes = 0u64;
+                collect_dir_entries_with_limits(
+                    tmp.path(),
+                    tmp.path(),
+                    &mut entries,
+                    &mut total_bytes,
+                    MAX_ENTRY_BYTES,
+                    MAX_ARCHIVE_BYTES,
+                )?;
+                sort_entries_natural(&mut entries);
+                return Ok(entries);
+            }
+            Ok(out) if out.timed_out => {
+                return Err(NuframeError::RarTimeout {
+                    path: path.display().to_string(),
                 }
-                Err(err) => {
-                    errors.push(format!("bsdtar: {err}"));
-                    bail!(
-                        "Cannot extract RAR-based .cbr archive ({}): install `unrar` or `bsdtar` ({}).",
-                        path.display(),
-                        errors.join("; ")
-                    );
-                }
+                .into());
+            }
+            Ok(out) => {
+                errors.push(format!("{tool} exited with {}", stderr_detail(&out)));
+            }
+            Err(err) => {
+                errors.push(format!("{tool}: {err}"));
             }
         }
-    };
-    let mut entries = Vec::new();
-    let mut total_bytes = 0u64;
-    collect_dir_entries_with_limits(
-        extract_tmp.path(),
-        extract_tmp.path(),
-        &mut entries,
-        &mut total_bytes,
-        MAX_ENTRY_BYTES,
-        MAX_ARCHIVE_BYTES,
-    )?;
-    sort_entries_natural(&mut entries);
-    Ok(entries)
+    }
+
+    Err(NuframeError::RarExtractFailed {
+        path: path.display().to_string(),
+        detail: errors.join("; "),
+    }
+    .into())
 }
 
 /// Recursively collect extracted archive files while rejecting symlinks, unsafe paths, and oversized files.
@@ -409,6 +691,9 @@ pub fn collect_dir_entries_with_limits(
     max_entry_bytes: u64,
     max_total_bytes: u64,
 ) -> Result<()> {
+    // Canonical root for escape verification (NR-01): every collected
+    // path must resolve inside the extraction directory.
+    let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     for item in fs::read_dir(dir)? {
         let item = item?;
         let p = item.path();
@@ -418,11 +703,25 @@ pub fn collect_dir_entries_with_limits(
             .to_string_lossy()
             .replace('\\', "/");
         if !is_safe_archive_path(&rel) {
-            bail!("Unsafe archive path rejected: {rel}");
+            return Err(NuframeError::UnsafePath { name: rel }.into());
         }
         let meta = fs::symlink_metadata(&p)?;
         if meta.file_type().is_symlink() {
-            bail!("Unsafe symlink in extracted archive rejected: {rel}");
+            return Err(NuframeError::UnsafeLink { name: rel }.into());
+        }
+        #[cfg(unix)]
+        if meta.is_file() {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() > 1 {
+                // Extracted hard link: could alias a file outside the
+                // extraction directory (NR-01).
+                return Err(NuframeError::UnsafeLink { name: rel }.into());
+            }
+        }
+        if let Ok(canonical) = fs::canonicalize(&p) {
+            if !canonical.starts_with(&canonical_root) {
+                return Err(NuframeError::UnsafePath { name: rel }.into());
+            }
         }
         if meta.is_dir() {
             collect_dir_entries_with_limits(
@@ -435,23 +734,38 @@ pub fn collect_dir_entries_with_limits(
             )?;
         } else if meta.is_file() {
             if out.len() >= MAX_ARCHIVE_ENTRIES {
-                bail!("Archive has too many entries (> {MAX_ARCHIVE_ENTRIES})");
+                return Err(NuframeError::TooManyEntries {
+                    count: out.len() + 1,
+                    limit: MAX_ARCHIVE_ENTRIES,
+                }
+                .into());
             }
             if meta.len() > max_entry_bytes {
-                bail!("Archive entry exceeds size limit ({max_entry_bytes} bytes): {rel}");
+                return Err(NuframeError::EntryTooLarge {
+                    name: rel,
+                    limit: max_entry_bytes,
+                }
+                .into());
             }
             let mut bytes = Vec::new();
             File::open(&p)?
                 .take(max_entry_bytes.saturating_add(1))
                 .read_to_end(&mut bytes)?;
             if bytes.len() as u64 > max_entry_bytes {
-                bail!("Archive entry exceeds size limit ({max_entry_bytes} bytes): {rel}");
+                return Err(NuframeError::EntryTooLarge {
+                    name: rel,
+                    limit: max_entry_bytes,
+                }
+                .into());
             }
             *total_bytes = total_bytes
                 .checked_add(bytes.len() as u64)
                 .context("Archive size overflow")?;
             if *total_bytes > max_total_bytes {
-                bail!("Archive exceeds total uncompressed size limit ({max_total_bytes} bytes)");
+                return Err(NuframeError::ArchiveTooLarge {
+                    limit: max_total_bytes,
+                }
+                .into());
             }
             out.push((rel, bytes, false));
         }
@@ -524,10 +838,10 @@ fn build_zip_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile>
                 continue;
             }
             if !is_safe_archive_path(name) {
-                bail!("Unsafe archive path rejected: {name}");
+                return Err(NuframeError::UnsafePath { name: name.clone() }.into());
             }
             if !seen_lower.insert(name.replace('\\', "/").to_ascii_lowercase()) {
-                bail!("Duplicate archive entry rejected: {name}");
+                return Err(NuframeError::DuplicateEntry { name: name.clone() }.into());
             }
             // Already-compressed pages are Stored; text/XML still gets DEFLATE-9.
             let ext = Path::new(name)
@@ -663,10 +977,10 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
             continue;
         }
         if !is_safe_archive_path(name) || name.contains('\n') || name.contains('\r') {
-            bail!("Unsafe archive path rejected: {name}");
+            return Err(NuframeError::UnsafePath { name: name.clone() }.into());
         }
         if !seen_lower.insert(name.replace('\\', "/").to_ascii_lowercase()) {
-            bail!("Duplicate archive entry rejected: {name}");
+            return Err(NuframeError::DuplicateEntry { name: name.clone() }.into());
         }
         let target = payload_dir.path().join(name);
         if let Some(parent) = target.parent() {
@@ -684,7 +998,8 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
     fs::write(&list_path, list_content).context("Write RAR listfile")?;
     let list_arg = format!("@{}", list_path.display());
 
-    let output = match Command::new("rar")
+    let mut rar_cmd = Command::new("rar");
+    rar_cmd
         .arg("a")
         .arg("-ep1")
         .arg("-m5")
@@ -692,10 +1007,8 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
         .arg("--")
         .arg(&stage_rar)
         .arg(&list_arg)
-        .current_dir(payload_dir.path())
-        .stdin(Stdio::null())
-        .output()
-    {
+        .current_dir(payload_dir.path());
+    let output = match run_with_timeout(rar_cmd, RAR_EXTRACT_TIMEOUT) {
         Ok(out) => out,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             return Ok(None);
@@ -704,17 +1017,17 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
             return Err(err).context("Run system `rar` command");
         }
     };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        bail!(
-            "rar exited with status {}{}",
-            output.status,
-            if stderr.is_empty() {
-                String::new()
-            } else {
-                format!(": {stderr}")
-            }
-        );
+    if output.timed_out {
+        return Err(NuframeError::RarTimeout {
+            path: stage_rar.display().to_string(),
+        }
+        .into());
+    }
+    if !output.success {
+        return Err(NuframeError::Generic {
+            detail: format!("rar exited with {}", stderr_detail(&output)),
+        }
+        .into());
     }
     Ok(Some(StagedRar {
         _dir: stage_dir,

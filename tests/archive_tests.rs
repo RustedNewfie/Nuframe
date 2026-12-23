@@ -195,16 +195,19 @@ fn unrar_failure_falls_back_to_fresh_tempdir_for_bsdtar() {
     std::fs::write(&fake_archive, b"not-a-real-rar").unwrap();
     let arg_log = dir.path().join("unrar-args.txt");
 
+    // Fake unrar: lists fine (NR-01 pre-list), then fails extraction after
+    // dropping a partial file into its destination.
     let fake_unrar = dir.path().join("fake-unrar.sh");
     let unrar_script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\ndest=\"\"\nfor arg in \"$@\"; do dest=\"$arg\"; done\nprintf 'partial' > \"${{dest}}partial.jpg\"\nexit 1\n",
+        "#!/bin/sh\nif [ \"$1\" = \"lt\" ]; then\n  printf '        Name: partial.jpg\\n        Type: File\\n        Size: 7\\n'\n  exit 0\nfi\nprintf '%s\\n' \"$@\" > \"{}\"\ndest=\"\"\nfor arg in \"$@\"; do dest=\"$arg\"; done\nprintf 'partial' > \"${{dest}}partial.jpg\"\nexit 1\n",
         arg_log.display()
     );
     std::fs::write(&fake_unrar, unrar_script).unwrap();
     std::fs::set_permissions(&fake_unrar, std::fs::Permissions::from_mode(0o755)).unwrap();
 
+    // Fake bsdtar: lists one page, extracts it into the -C directory.
     let fake_bsdtar = dir.path().join("fake-bsdtar.sh");
-    let bsdtar_script = "#!/bin/sh\ndest=\"\"\nprev=\"\"\nfor arg in \"$@\"; do\n  if [ \"$prev\" = \"-C\" ]; then dest=\"$arg\"; fi\n  prev=\"$arg\"\ndone\nprintf 'good' > \"$dest/001.jpg\"\nexit 0\n";
+    let bsdtar_script = "#!/bin/sh\nif [ \"$1\" = \"-tvf\" ]; then\n  printf -- '-rw-r--r--  0 user  group         4 Jan  1  2020 001.jpg\\n'\n  exit 0\nfi\ndest=\"\"\nprev=\"\"\nfor arg in \"$@\"; do\n  if [ \"$prev\" = \"-C\" ]; then dest=\"$arg\"; fi\n  prev=\"$arg\"\ndone\nprintf 'good' > \"$dest/001.jpg\"\nexit 0\n";
     std::fs::write(&fake_bsdtar, bsdtar_script).unwrap();
     std::fs::set_permissions(&fake_bsdtar, std::fs::Permissions::from_mode(0o755)).unwrap();
 

@@ -70,7 +70,13 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 
 - **Preview** runs the full pipeline inside temporary storage without writing output files. Review filename-only size changes (`orig→new MB (% saved)`), cleanup counts, and the bold batch summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`) inside the read-only, color-coded selectable console (`Cmd+A` / `Cmd+C`).
 - **Convert** runs the same pipeline and writes the optimized archives to the chosen output folder, auto-suffixing `-1`, `-2`, ... instead of overwriting existing files. Source archives are never modified.
-- Both **Preview** and **Convert** run in the background with a live progress bar and a **Cancel** button so the window stays responsive during large batches.
+- Both **Preview** and **Convert** run in the background with a live progress bar (archive and page counts) and a **Cancel** button that stops between pages, so the window stays responsive during large batches. Settings controls are locked while a batch runs.
+- A corrupt page no longer aborts the whole comic: it is skipped, reported in the log in your language, and the remaining pages convert. The archive fails only when no page can be converted.
+- Pages with EXIF orientation are rotated/flipped to appear as authored. Animated images (GIF/PNG/WebP) and multi-page TIFFs convert from the first frame/page with a log warning.
+
+### Color handling
+
+Embedded ICC color profiles are not preserved: page pixels are treated as sRGB and the output carries no ICC profile (a warning is logged when a profile is dropped). CMYK JPEG pages are converted to RGB during decoding. For color-critical work, keep the original archive.
 
 ## 6. Settings & Themes
 
@@ -86,5 +92,6 @@ Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; nativ
 - **`.cbr` output without `rar` installed**: Nuframe writes ZIP data with the `.cbr` extension. Modern comic readers open it transparently, but strict RAR-only tools may reject it; install the system `rar` command or export as `.cbz` instead.
 - **Lossy re-encoding**: JPEG and lossy WebP permanently discard image detail. Choose **PNG** or **Lossless WebP** for exact pixels.
 - **DRM-protected comics** are unsupported.
+- **Oversized or link-containing RAR archives** are rejected from their listing before extraction (entry/size caps, no symlink/hard-link entries), and a hanging `unrar`/`bsdtar` is stopped by a timeout.
 
 Support: [RustedNewfie.github.io](https://RustedNewfie.github.io) · [RustedNewfie@iCloud.com](mailto:RustedNewfie@iCloud.com)

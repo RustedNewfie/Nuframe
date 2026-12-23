@@ -13,9 +13,10 @@ use crate::{
             primary_icon_button, secondary_icon_button, AppIcons,
         },
     },
+    error::{localize_error, NuframeError},
     i18n::Language,
     menu::{install_native_menu_localized, MenuAction, NativeMenu},
-    pipeline::{process_comic, ProcessResult},
+    pipeline::{process_comic, process_comic_with_progress, ProcessResult},
     types::{
         is_supported_comic, load_prefs, resolve_settings_path, save_prefs, validate_dimensions,
         AppTheme, ArchiveFormat, OutputFormat, Prefs, Settings, DEFAULT_MAX_HEIGHT,
@@ -33,6 +34,11 @@ use std::{
 };
 
 enum BatchEvent {
+    PageProgress {
+        path: PathBuf,
+        done: usize,
+        total: usize,
+    },
     ItemDone {
         path: PathBuf,
         result: Result<ProcessResult, String>,
@@ -53,8 +59,12 @@ struct BatchJob {
     cancel: Arc<AtomicBool>,
     completed: usize,
     total: usize,
+    page_done: usize,
+    page_total: usize,
+    current: String,
     lang: Language,
     format: OutputFormat,
+    handle: Option<thread::JoinHandle<()>>,
 }
 
 pub struct NuframeApp {
@@ -237,10 +247,8 @@ impl NuframeApp {
     }
 
     pub fn persist_prefs(&self) -> anyhow::Result<()> {
-        let (max_width, max_height) = validate_dimensions(&self.max_width, &self.max_height)
-            .map_err(|err| anyhow::anyhow!(err))?;
-        let path = resolve_settings_path()
-            .ok_or_else(|| anyhow::anyhow!("Could not determine settings file location."))?;
+        let (max_width, max_height) = validate_dimensions(&self.max_width, &self.max_height)?;
+        let path = resolve_settings_path().ok_or(NuframeError::SettingsLocationUnknown)?;
         let prefs = Prefs {
             max_width,
             max_height,
@@ -261,8 +269,7 @@ impl NuframeApp {
         lang: Language,
         theme: AppTheme,
     ) -> anyhow::Result<()> {
-        let (max_width, max_height) =
-            validate_dimensions(width_raw, height_raw).map_err(|err| anyhow::anyhow!(err))?;
+        let (max_width, max_height) = validate_dimensions(width_raw, height_raw)?;
         let prefs = Prefs {
             max_width,
             max_height,
@@ -302,6 +309,17 @@ impl NuframeApp {
     ) -> Option<(u64, u64)> {
         match result {
             Ok(res) => {
+                for warning in &res.stats.warnings {
+                    log_lines.push(LogLine {
+                        kind: console::LogKind::Error,
+                        text: format!(
+                            "⚠ {}: {}",
+                            console::display_file_name(path),
+                            warning.localized(lang)
+                        ),
+                        bold_range: None,
+                    });
+                }
                 log_lines.extend(format_compact_log_lines(
                     path,
                     Some(res.orig_bytes),
@@ -349,7 +367,7 @@ impl NuframeApp {
         let cancel_worker = Arc::clone(&cancel);
         let (tx, rx) = mpsc::channel();
 
-        thread::spawn(move || {
+        let handle = thread::spawn(move || {
             let mut ok_count = 0usize;
             let mut total_orig = 0u64;
             let mut total_new = 0u64;
@@ -360,8 +378,26 @@ impl NuframeApp {
                     cancelled = true;
                     break;
                 }
-                let result = process_comic(&path, output_dir.as_deref(), settings, dry_run)
-                    .map_err(|err| err.to_string());
+                let progress_tx = tx.clone();
+                let progress_path = path.clone();
+                let progress_ctx = ctx.clone();
+                let report = move |done: usize, total: usize| {
+                    let _ = progress_tx.send(BatchEvent::PageProgress {
+                        path: progress_path.clone(),
+                        done,
+                        total,
+                    });
+                    progress_ctx.request_repaint();
+                };
+                let result = process_comic_with_progress(
+                    &path,
+                    output_dir.as_deref(),
+                    settings,
+                    dry_run,
+                    Some(&cancel_worker),
+                    Some(&report),
+                )
+                .map_err(|err| localize_error(&err, lang));
                 if let Ok(res) = &result {
                     ok_count += 1;
                     total_orig += res.orig_bytes;
@@ -396,8 +432,12 @@ impl NuframeApp {
             cancel,
             completed: 0,
             total,
+            page_done: 0,
+            page_total: 0,
+            current: String::new(),
             lang,
             format,
+            handle: Some(handle),
         });
     }
 
@@ -407,6 +447,11 @@ impl NuframeApp {
         if let Some(job) = self.active_job.as_mut() {
             loop {
                 match job.rx.try_recv() {
+                    Ok(BatchEvent::PageProgress { path, done, total }) => {
+                        job.page_done = done;
+                        job.page_total = total;
+                        job.current = console::display_file_name(&path);
+                    }
                     Ok(BatchEvent::ItemDone {
                         path,
                         result,
@@ -415,6 +460,9 @@ impl NuframeApp {
                     }) => {
                         job.completed = completed;
                         job.total = total;
+                        job.page_done = 0;
+                        job.page_total = 0;
+                        job.current.clear();
                         Self::append_item_result(
                             &mut self.log_lines,
                             &path,
@@ -464,7 +512,12 @@ impl NuframeApp {
             });
         }
         if finished {
-            self.active_job = None;
+            // Join the worker instead of detaching it (NR-08).
+            if let Some(mut job) = self.active_job.take() {
+                if let Some(handle) = job.handle.take() {
+                    let _ = handle.join();
+                }
+            }
         }
     }
 
@@ -477,7 +530,7 @@ impl NuframeApp {
         let mut total_new = 0u64;
         for path in &self.queue {
             let result = process_comic(path, self.output_dir.as_deref(), settings, dry_run)
-                .map_err(|err| err.to_string());
+                .map_err(|err| localize_error(&err, self.lang));
             if let Some((orig, new)) = Self::append_item_result(
                 &mut self.log_lines,
                 path,
@@ -516,11 +569,12 @@ impl eframe::App for NuframeApp {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
-        if !dropped.is_empty() {
+        if !dropped.is_empty() && !self.is_batch_running() {
             self.add_paths(dropped);
         }
 
         let tr = self.lang.tr();
+        let running = self.is_batch_running();
         egui::CentralPanel::default().show(ui, |ui| {
             // Top bar
             ui.horizontal(|ui| {
@@ -548,7 +602,7 @@ impl eframe::App for NuframeApp {
                             self.icons.as_ref().map(|i| &i.settings),
                             tr.btn_settings,
                             ui,
-                            true,
+                            !running,
                         ))
                         .clicked()
                     {
@@ -558,155 +612,158 @@ impl eframe::App for NuframeApp {
             });
             ui.separator();
 
-            // Queue actions
-            ui.horizontal(|ui| {
-                if ui
-                    .add(primary_icon_button(
-                        self.icons.as_ref().map(|i| &i.add_files),
-                        tr.btn_add_comics,
-                        ui,
-                        true,
-                    ))
-                    .on_hover_text(tr.tooltip_add_comics)
-                    .clicked()
-                {
-                    self.open_comics_dialog();
-                }
-                if ui
-                    .add(secondary_icon_button(
-                        self.icons.as_ref().map(|i| &i.folder),
-                        tr.btn_output_folder,
-                        ui,
-                        true,
-                    ))
-                    .on_hover_text(tr.tooltip_output_folder)
-                    .clicked()
-                {
-                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                        self.output_dir = Some(folder);
+            // Mutating controls are locked while a batch runs (NR-08): the
+            // worker holds a settings snapshot, so live edits would lie.
+            ui.add_enabled_ui(!running, |ui| {
+                // Queue actions
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(primary_icon_button(
+                            self.icons.as_ref().map(|i| &i.add_files),
+                            tr.btn_add_comics,
+                            ui,
+                            true,
+                        ))
+                        .on_hover_text(tr.tooltip_add_comics)
+                        .clicked()
+                    {
+                        self.open_comics_dialog();
                     }
-                }
-                if ui
-                    .add(secondary_icon_button(
-                        self.icons.as_ref().map(|i| &i.clear),
-                        tr.btn_clear,
-                        ui,
-                        !self.queue.is_empty(),
-                    ))
-                    .clicked()
-                {
-                    self.queue.clear();
-                }
-            });
-
-            // Current output destination + reset to next-to-source (NR-12)
-            ui.horizontal(|ui| {
-                let dest = self
-                    .output_dir
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| tr.label_output_next_to_source.to_string());
-                ui.label(format!("{}: {dest}", tr.btn_output_folder));
-                if ui
-                    .add(secondary_icon_button(
-                        None,
-                        tr.btn_reset_output_folder,
-                        ui,
-                        self.output_dir.is_some(),
-                    ))
-                    .clicked()
-                {
-                    self.reset_output_dir();
-                }
-            });
-
-            // Scrollable queue with per-item remove (NR-12)
-            let mut remove_index = None;
-            egui::ScrollArea::vertical()
-                .max_height(110.0)
-                .show(ui, |ui| {
-                    if self.queue.is_empty() {
-                        ui.label(tr.drop_prompt);
-                    } else {
-                        for (idx, p) in self.queue.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                if ui.button("✕").on_hover_text(tr.btn_remove).clicked() {
-                                    remove_index = Some(idx);
-                                }
-                                ui.label(p.display().to_string());
-                            });
+                    if ui
+                        .add(secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.folder),
+                            tr.btn_output_folder,
+                            ui,
+                            true,
+                        ))
+                        .on_hover_text(tr.tooltip_output_folder)
+                        .clicked()
+                    {
+                        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                            self.output_dir = Some(folder);
                         }
                     }
-                });
-            if let Some(idx) = remove_index {
-                self.remove_queue_item(idx);
-            }
-            ui.separator();
-
-            // Selectable output format directly above the quality slider
-            ui.horizontal(|ui| {
-                draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 15.0);
-                let _format_label = ui
-                    .label(tr.label_image_format)
-                    .on_hover_text(tr.tooltip_image_format)
-                    .id;
-                for fmt in OutputFormat::ALL {
-                    ui.selectable_value(&mut self.format, fmt, fmt.label());
-                }
-            });
-            if self.format != OutputFormat::Png {
-                ui.horizontal(|ui| {
-                    let quality_label = ui
-                        .label(tr.label_quality)
-                        .on_hover_text(tr.tooltip_quality)
-                        .id;
-                    let enabled = !(self.format == OutputFormat::Webp && self.lossless);
-                    ui.add_enabled(
-                        enabled,
-                        egui::Slider::new(&mut self.quality, 10.0..=100.0).step_by(1.0),
-                    )
-                    .labelled_by(quality_label);
-                    if self.format == OutputFormat::Webp {
-                        ui.checkbox(&mut self.lossless, tr.chk_lossless);
+                    if ui
+                        .add(secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.clear),
+                            tr.btn_clear,
+                            ui,
+                            !self.queue.is_empty(),
+                        ))
+                        .clicked()
+                    {
+                        self.queue.clear();
                     }
                 });
-            }
 
-            // Output archive format & resize limits
-            ui.horizontal(|ui| {
-                let _archive_label = ui
-                    .label(tr.label_archive_format)
-                    .on_hover_text(tr.tooltip_archive_format)
-                    .id;
-                for af in ArchiveFormat::ALL {
-                    ui.selectable_value(&mut self.archive_format, af, af.label());
+                // Current output destination + reset to next-to-source (NR-12)
+                ui.horizontal(|ui| {
+                    let dest = self
+                        .output_dir
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| tr.label_output_next_to_source.to_string());
+                    ui.label(format!("{}: {dest}", tr.btn_output_folder));
+                    if ui
+                        .add(secondary_icon_button(
+                            None,
+                            tr.btn_reset_output_folder,
+                            ui,
+                            self.output_dir.is_some(),
+                        ))
+                        .clicked()
+                    {
+                        self.reset_output_dir();
+                    }
+                });
+
+                // Scrollable queue with per-item remove (NR-12)
+                let mut remove_index = None;
+                egui::ScrollArea::vertical()
+                    .max_height(110.0)
+                    .show(ui, |ui| {
+                        if self.queue.is_empty() {
+                            ui.label(tr.drop_prompt);
+                        } else {
+                            for (idx, p) in self.queue.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    if ui.button("✕").on_hover_text(tr.btn_remove).clicked() {
+                                        remove_index = Some(idx);
+                                    }
+                                    ui.label(p.display().to_string());
+                                });
+                            }
+                        }
+                    });
+                if let Some(idx) = remove_index {
+                    self.remove_queue_item(idx);
                 }
-            });
-            ui.horizontal(|ui| {
-                let dims_label = ui.label(tr.label_max_dimensions).id;
-                ui.add(egui::TextEdit::singleline(&mut self.max_width).desired_width(60.0))
-                    .labelled_by(dims_label);
-                ui.label("×");
-                ui.add(egui::TextEdit::singleline(&mut self.max_height).desired_width(60.0))
-                    .labelled_by(dims_label);
-                ui.label("px");
-            });
-            if let Err(err) = validate_dimensions(&self.max_width, &self.max_height) {
-                ui.colored_label(
-                    console::log_line_color(console::LogKind::Error, self.theme.is_dark()),
-                    err,
-                );
-            }
+                ui.separator();
 
-            ui.checkbox(&mut self.remove_os_junk, tr.chk_remove_os_junk)
-                .on_hover_text(tr.tooltip_os_junk);
-            ui.checkbox(&mut self.flatten_to_root, tr.chk_flatten_root)
-                .on_hover_text(tr.tooltip_flatten);
-            ui.checkbox(&mut self.grayscale, tr.chk_grayscale)
-                .on_hover_text(tr.tooltip_grayscale);
+                // Selectable output format directly above the quality slider
+                ui.horizontal(|ui| {
+                    draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 15.0);
+                    let _format_label = ui
+                        .label(tr.label_image_format)
+                        .on_hover_text(tr.tooltip_image_format)
+                        .id;
+                    for fmt in OutputFormat::ALL {
+                        ui.selectable_value(&mut self.format, fmt, fmt.label());
+                    }
+                });
+                if self.format != OutputFormat::Png {
+                    ui.horizontal(|ui| {
+                        let quality_label = ui
+                            .label(tr.label_quality)
+                            .on_hover_text(tr.tooltip_quality)
+                            .id;
+                        let enabled = !(self.format == OutputFormat::Webp && self.lossless);
+                        ui.add_enabled(
+                            enabled,
+                            egui::Slider::new(&mut self.quality, 10.0..=100.0).step_by(1.0),
+                        )
+                        .labelled_by(quality_label);
+                        if self.format == OutputFormat::Webp {
+                            ui.checkbox(&mut self.lossless, tr.chk_lossless);
+                        }
+                    });
+                }
+
+                // Output archive format & resize limits
+                ui.horizontal(|ui| {
+                    let _archive_label = ui
+                        .label(tr.label_archive_format)
+                        .on_hover_text(tr.tooltip_archive_format)
+                        .id;
+                    for af in ArchiveFormat::ALL {
+                        ui.selectable_value(&mut self.archive_format, af, af.label());
+                    }
+                });
+                ui.horizontal(|ui| {
+                    let dims_label = ui.label(tr.label_max_dimensions).id;
+                    ui.add(egui::TextEdit::singleline(&mut self.max_width).desired_width(60.0))
+                        .labelled_by(dims_label);
+                    ui.label("×");
+                    ui.add(egui::TextEdit::singleline(&mut self.max_height).desired_width(60.0))
+                        .labelled_by(dims_label);
+                    ui.label("px");
+                });
+                if let Err(err) = validate_dimensions(&self.max_width, &self.max_height) {
+                    ui.colored_label(
+                        console::log_line_color(console::LogKind::Error, self.theme.is_dark()),
+                        err.localized(self.lang),
+                    );
+                }
+
+                ui.checkbox(&mut self.remove_os_junk, tr.chk_remove_os_junk)
+                    .on_hover_text(tr.tooltip_os_junk);
+                ui.checkbox(&mut self.flatten_to_root, tr.chk_flatten_root)
+                    .on_hover_text(tr.tooltip_flatten);
+                ui.checkbox(&mut self.grayscale, tr.chk_grayscale)
+                    .on_hover_text(tr.tooltip_grayscale);
+            });
             ui.separator();
 
-            let running = self.is_batch_running();
             let valid = !running
                 && validate_dimensions(&self.max_width, &self.max_height).is_ok()
                 && !self.queue.is_empty();
@@ -736,16 +793,30 @@ impl eframe::App for NuframeApp {
                     self.start_batch(false, ctx.clone());
                 }
                 if let Some(job) = &self.active_job {
+                    // Combined archive + per-page progress (NR-08).
+                    let page_frac = if job.page_total > 0 {
+                        job.page_done as f32 / job.page_total as f32
+                    } else {
+                        0.0
+                    };
                     let frac = if job.total > 0 {
-                        job.completed as f32 / job.total as f32
+                        (job.completed as f32 + page_frac) / job.total as f32
                     } else {
                         0.0
                     };
                     let cancelling = job.cancel.load(Ordering::Relaxed);
+                    let label = if job.page_total > 0 {
+                        format!(
+                            "{}/{} · {} {}/{}",
+                            job.completed, job.total, job.current, job.page_done, job.page_total
+                        )
+                    } else {
+                        format!("{}/{}", job.completed, job.total)
+                    };
                     ui.add(
                         egui::ProgressBar::new(frac)
-                            .desired_width(140.0)
-                            .text(format!("{}/{}", job.completed, job.total)),
+                            .desired_width(220.0)
+                            .text(label),
                     );
                     if ui
                         .add(secondary_icon_button(

@@ -53,7 +53,7 @@ pub enum Language {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct LocaleExtras {
+pub struct LocaleExtras {
     pub theme_light_label: &'static str,
     pub theme_dark_label: &'static str,
     pub appearance_heading: &'static str,
@@ -67,6 +67,27 @@ pub(crate) struct LocaleExtras {
     pub batch_worker_stopped: &'static str,
     pub summary_mid: &'static str,
     pub summary_tail: &'static str,
+    pub err_width_number: &'static str,
+    pub err_height_number: &'static str,
+    pub err_width_range: &'static str,
+    pub err_height_range: &'static str,
+    pub err_archive_empty: &'static str,
+    pub err_no_pages: &'static str,
+    pub err_unsafe_path: &'static str,
+    pub err_symlink: &'static str,
+    pub err_duplicate_entry: &'static str,
+    pub err_entry_too_large: &'static str,
+    pub err_archive_too_large: &'static str,
+    pub err_too_many_entries: &'static str,
+    pub err_rar_failed: &'static str,
+    pub err_rar_timeout: &'static str,
+    pub err_page_skipped: &'static str,
+    pub err_animated_first_frame: &'static str,
+    pub err_multipage_first_page: &'static str,
+    pub err_icc_dropped: &'static str,
+    pub err_settings_location: &'static str,
+    pub err_cancelled: &'static str,
+    pub err_generic: &'static str,
     pub summary_saved: &'static str,
 }
 
@@ -87,6 +108,27 @@ impl LocaleExtras {
             batch_worker_stopped: "Batch worker stopped unexpectedly.",
             summary_mid: " out of ",
             summary_tail: " successfully converted - ",
+            err_width_number: "Width must be a whole number ({min}–{max} px).",
+            err_height_number: "Height must be a whole number ({min}–{max} px).",
+            err_width_range: "Width must be between {min} and {max} px.",
+            err_height_range: "Height must be between {min} and {max} px.",
+            err_archive_empty: "Archive is empty: {path}",
+            err_no_pages: "No convertible image pages found in archive: {path}",
+            err_unsafe_path: "Unsafe archive path rejected: {name}",
+            err_symlink: "Unsafe link in extracted archive rejected: {name}",
+            err_duplicate_entry: "Duplicate archive entry rejected: {name}",
+            err_entry_too_large: "Archive entry exceeds size limit ({limit} bytes): {name}",
+            err_archive_too_large: "Archive exceeds total uncompressed size limit ({limit} bytes)",
+            err_too_many_entries: "Archive has too many entries ({count} > {limit})",
+            err_rar_failed: "Cannot extract RAR-based .cbr archive ({path}): install `unrar` or `bsdtar` ({detail}).",
+            err_rar_timeout: "RAR extraction timed out: {path}",
+            err_page_skipped: "Skipped unreadable page: {name}",
+            err_animated_first_frame: "Animated image converted from first frame only: {name}",
+            err_multipage_first_page: "Multi-page image converted from first page only: {name}",
+            err_icc_dropped: "Embedded color profile (ICC) not preserved; treated as sRGB: {name}",
+            err_settings_location: "Could not determine settings file location.",
+            err_cancelled: "Conversion cancelled.",
+            err_generic: "Operation failed: {detail}",
             summary_saved: "Saved",
         }
     }
@@ -249,6 +291,11 @@ impl Language {
         Self::ALL
             .into_iter()
             .find(|l| l.code() == normalized || l.code() == primary)
+    }
+
+    /// Localized error/warning templates (NR-11).
+    pub fn error_templates(self) -> LocaleExtras {
+        self.extras()
     }
 
     pub(crate) fn extras(self) -> LocaleExtras {
