@@ -11,9 +11,9 @@ use nuframe_comic_optimizer::{
     },
     types::ArchiveFormat,
 };
-use std::{collections::HashSet, io::Write};
 #[cfg(unix)]
 use std::path::Path;
+use std::{collections::HashSet, io::Write};
 use tempfile::TempDir;
 use zip::{write::SimpleFileOptions, ZipWriter};
 

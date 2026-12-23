@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use nuframe_comic_optimizer::types::resolve_settings_path_linux;
 use nuframe_comic_optimizer::{
     i18n::Language,
     types::{
@@ -6,8 +8,6 @@ use nuframe_comic_optimizer::{
         Settings, DEFAULT_MAX_HEIGHT, DEFAULT_MAX_WIDTH, DEFAULT_QUALITY,
     },
 };
-#[cfg(unix)]
-use nuframe_comic_optimizer::types::resolve_settings_path_linux;
 #[cfg(unix)]
 use std::ffi::OsStr;
 use std::path::Path;

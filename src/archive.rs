@@ -214,10 +214,7 @@ pub fn read_zip_entries_with_limits(
 pub fn ensure_trailing_separator(path: &Path) -> OsString {
     let mut out = path.as_os_str().to_os_string();
     let sep = std::path::MAIN_SEPARATOR;
-    let ends_with_sep = path
-        .as_os_str()
-        .to_string_lossy()
-        .ends_with(['/', '\\']);
+    let ends_with_sep = path.as_os_str().to_string_lossy().ends_with(['/', '\\']);
     if !ends_with_sep {
         let mut buf = [0u8; 4];
         out.push(sep.encode_utf8(&mut buf));
