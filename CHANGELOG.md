@@ -4,9 +4,10 @@ All notable changes to **Nuframe - CBR/CBZ Comic Optimizer** are documented in t
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.0.3] - Unreleased
 
 ### Changed
+- Bumped version to 0.0.3 across Cargo/package manifests and lockfiles, installer metadata, documentation, web preview, and the DMG background.
 - Tightened `.github/workflows/ci.yml` preview CI to require `package-lock.json` (`npm ci` only) and run both `src/preview/nuframeEngine.test.ts` and `src/preview/i18n.test.ts` with `npx --no-install` (NF-16).
 - Added 5 Rust regression tests covering `ensure_trailing_separator`, `copy_file_noclobber` error cleanup, isolated `bsdtar` fallback extraction, Linux `XDG_CONFIG_HOME` validation, and atomic Settings save commit (38 Rust `#[test]` functions across 7 files) (NF-17, NF-18, NF-20, NF-21).
 

@@ -1,9 +1,9 @@
 ---
 name: "nuframe-comic-optimizer"
-description: "Architecture, conventions, CBZ/CBR archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.0.2."
+description: "Architecture, conventions, CBZ/CBR archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.0.3."
 ---
 
-# Nuframe Engineering Guide (`v0.0.2`)
+# Nuframe Engineering Guide (`v0.0.3`)
 
 Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitter Pro typography, Lucide icon licensing, About dialog, 44-language framework, and 3-DMG + Windows + Linux AppImage release pipeline of **`RustedNewfie/Nuflow`** and **`RustedNewfie/Nufolio`**.
 
@@ -36,7 +36,7 @@ Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitt
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`; scales `icon_512x512@2x.png` to `1024×1024` and writes Finder `.DS_Store` layout with `assets/dmg_background.png` when Finder is available)
 - `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`, pins `appimagetool 1.9.1` with SHA-256 verification)
 - `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`; pass `-RequireInstaller` to fail if `ISCC.exe` is missing)
-- `assets/dmg_background.png` (`660×440`) matches Nuflow's DMG style and shows `v0.0.2` in the header; regenerate on every version bump.
+- `assets/dmg_background.png` (`660×440`) matches Nuflow's DMG style and shows `v0.0.3` in the header; regenerate on every version bump.
 
 ## Nightly Builds, Release Promotion & Automation
 
