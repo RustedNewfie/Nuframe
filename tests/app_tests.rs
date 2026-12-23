@@ -58,6 +58,7 @@ fn compact_console_formats_filename_and_batch_summary() {
         issues: 0,
         cbr_zip_fallback: false,
         details: vec![],
+        warnings: vec![],
     };
     let lines = format_compact_log_lines(
         Path::new("/tmp/comic/issue1.cbz"),

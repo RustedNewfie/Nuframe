@@ -211,7 +211,10 @@ impl NuframeApp {
                 let live_check =
                     types::validate_dimensions(&self.settings_width, &self.settings_height);
                 if let Err(err) = &live_check {
-                    ui.colored_label(log_line_color(LogKind::Error, self.theme.is_dark()), err);
+                    ui.colored_label(
+                        log_line_color(LogKind::Error, self.theme.is_dark()),
+                        err.localized(self.settings_lang),
+                    );
                 } else if let Some((ok, msg)) = &self.settings_status {
                     let kind = if *ok {
                         LogKind::Success
@@ -238,7 +241,7 @@ impl NuframeApp {
                         let theme = self.settings_theme;
                         let save_result = types::resolve_settings_path()
                             .ok_or_else(|| {
-                                anyhow::anyhow!("Could not determine settings file location.")
+                                crate::error::NuframeError::SettingsLocationUnknown.into()
                             })
                             .and_then(|path| {
                                 self.save_and_commit_settings(&path, &width, &height, lang, theme)
@@ -253,7 +256,11 @@ impl NuframeApp {
                             Err(err) => {
                                 self.settings_status = Some((
                                     false,
-                                    format!("{}: {err}", self.lang.status_settings_save_failed()),
+                                    format!(
+                                        "{}: {}",
+                                        self.lang.status_settings_save_failed(),
+                                        crate::error::localize_error(&err, self.lang)
+                                    ),
                                 ));
                             }
                         }

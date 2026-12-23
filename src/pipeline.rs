@@ -1,12 +1,14 @@
 use crate::{
     archive::{read_comic_entries, scrub_and_flatten_entries, write_comic_archive_noclobber},
-    imaging::convert_image_entries,
+    error::NuframeError,
+    imaging::convert_image_entries_with_progress,
     types::{Settings, Stats},
 };
-use anyhow::{bail, Result};
+use anyhow::Result;
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
 };
 use tempfile::TempDir;
 
@@ -26,10 +28,28 @@ pub fn process_comic(
     settings: Settings,
     dry_run: bool,
 ) -> Result<ProcessResult> {
+    process_comic_with_progress(source_path, output_dir, settings, dry_run, None, None)
+}
+
+/// Like [`process_comic`], with per-page cancellation and progress (NR-08):
+/// `cancel` is checked before every page, `progress(done, total)` fires
+/// after every page. Corrupt pages are skipped and reported in
+/// `stats.warnings`; the archive fails only when zero pages convert (NR-05).
+pub fn process_comic_with_progress(
+    source_path: &Path,
+    output_dir: Option<&Path>,
+    settings: Settings,
+    dry_run: bool,
+    cancel: Option<&AtomicBool>,
+    progress: Option<&dyn Fn(usize, usize)>,
+) -> Result<ProcessResult> {
     let orig_bytes = fs::metadata(source_path)?.len();
     let raw_entries = read_comic_entries(source_path)?;
     if raw_entries.is_empty() {
-        bail!("Archive is empty: {}", source_path.display());
+        return Err(NuframeError::ArchiveEmpty {
+            path: source_path.display().to_string(),
+        }
+        .into());
     }
 
     let (mut entries, os_junk_removed, non_images_removed, flattened, comicinfo_preserved) =
@@ -47,12 +67,12 @@ pub fn process_comic(
         ..Stats::default()
     };
 
-    convert_image_entries(&mut entries, settings, &mut stats)?;
+    convert_image_entries_with_progress(&mut entries, settings, &mut stats, cancel, progress)?;
     if stats.images == 0 {
-        bail!(
-            "No convertible image pages found in archive: {}",
-            source_path.display()
-        );
+        return Err(NuframeError::NoConvertiblePages {
+            path: source_path.display().to_string(),
+        }
+        .into());
     }
     if stats.comicinfo_preserved > 0 {
         stats.add_detail("ComicInfo.xml", "preserved");

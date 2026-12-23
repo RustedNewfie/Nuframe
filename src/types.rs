@@ -1,4 +1,7 @@
-use crate::i18n::{self, Language};
+use crate::{
+    error::NuframeError,
+    i18n::{self, Language},
+};
 use std::{
     fs,
     io::Write,
@@ -184,6 +187,9 @@ pub struct Stats {
     pub issues: usize,
     pub cbr_zip_fallback: bool,
     pub details: Vec<(String, String)>,
+    /// Non-fatal per-page warnings (skipped/animated/multi-page/ICC),
+    /// rendered localized by the GUI (NR-05/NR-07/NR-11).
+    pub warnings: Vec<NuframeError>,
 }
 
 impl Stats {
@@ -219,24 +225,32 @@ impl Default for Prefs {
     }
 }
 
-pub fn validate_dimensions(width_raw: &str, height_raw: &str) -> Result<(u32, u32), String> {
+pub fn validate_dimensions(width_raw: &str, height_raw: &str) -> Result<(u32, u32), NuframeError> {
     let w: u32 = width_raw
         .trim()
         .parse()
-        .map_err(|_| format!("Width must be a whole number ({MIN_WIDTH}–{MAX_WIDTH} px)."))?;
+        .map_err(|_| NuframeError::WidthNotNumber {
+            min: MIN_WIDTH,
+            max: MAX_WIDTH,
+        })?;
     let h: u32 = height_raw
         .trim()
         .parse()
-        .map_err(|_| format!("Height must be a whole number ({MIN_HEIGHT}–{MAX_HEIGHT} px)."))?;
+        .map_err(|_| NuframeError::HeightNotNumber {
+            min: MIN_HEIGHT,
+            max: MAX_HEIGHT,
+        })?;
     if !(MIN_WIDTH..=MAX_WIDTH).contains(&w) {
-        return Err(format!(
-            "Width must be between {MIN_WIDTH} and {MAX_WIDTH} px."
-        ));
+        return Err(NuframeError::WidthOutOfRange {
+            min: MIN_WIDTH,
+            max: MAX_WIDTH,
+        });
     }
     if !(MIN_HEIGHT..=MAX_HEIGHT).contains(&h) {
-        return Err(format!(
-            "Height must be between {MIN_HEIGHT} and {MAX_HEIGHT} px."
-        ));
+        return Err(NuframeError::HeightOutOfRange {
+            min: MIN_HEIGHT,
+            max: MAX_HEIGHT,
+        });
     }
     Ok((w, h))
 }
