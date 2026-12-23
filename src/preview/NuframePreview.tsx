@@ -303,7 +303,7 @@ export function NuframePreview() {
               Nuframe — CBR/CBZ Comic Optimizer
             </h1>
             <p className={`text-xs mt-1 ${t.mutedClass}`}>
-              Web preview of the native Rust (eframe/egui) desktop application · v0.0.2 · MIT License ·{' '}
+              Web preview of the native Rust (eframe/egui) desktop application · v0.0.3 · MIT License ·{' '}
               {prefs.theme === 'dark' ? tr.theme_dark_label : tr.theme_light_label}
             </p>
           </div>

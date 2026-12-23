@@ -1,6 +1,6 @@
 [package]
 name = "nuframe-comic-optimizer"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2021"
 rust-version = "1.95"
 description = "Batch-optimize CBR/CBZ comic book archives to JPEG, WebP, or PNG with root flattening, OS junk scrubbing, and 4-level E-Ink grayscale on macOS, Windows, and Linux"
