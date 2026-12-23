@@ -836,6 +836,7 @@ impl eframe::App for NuframeApp {
             ui.add_space(6.0);
             ui.label(tr.heading_console)
                 .on_hover_text(tr.tooltip_console);
+            console::trim_log_lines(&mut self.log_lines);
             let log_text = self
                 .log_lines
                 .iter()

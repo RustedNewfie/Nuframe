@@ -31,16 +31,36 @@ pub fn is_convertible_image(path: &str) -> bool {
 
 /// Quantize luminance to four exact gray values (0, 85, 170, 255) while preserving alpha.
 pub fn apply_eink_grayscale(img: DynamicImage) -> DynamicImage {
-    let mut rgba = img.to_rgba8();
-    for pixel in rgba.pixels_mut() {
-        let y = (0.2126 * pixel[0] as f32 + 0.7152 * pixel[1] as f32 + 0.0722 * pixel[2] as f32)
-            .round() as u8;
-        let level = ((y as u16 * 3 + 127) / 255) as u8 * 85;
-        pixel[0] = level;
-        pixel[1] = level;
-        pixel[2] = level;
+    // NR-06: quantize in place per variant; no forced RGBA copy.
+    fn level(r: u8, g: u8, b: u8) -> u8 {
+        let y = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32).round() as u8;
+        ((y as u16 * 3 + 127) / 255) as u8 * 85
     }
-    DynamicImage::ImageRgba8(rgba)
+    match img {
+        DynamicImage::ImageRgb8(mut rgb) => {
+            for px in rgb.pixels_mut() {
+                let l = level(px[0], px[1], px[2]);
+                *px = image::Rgb([l, l, l]);
+            }
+            DynamicImage::ImageRgb8(rgb)
+        }
+        DynamicImage::ImageLuma8(mut gray) => {
+            for px in gray.pixels_mut() {
+                px[0] = level(px[0], px[0], px[0]);
+            }
+            DynamicImage::ImageLuma8(gray)
+        }
+        other => {
+            let mut rgba = other.to_rgba8();
+            for pixel in rgba.pixels_mut() {
+                let l = level(pixel[0], pixel[1], pixel[2]);
+                pixel[0] = l;
+                pixel[1] = l;
+                pixel[2] = l;
+            }
+            DynamicImage::ImageRgba8(rgba)
+        }
+    }
 }
 
 /// Resize proportionally only when image exceeds the configured maximum dimensions.
@@ -56,6 +76,19 @@ pub fn resize_if_needed(img: DynamicImage, limits: Option<(u32, u32)>) -> (Dynam
 pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
     match settings.format {
         OutputFormat::Jpeg => {
+            // NR-06: opaque RGB pages encode directly, no RGBA round-trip.
+            if let DynamicImage::ImageRgb8(rgb) = img {
+                let (w, h) = rgb.dimensions();
+                let mut out = Vec::new();
+                let quality = settings.quality.round().clamp(1.0, 100.0) as u8;
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).write_image(
+                    rgb.as_raw(),
+                    w,
+                    h,
+                    ExtendedColorType::Rgb8,
+                )?;
+                return Ok(out);
+            }
             // Composite alpha onto pure white so transparent comic pages never turn black in JPEG.
             let rgba = img.to_rgba8();
             let (w, h) = rgba.dimensions();
@@ -79,8 +112,24 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             Ok(out)
         }
         OutputFormat::Webp => {
-            let rgba = img.to_rgba8();
-            let encoder = webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height());
+            // NR-06: encode RGB/RGBA buffers directly when already in shape.
+            let rgba_owned;
+            let encoder = match img {
+                DynamicImage::ImageRgba8(rgba) => {
+                    webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height())
+                }
+                DynamicImage::ImageRgb8(rgb) => {
+                    webp::Encoder::from_rgb(rgb.as_raw(), rgb.width(), rgb.height())
+                }
+                other => {
+                    rgba_owned = other.to_rgba8();
+                    webp::Encoder::from_rgba(
+                        rgba_owned.as_raw(),
+                        rgba_owned.width(),
+                        rgba_owned.height(),
+                    )
+                }
+            };
             Ok(if settings.lossless {
                 encoder.encode_lossless()
             } else {
@@ -321,16 +370,81 @@ pub fn convert_image_entries(
     convert_image_entries_with_progress(entries, settings, stats, None, None)
 }
 
-/// Convert pages in place. Corrupt pages are skipped and reported in
-/// `stats.warnings` instead of aborting the archive (NR-05); the caller
-/// fails only when zero pages succeed. `cancel` is checked before every
+/// Upper bound on parallel page workers (NR-10).
+pub const MAX_PAGE_WORKERS: usize = 4;
+/// Aggregate in-flight input budget steering worker count (NR-06/NR-10):
+/// very large pages convert with fewer workers so decoded buffers stay
+/// bounded instead of scaling with core count.
+pub const PAGE_WORKER_BUDGET_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Bounded worker count for `total_input_bytes` across `pages` (NR-10).
+pub fn page_worker_count(pages: usize, total_input_bytes: u64) -> usize {
+    if pages <= 1 {
+        return 1;
+    }
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    let avg = (total_input_bytes / pages as u64).max(1);
+    let by_budget = (PAGE_WORKER_BUDGET_BYTES / avg).max(1) as usize;
+    cores.min(MAX_PAGE_WORKERS).min(pages).min(by_budget).max(1)
+}
+
+struct PageOutcome {
+    warnings: Vec<NuframeError>,
+    resized: bool,
+    grayscaled: bool,
+    result: Result<Vec<u8>>,
+}
+
+fn convert_one_page(name: &str, bytes: &[u8], settings: Settings) -> PageOutcome {
+    let mut warnings = Vec::new();
+    if gif_frame_count(bytes) > 1 || is_animated_image(bytes) {
+        warnings.push(NuframeError::AnimatedFirstFrame {
+            name: name.to_string(),
+        });
+    } else if tiff_page_count(bytes) > 1 {
+        warnings.push(NuframeError::MultiPageFirstPage {
+            name: name.to_string(),
+        });
+    }
+    let mut resized = false;
+    let mut grayscaled = false;
+    let result = decode_page(bytes).and_then(|(img, has_icc)| {
+        if has_icc {
+            warnings.push(NuframeError::IccProfileDropped {
+                name: name.to_string(),
+            });
+        }
+        let (mut processed, was_resized) = resize_if_needed(img, settings.limits);
+        resized = was_resized;
+        if settings.grayscale {
+            processed = apply_eink_grayscale(processed);
+            grayscaled = true;
+        }
+        encode_image(&processed, settings)
+    });
+    PageOutcome {
+        warnings,
+        resized,
+        grayscaled,
+        result,
+    }
+}
+
+/// Convert pages in place, in parallel with a bounded worker pool
+/// (NR-10). Output is deterministic: target names are assigned
+/// sequentially in entry order before workers start, results are
+/// applied in original page order, and warnings/statistics aggregate
+/// in that same order regardless of completion order. Corrupt pages
+/// are skipped and reported (NR-05); `cancel` is checked before every
 /// page and `progress(done, total)` fires after every page (NR-08).
 pub fn convert_image_entries_with_progress(
     entries: &mut Vec<Entry>,
     settings: Settings,
     stats: &mut Stats,
     cancel: Option<&AtomicBool>,
-    progress: Option<&dyn Fn(usize, usize)>,
+    progress: Option<&(dyn Fn(usize, usize) + Sync)>,
 ) -> Result<()> {
     // Seed with kept non-image paths so rewritten image names can never collide with them.
     let mut used_lower: HashSet<String> = entries
@@ -339,87 +453,127 @@ pub fn convert_image_entries_with_progress(
         .map(|(name, _, _)| name.replace('\\', "/").to_ascii_lowercase())
         .collect();
     let target_ext = settings.format.extension();
-    let total_pages = entries
+    let page_indices: Vec<usize> = entries
         .iter()
-        .filter(|(name, _, is_dir)| !*is_dir && is_convertible_image(name))
-        .count();
-    let mut done_pages = 0usize;
+        .enumerate()
+        .filter(|(_, (name, _, is_dir))| !*is_dir && is_convertible_image(name))
+        .map(|(i, _)| i)
+        .collect();
+    let total_pages = page_indices.len();
 
-    let mut index = 0usize;
-    while index < entries.len() {
-        let (name, bytes, is_dir) = &entries[index];
-        if *is_dir || !is_convertible_image(name) {
-            index += 1;
-            continue;
-        }
-        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            return Err(NuframeError::Cancelled.into());
-        }
-        let page_name = name.clone();
-        // NR-07 warnings are recorded before conversion so they survive
-        // even if a later step fails for this page.
-        if gif_frame_count(bytes) > 1 || is_animated_image(bytes) {
-            stats.warnings.push(NuframeError::AnimatedFirstFrame {
-                name: page_name.clone(),
-            });
-            stats.issues += 1;
-        } else if tiff_page_count(bytes) > 1 {
-            stats.warnings.push(NuframeError::MultiPageFirstPage {
-                name: page_name.clone(),
-            });
-            stats.issues += 1;
-        }
-        let converted = decode_page(bytes).and_then(|(img, has_icc)| {
-            if has_icc {
-                stats.warnings.push(NuframeError::IccProfileDropped {
-                    name: page_name.clone(),
-                });
-                stats.issues += 1;
-            }
-            let (mut processed, was_resized) = resize_if_needed(img, settings.limits);
-            if was_resized {
-                stats.resized += 1;
-            }
-            if settings.grayscale {
-                processed = apply_eink_grayscale(processed);
-                stats.grayscale += 1;
-            }
-            encode_image(&processed, settings)
+    // Assign target names sequentially (deterministic collision suffixes).
+    let mut target_names: Vec<String> = Vec::with_capacity(total_pages);
+    for &index in &page_indices {
+        let normalized = entries[index].0.replace('\\', "/");
+        let (dir_prefix, file_name) = match normalized.rsplit_once('/') {
+            Some((dir, file)) => (Some(dir), file),
+            None => (None, normalized.as_str()),
+        };
+        let stem = file_name
+            .rsplit_once('.')
+            .map(|(s, _)| s)
+            .unwrap_or(file_name);
+        let candidate = format!("{stem}.{target_ext}");
+        target_names.push(match dir_prefix {
+            Some(dir) => unique_path_in_dir(dir, &candidate, &mut used_lower),
+            None => unique_root_name(&candidate, &mut used_lower),
         });
-        done_pages += 1;
-        if let Some(report) = progress {
-            report(done_pages, total_pages);
+    }
+
+    let total_input: u64 = page_indices
+        .iter()
+        .map(|&i| entries[i].1.len() as u64)
+        .sum();
+    let workers = page_worker_count(total_pages, total_input);
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let progress_lock = std::sync::Mutex::new(progress);
+    let report = |done: &std::sync::atomic::AtomicUsize| {
+        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(guard) = progress_lock.lock() {
+            if let Some(cb) = *guard {
+                cb(n, total_pages);
+            }
         }
-        match converted {
+    };
+
+    // Split page jobs into worker chunks; each worker returns outcomes
+    // tagged with their page ordinal so application order is fixed.
+    let jobs: Vec<(usize, usize)> = page_indices.iter().copied().enumerate().collect();
+    let chunk_size = total_pages.div_ceil(workers).max(1);
+    let entries_ref = &*entries;
+    let outcomes: Vec<(usize, PageOutcome)> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for chunk in jobs.chunks(chunk_size) {
+            let done = &done;
+            let report = &report;
+            handles.push(scope.spawn(move || {
+                let mut out = Vec::with_capacity(chunk.len());
+                for &(ordinal, index) in chunk {
+                    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                        break;
+                    }
+                    let (name, bytes, _) = &entries_ref[index];
+                    out.push((ordinal, convert_one_page(name, bytes, settings)));
+                    report(done);
+                }
+                out
+            }));
+        }
+        let mut all = Vec::with_capacity(total_pages);
+        for handle in handles {
+            // A panicked worker loses its chunk; treat as cancellation
+            // rather than silently dropping pages.
+            match handle.join() {
+                Ok(mut part) => all.append(&mut part),
+                Err(_) => {
+                    return Err::<Vec<(usize, PageOutcome)>, anyhow::Error>(
+                        NuframeError::Cancelled.into(),
+                    )
+                }
+            }
+        }
+        Ok(all)
+    })?;
+    if outcomes.len() < total_pages {
+        return Err(NuframeError::Cancelled.into());
+    }
+    let mut outcomes = outcomes;
+    outcomes.sort_by_key(|(ordinal, _)| *ordinal);
+
+    // Apply in original page order: stats, warnings, names, removals.
+    let mut remove: HashSet<usize> = HashSet::new();
+    for (ordinal, outcome) in outcomes {
+        let index = page_indices[ordinal];
+        stats.issues += outcome.warnings.len();
+        stats.warnings.extend(outcome.warnings);
+        match outcome.result {
             Ok(new_bytes) => {
-                let (name, bytes, _) = &mut entries[index];
-                *bytes = new_bytes;
-                let normalized = name.replace('\\', "/");
-                let (dir_prefix, file_name) = match normalized.rsplit_once('/') {
-                    Some((dir, file)) => (Some(dir), file),
-                    None => (None, normalized.as_str()),
-                };
-                let stem = file_name
-                    .rsplit_once('.')
-                    .map(|(s, _)| s)
-                    .unwrap_or(file_name);
-                let candidate = format!("{stem}.{target_ext}");
-                *name = match dir_prefix {
-                    Some(dir) => unique_path_in_dir(dir, &candidate, &mut used_lower),
-                    None => unique_root_name(&candidate, &mut used_lower),
-                };
+                if outcome.resized {
+                    stats.resized += 1;
+                }
+                if outcome.grayscaled {
+                    stats.grayscale += 1;
+                }
+                entries[index].1 = new_bytes;
+                entries[index].0 = target_names[ordinal].clone();
                 stats.images += 1;
-                index += 1;
             }
             Err(_) => {
-                // NR-05: skip + report the corrupt page, keep converting.
                 stats.issues += 1;
-                stats
-                    .warnings
-                    .push(NuframeError::PageSkipped { name: page_name });
-                entries.remove(index);
+                stats.warnings.push(NuframeError::PageSkipped {
+                    name: entries[index].0.clone(),
+                });
+                remove.insert(index);
             }
         }
+    }
+    if !remove.is_empty() {
+        let mut i = 0usize;
+        entries.retain(|_| {
+            let keep = !remove.contains(&i);
+            i += 1;
+            keep
+        });
     }
     sort_entries_natural(entries);
     Ok(())

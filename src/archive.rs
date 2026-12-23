@@ -225,8 +225,17 @@ pub fn is_zip_magic(path: &Path) -> bool {
 
 /// Read entries from a `.cbz` (ZIP) or `.cbr` (RAR or ZIP-disguised-as-CBR) comic archive.
 pub fn read_comic_entries(path: &Path) -> Result<Vec<Entry>> {
+    read_comic_entries_filtered(path, false)
+}
+
+/// Like [`read_comic_entries`]; when `filter_junk` is set, OS-junk and
+/// non-image (non-`ComicInfo.xml`) entries are filtered by name *before*
+/// their bytes are read (NR-06), so a huge junk payload never enters RAM
+/// or counts against the archive cap. Filtered entries are returned as
+/// empty placeholders so scrub statistics still count them.
+pub fn read_comic_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
     if is_zip_magic(path) {
-        return read_zip_entries(path);
+        return read_zip_entries_filtered(path, filter_junk);
     }
     let ext = path
         .extension()
@@ -234,13 +243,18 @@ pub fn read_comic_entries(path: &Path) -> Result<Vec<Entry>> {
         .unwrap_or("")
         .to_ascii_lowercase();
     if ext == "cbr" {
-        return read_rar_entries(path);
+        return read_rar_entries_filtered(path, filter_junk);
     }
-    read_zip_entries(path)
+    read_zip_entries_filtered(path, filter_junk)
 }
 
-fn read_zip_entries(path: &Path) -> Result<Vec<Entry>> {
-    read_zip_entries_with_limits(path, MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES)
+/// True when an entry would be scrubbed by name alone (NR-06 pre-read filter).
+pub fn is_name_filtered_entry(name: &str) -> bool {
+    is_os_junk_entry(name) || (!is_convertible_image(name) && !is_comicinfo_entry(name))
+}
+
+fn read_zip_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
+    read_zip_entries_with_limits_filtered(path, MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES, filter_junk)
 }
 
 /// Read ZIP archive entries while enforcing per-entry, total, and entry-count caps.
@@ -248,6 +262,18 @@ pub fn read_zip_entries_with_limits(
     path: &Path,
     max_entry_bytes: u64,
     max_total_bytes: u64,
+) -> Result<Vec<Entry>> {
+    read_zip_entries_with_limits_filtered(path, max_entry_bytes, max_total_bytes, false)
+}
+
+/// [`read_zip_entries_with_limits`] with optional NR-06 name pre-filter:
+/// filtered entries keep an empty placeholder and skip both the read and
+/// the size caps (their declared size is never trusted or materialized).
+pub fn read_zip_entries_with_limits_filtered(
+    path: &Path,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    filter_junk: bool,
 ) -> Result<Vec<Entry>> {
     let file = File::open(path).with_context(|| format!("Open {}", path.display()))?;
     let mut archive =
@@ -269,7 +295,7 @@ pub fn read_zip_entries_with_limits(
         }
         let is_dir = entry.is_dir() || raw_name.ends_with('/');
         let mut bytes = Vec::new();
-        if !is_dir {
+        if !is_dir && !(filter_junk && is_name_filtered_entry(&raw_name)) {
             entry
                 .take(max_entry_bytes.saturating_add(1))
                 .read_to_end(&mut bytes)?;
@@ -307,8 +333,8 @@ pub fn ensure_trailing_separator(path: &Path) -> OsString {
     out
 }
 
-fn read_rar_entries(path: &Path) -> Result<Vec<Entry>> {
-    read_rar_entries_with_bins(path, Path::new("unrar"), Path::new("bsdtar"))
+fn read_rar_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
+    read_rar_entries_with_bins_filtered(path, Path::new("unrar"), Path::new("bsdtar"), filter_junk)
 }
 
 /// One entry from a pre-extraction RAR listing (NR-01).
@@ -564,12 +590,22 @@ pub fn read_rar_entries_with_bins(
     unrar_bin: &Path,
     bsdtar_bin: &Path,
 ) -> Result<Vec<Entry>> {
-    read_rar_entries_with_bins_and_timeouts(
+    read_rar_entries_with_bins_filtered(path, unrar_bin, bsdtar_bin, false)
+}
+
+pub fn read_rar_entries_with_bins_filtered(
+    path: &Path,
+    unrar_bin: &Path,
+    bsdtar_bin: &Path,
+    filter_junk: bool,
+) -> Result<Vec<Entry>> {
+    read_rar_entries_with_bins_and_timeouts_filtered(
         path,
         unrar_bin,
         bsdtar_bin,
         RAR_LIST_TIMEOUT,
         RAR_EXTRACT_TIMEOUT,
+        filter_junk,
     )
 }
 
@@ -579,6 +615,24 @@ pub fn read_rar_entries_with_bins_and_timeouts(
     bsdtar_bin: &Path,
     list_timeout: Duration,
     extract_timeout: Duration,
+) -> Result<Vec<Entry>> {
+    read_rar_entries_with_bins_and_timeouts_filtered(
+        path,
+        unrar_bin,
+        bsdtar_bin,
+        list_timeout,
+        extract_timeout,
+        false,
+    )
+}
+
+pub fn read_rar_entries_with_bins_and_timeouts_filtered(
+    path: &Path,
+    unrar_bin: &Path,
+    bsdtar_bin: &Path,
+    list_timeout: Duration,
+    extract_timeout: Duration,
+    filter_junk: bool,
 ) -> Result<Vec<Entry>> {
     let abs_path = absolutize_path(path)?;
     let mut errors = Vec::new();
@@ -649,13 +703,14 @@ pub fn read_rar_entries_with_bins_and_timeouts(
             Ok(out) if out.success => {
                 let mut entries = Vec::new();
                 let mut total_bytes = 0u64;
-                collect_dir_entries_with_limits(
+                collect_dir_entries_with_limits_filtered(
                     tmp.path(),
                     tmp.path(),
                     &mut entries,
                     &mut total_bytes,
                     MAX_ENTRY_BYTES,
                     MAX_ARCHIVE_BYTES,
+                    filter_junk,
                 )?;
                 sort_entries_natural(&mut entries);
                 return Ok(entries);
@@ -691,6 +746,29 @@ pub fn collect_dir_entries_with_limits(
     max_entry_bytes: u64,
     max_total_bytes: u64,
 ) -> Result<()> {
+    collect_dir_entries_with_limits_filtered(
+        root,
+        dir,
+        out,
+        total_bytes,
+        max_entry_bytes,
+        max_total_bytes,
+        false,
+    )
+}
+
+/// [`collect_dir_entries_with_limits`] with NR-06 name pre-filter: junk /
+/// non-image files become empty placeholders without being read into RAM.
+/// Safety checks (symlink, hard-link, canonical escape) still run first.
+pub fn collect_dir_entries_with_limits_filtered(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<Entry>,
+    total_bytes: &mut u64,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    filter_junk: bool,
+) -> Result<()> {
     // Canonical root for escape verification (NR-01): every collected
     // path must resolve inside the extraction directory.
     let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
@@ -724,13 +802,14 @@ pub fn collect_dir_entries_with_limits(
             }
         }
         if meta.is_dir() {
-            collect_dir_entries_with_limits(
+            collect_dir_entries_with_limits_filtered(
                 root,
                 &p,
                 out,
                 total_bytes,
                 max_entry_bytes,
                 max_total_bytes,
+                filter_junk,
             )?;
         } else if meta.is_file() {
             if out.len() >= MAX_ARCHIVE_ENTRIES {
@@ -739,6 +818,10 @@ pub fn collect_dir_entries_with_limits(
                     limit: MAX_ARCHIVE_ENTRIES,
                 }
                 .into());
+            }
+            if filter_junk && is_name_filtered_entry(&rel) {
+                out.push((rel, Vec::new(), false));
+                continue;
             }
             if meta.len() > max_entry_bytes {
                 return Err(NuframeError::EntryTooLarge {

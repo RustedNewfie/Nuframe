@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbr` and `.cbz` comic book archives for e-readers: queue comics via button or drag-and-drop, re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)) or `.cbr` — all non-destructively, with a safe dry-run **Preview** before you convert.
 
-> **v0.0.3:** Adds a responsive background batch worker with progress bar and Cancel button, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, cross-extension filename collision resolution, localized macOS native menu bar, styled read-only `LayoutJob` console, atomic `save_prefs` with real error reporting, complete 44-language UI/tooltip localization, and expanded tests (59 Rust + 8 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.0.3:** Adds a responsive background batch worker with progress bar and Cancel button, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, cross-extension filename collision resolution, localized macOS native menu bar, styled read-only `LayoutJob` console, atomic `save_prefs` with real error reporting, complete 44-language UI/tooltip localization, and expanded tests (65 Rust + 8 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -116,7 +116,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **59 standalone integration tests** across 8 per-module files in `tests/`, plus a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
+The codebase includes **65 standalone integration tests** across 9 per-module files in `tests/`, plus a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
 
 - `tests/archive_tests.rs` (14 tests): OS junk detection, junk scrubbing + nested-folder flattening without collisions, case-insensitive unique root naming, non-destructive output paths, `persist_noclobber` refusal & sequential suffixes, `copy_file_noclobber` error cleanup & existing-file preservation, trailing separator helper, isolated `bsdtar` fallback on `unrar` failure (Unix), path traversal & ZIP decompression size limits, and Unix symlink rejection.
 - `tests/imaging_tests.rs` (4 tests): 4-level E-Ink grayscale quantization preserving alpha, resize leaving smaller images untouched, and JPEG compositing transparency onto white.
@@ -125,6 +125,7 @@ The codebase includes **59 standalone integration tests** across 8 per-module fi
 - `tests/app_tests.rs` (6 tests): bundled assets/Lucide icons/licenses presence (via `CARGO_MANIFEST_DIR`), compact console filename/batch-summary formatting, `LayoutJob` styling & UTF-8 bounds safety, and localized `MenuLabels` across all 44 languages.
 - `tests/i18n_tests.rs` (2 tests): all 44 Nuflow languages verified with unique codes, non-empty localized UI/tooltip/extra strings & batch summaries, and locale alias resolution.
 - `tests/audit_wave2_tests.rs` (14 tests): RAR listing parsers + pre-extraction caps, bomb-listing rejection, hanging-extractor timeout kill, hard-link rejection, corrupt-page skip/report, EXIF orientation, animated/multi-page detection, per-page cancel/progress, typed errors in all 44 languages, `proptest` path/natural-sort properties, and generated RAR4/RAR5 fixtures.
+- `tests/audit_wave3_tests.rs` (6 tests): NR-06 name pre-filter memory ceiling, NR-10 worker bounds + parallel determinism, NR-17 preview language/dimension parity and log cap.
 - `tests/corpus_tests.rs` (5 tests): corpus inventory and license docs, nested-junk flattening/collision/scrubbing, alpha + E-Ink grayscale level preservation with PNG and lossless WebP plus JPEG white-compositing, mixed-format `.webp` decoding/flat/small/empty/dry-run and `.cbr` fixtures, and an optional ignored external corpus dry-run (`NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --ignored --nocapture`, read-only).
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).

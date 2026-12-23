@@ -9,7 +9,7 @@ Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitt
 
 ## Audit Wave 1 (NR-02/03/04/09/12/13/15/16)
 
-Zero-page archives fail with no output; natural page sort; `ComicInfo.xml` preserved at root; Stored ZIP pages + PNG Best/gray8; output-folder display/reset, per-item queue remove, canonical dedup (44 languages); SHA-pinned Actions, CI permissions + cargo/npm audit; case-insensitive dedupe in all modes, Windows reserved/ADS/trailing-dot rejection; WCAG AA contrast + `labelled_by`. Tests: 46 Rust (Wave 1); 59 after Wave 2.
+Zero-page archives fail with no output; natural page sort; `ComicInfo.xml` preserved at root; Stored ZIP pages + PNG Best/gray8; output-folder display/reset, per-item queue remove, canonical dedup (44 languages); SHA-pinned Actions, CI permissions + cargo/npm audit; case-insensitive dedupe in all modes, Windows reserved/ADS/trailing-dot rejection; WCAG AA contrast + `labelled_by`. Tests: 46 Rust (Wave 1); 59 after Wave 2; 65 after Wave 3 (NR-06 name pre-filter before read, NR-10 bounded parallel deterministic conversion ≤4 workers/256 MiB budget, NR-17 Rust↔preview parity tests + 2,000-line log cap).
 
 ## Audit Wave 2 (NR-01/05/07/08/11/14)
 

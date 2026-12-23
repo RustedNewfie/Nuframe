@@ -1,5 +1,7 @@
 use crate::{
-    archive::{read_comic_entries, scrub_and_flatten_entries, write_comic_archive_noclobber},
+    archive::{
+        read_comic_entries_filtered, scrub_and_flatten_entries, write_comic_archive_noclobber,
+    },
     error::NuframeError,
     imaging::convert_image_entries_with_progress,
     types::{Settings, Stats},
@@ -41,10 +43,10 @@ pub fn process_comic_with_progress(
     settings: Settings,
     dry_run: bool,
     cancel: Option<&AtomicBool>,
-    progress: Option<&dyn Fn(usize, usize)>,
+    progress: Option<&(dyn Fn(usize, usize) + Sync)>,
 ) -> Result<ProcessResult> {
     let orig_bytes = fs::metadata(source_path)?.len();
-    let raw_entries = read_comic_entries(source_path)?;
+    let raw_entries = read_comic_entries_filtered(source_path, settings.remove_os_junk)?;
     if raw_entries.is_empty() {
         return Err(NuframeError::ArchiveEmpty {
             path: source_path.display().to_string(),

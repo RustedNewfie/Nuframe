@@ -63,7 +63,7 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 ## 4. Resizing & Cleanup Options
 
 - **Max dimensions**: Defaults to **800 × 1280 px**. Pages are resized proportionally (Lanczos3); smaller images are left untouched. Allowed bounds are **240–4,320 px** width and **320–7,680 px** height.
-- **Remove non-image / OS junk files**: Removes `.DS_Store`, `__MACOSX/`, `._*`, `Thumbs.db`, `desktop.ini`, and non-image trash files.
+- **Remove non-image / OS junk files**: Removes `.DS_Store`, `__MACOSX/`, `._*`, `Thumbs.db`, `desktop.ini`, and non-image trash files. Junk is filtered by name before reading, so oversized junk payloads do not consume memory. Pages convert in parallel (bounded worker pool) with the same deterministic page order and naming as sequential conversion.
 - **Flatten images to archive root**: Moves images out of nested sub-folders directly into the root of the archive, renaming duplicates safely with case-insensitive collision-free names.
 
 ## 5. Preview vs. Convert & Reading the Log
