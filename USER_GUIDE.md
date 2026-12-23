@@ -46,9 +46,9 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 ## 2. Quick Start
 
 1. **Add comics**: Click **Add comics** or drag and drop `.cbz` / `.cbr` files into the scrollable queue.
-2. **Choose output folder**: Click **Output folder** to select where optimized comics should be saved. Nuframe never overwrites existing files — if a filename already exists, it adds `-1`, `-2`, etc.
+2. **Choose output folder**: Click **Output folder** to select where optimized comics should be saved. The current destination is shown under the queue actions; **Reset output folder** returns to saving next to each source comic. Individual queue items can be removed with the **✕** button. Nuframe never overwrites existing files — if a filename already exists, it adds `-1`, `-2`, etc. Archives with no convertible pages fail without writing an empty output, page order is natural (`2` before `10`), and `ComicInfo.xml` metadata is preserved.
 3. **Select image format & quality** (see section 3).
-4. **Select output archive**: Choose **`.cbz (ZIP)`** (maximum DEFLATE level 9 compression) or **`.cbr`**. Note: if the system `rar` command is not installed, `.cbr` output uses maximum ZIP DEFLATE-9 compression with the `.cbr` extension, which modern readers open automatically.
+4. **Select output archive**: Choose **`.cbz (ZIP)`** (ZIP compression) or **`.cbr`**. Note: if the system `rar` command is not installed, `.cbr` output uses ZIP (Stored pages, DEFLATE-9 text/XML) with the `.cbr` extension, which modern readers open automatically.
 5. **Resize & cleanup options** (see section 4).
 6. **Preview safely**: Click **Preview** to run the full pipeline inside temporary storage without writing output files (see section 5).
 7. **Convert**: Click **Convert** to save the optimized comic archives.
@@ -83,7 +83,7 @@ Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; nativ
 
 - **macOS Gatekeeper blocks the first launch**: The app is ad-hoc signed. On macOS 15+, open **System Settings → Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
 - **Windows SmartScreen warning**: The installer is unsigned; click **More info** → **Run anyway**.
-- **`.cbr` output without `rar` installed**: Nuframe writes maximum-compression ZIP data with the `.cbr` extension. Modern comic readers open it transparently, but strict RAR-only tools may reject it; install the system `rar` command or export as `.cbz` instead.
+- **`.cbr` output without `rar` installed**: Nuframe writes ZIP data with the `.cbr` extension. Modern comic readers open it transparently, but strict RAR-only tools may reject it; install the system `rar` command or export as `.cbz` instead.
 - **Lossy re-encoding**: JPEG and lossy WebP permanently discard image detail. Choose **PNG** or **Lossless WebP** for exact pixels.
 - **DRM-protected comics** are unsupported.
 

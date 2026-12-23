@@ -7,6 +7,10 @@ description: "Architecture, conventions, CBZ/CBR archive semantics, E-Ink UI tok
 
 Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitter Pro typography, Lucide icon licensing, About dialog, 44-language framework, and 3-DMG + Windows + Linux AppImage release pipeline of **`RustedNewfie/Nuflow`** and **`RustedNewfie/Nufolio`**.
 
+## Audit Wave 1 (NR-02/03/04/09/12/13/15/16)
+
+Zero-page archives fail with no output; natural page sort; `ComicInfo.xml` preserved at root; Stored ZIP pages + PNG Best/gray8; output-folder display/reset, per-item queue remove, canonical dedup (44 languages); SHA-pinned Actions, CI permissions + cargo/npm audit; case-insensitive dedupe in all modes, Windows reserved/ADS/trailing-dot rejection; WCAG AA contrast + `labelled_by`. Tests: 46 Rust.
+
 ## Core Modules
 
 - `src/types.rs` — `AppTheme` (`Paper (Light)` / `Inverted (Dark)`), `OutputFormat` (`JPEG`, `WebP`, `PNG`), `ArchiveFormat` (`CBZ`, `CBR`), `Settings`, `Stats`, `Prefs`, `resolve_settings_path_linux` (ignores empty/relative `XDG_CONFIG_HOME`), atomic `settings.cfg` `save_prefs` (`NamedTempFile` + `sync_all` + `persist`), resize bounds validation (`240–4,320 px` width × `320–7,680 px` height), and POSIX + Windows archive path-traversal guards (`is_safe_archive_path`).
@@ -48,6 +52,6 @@ Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitt
 
 ## Important Implementation Notes
 
-- **`.cbr` writing**: Because RAR creation is proprietary, pure Rust writes maximum-compression ZIP DEFLATE-9 archives. If a user selects `.cbr`, `write_comic_archive` invokes the system `rar` CLI when installed; otherwise it writes DEFLATE-9 ZIP bytes with the `.cbr` extension (noted in console details).
+- **`.cbr` writing**: Because RAR creation is proprietary, pure Rust writes ZIP archives (Stored for JPEG/WebP/PNG pages, DEFLATE-9 for text/XML). If a user selects `.cbr`, `write_comic_archive` invokes the system `rar` CLI when installed; otherwise it writes ZIP bytes with the `.cbr` extension (noted in console details).
 - **Web preview**: The interactive web preview in `src/preview/` showcases the exact E-Ink UI, 44 languages, dual themes, settings validation, dry-run console simulation, real canvas 4-level E-Ink grayscale/image compression demo, About dialog, and Rust repository source explorer.
 - **Environment verification**: Rust tests compile and run via local Rust 1.95+ or GitHub Actions CI.

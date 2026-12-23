@@ -32,23 +32,30 @@ pub fn process_comic(
         bail!("Archive is empty: {}", source_path.display());
     }
 
-    let (mut entries, os_junk_removed, non_images_removed, flattened) = scrub_and_flatten_entries(
-        raw_entries,
-        settings.remove_os_junk,
-        settings.flatten_to_root,
-    );
+    let (mut entries, os_junk_removed, non_images_removed, flattened, comicinfo_preserved) =
+        scrub_and_flatten_entries(
+            raw_entries,
+            settings.remove_os_junk,
+            settings.flatten_to_root,
+        );
 
     let mut stats = Stats {
         os_junk_removed,
         non_images_removed,
         flattened,
+        comicinfo_preserved,
         ..Stats::default()
     };
 
     convert_image_entries(&mut entries, settings, &mut stats)?;
     if stats.images == 0 {
-        stats.issues += 1;
-        stats.add_detail("warning", "No convertible image pages found in archive");
+        bail!(
+            "No convertible image pages found in archive: {}",
+            source_path.display()
+        );
+    }
+    if stats.comicinfo_preserved > 0 {
+        stats.add_detail("ComicInfo.xml", "preserved");
     }
 
     let (_temp_guard, out_root) = if dry_run {
@@ -71,7 +78,7 @@ pub fn process_comic(
         write_comic_archive_noclobber(&out_root, source_path, &entries, settings.archive_format)?;
     stats.cbr_zip_fallback = used_fallback;
     if used_fallback {
-        stats.add_detail("container", "ZIP DEFLATE-9 (.cbr extension, no system rar)");
+        stats.add_detail("container", "ZIP (.cbr extension, no system rar)");
     }
     let new_bytes = fs::metadata(&written_path)?.len();
 

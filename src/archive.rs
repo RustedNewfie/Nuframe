@@ -80,6 +80,78 @@ pub fn unique_root_name(candidate: &str, used_lower: &mut HashSet<String>) -> St
     }
 }
 
+/// Natural (numeric-aware) ordering for page names: `2.jpg` sorts before `10.jpg`,
+/// and `001a.jpg` after `1.jpg` but before `2.jpg`. Case-insensitive for text chunks.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
+            let (si, sj) = (i, j);
+            while i < a.len() && a[i].is_ascii_digit() {
+                i += 1;
+            }
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            let na = &a[si..i];
+            let nb = &b[sj..j];
+            let ta = na.iter().skip_while(|c| **c == b'0').collect::<Vec<_>>();
+            let tb = nb.iter().skip_while(|c| **c == b'0').collect::<Vec<_>>();
+            // Compare by magnitude: more significant digits wins, then lexicographic.
+            match ta.len().cmp(&tb.len()).then_with(|| ta.cmp(&tb)) {
+                Ordering::Equal => {}
+                ord => return ord,
+            }
+            // Equal value: fewer leading zeros first (deterministic, `1` before `001`).
+            match na.len().cmp(&nb.len()) {
+                Ordering::Equal => {}
+                ord => return ord,
+            }
+        } else {
+            match a[i].to_ascii_lowercase().cmp(&b[j].to_ascii_lowercase()) {
+                Ordering::Equal => {
+                    i += 1;
+                    j += 1;
+                }
+                ord => return ord,
+            }
+        }
+    }
+    (a.len() - i).cmp(&(b.len() - j))
+}
+
+/// Sort entries in natural page order (NR-03).
+pub fn sort_entries_natural(entries: &mut [Entry]) {
+    entries.sort_by(|a, b| natural_cmp(&a.0, &b.0));
+}
+
+/// True for a `ComicInfo.xml` metadata entry (any folder, case-insensitive).
+pub fn is_comicinfo_entry(path: &str) -> bool {
+    entry_file_name(path).eq_ignore_ascii_case("comicinfo.xml")
+}
+
+/// Collision-free path inside `dir` (case-insensitive), suffixing `_1`, `_2`, …
+pub fn unique_path_in_dir(dir: &str, candidate: &str, used_lower: &mut HashSet<String>) -> String {
+    let first = format!("{dir}/{candidate}");
+    if used_lower.insert(first.to_ascii_lowercase()) {
+        return first;
+    }
+    let (stem, ext) = match candidate.rsplit_once('.') {
+        Some((s, e)) => (s, format!(".{e}")),
+        None => (candidate, String::new()),
+    };
+    let mut counter = 1usize;
+    loop {
+        let next = format!("{dir}/{stem}_{counter}{ext}");
+        if used_lower.insert(next.to_ascii_lowercase()) {
+            return next;
+        }
+        counter += 1;
+    }
+}
+
 fn output_path_candidate(
     output_dir: &Path,
     source_path: &Path,
@@ -324,7 +396,7 @@ pub fn read_rar_entries_with_bins(
         MAX_ENTRY_BYTES,
         MAX_ARCHIVE_BYTES,
     )?;
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    sort_entries_natural(&mut entries);
     Ok(entries)
 }
 
@@ -387,9 +459,9 @@ pub fn collect_dir_entries_with_limits(
     Ok(())
 }
 
-/// Write comic archive with maximum DEFLATE level 9 compression.
+/// Write comic archive (Stored for already-compressed pages, DEFLATE-9 for the rest).
 /// When `.cbr` is requested and the system `rar` binary is available, builds a native RAR archive;
-/// otherwise writes a maximum-compression ZIP-Deflate-9 archive with the `.cbr` extension and
+/// otherwise writes a ZIP archive with the `.cbr` extension and
 /// returns `used_zip_fallback = true`.
 pub fn write_comic_archive(dest: &Path, entries: &[Entry], format: ArchiveFormat) -> Result<bool> {
     if format == ArchiveFormat::Cbr {
@@ -446,9 +518,7 @@ fn build_zip_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile>
     let tmp = NamedTempFile::new_in(parent).context("Create temporary output file")?;
     {
         let mut writer = ZipWriter::new(tmp.as_file());
-        let opts = SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Deflated)
-            .compression_level(Some(9));
+        let mut seen_lower = HashSet::new();
         for (name, bytes, is_dir) in entries {
             if *is_dir {
                 continue;
@@ -456,6 +526,22 @@ fn build_zip_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile>
             if !is_safe_archive_path(name) {
                 bail!("Unsafe archive path rejected: {name}");
             }
+            if !seen_lower.insert(name.replace('\\', "/").to_ascii_lowercase()) {
+                bail!("Duplicate archive entry rejected: {name}");
+            }
+            // Already-compressed pages are Stored; text/XML still gets DEFLATE-9.
+            let ext = Path::new(name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let opts = if matches!(ext.as_str(), "jpg" | "jpeg" | "webp" | "png") {
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+            } else {
+                SimpleFileOptions::default()
+                    .compression_method(CompressionMethod::Deflated)
+                    .compression_level(Some(9))
+            };
             writer.start_file(name, opts)?;
             writer.write_all(bytes)?;
         }
@@ -571,12 +657,16 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
     let stage_rar = stage_dir.path().join("archive.rar");
 
     let mut list_content = String::new();
+    let mut seen_lower = HashSet::new();
     for (name, bytes, is_dir) in entries {
         if *is_dir {
             continue;
         }
         if !is_safe_archive_path(name) || name.contains('\n') || name.contains('\r') {
             bail!("Unsafe archive path rejected: {name}");
+        }
+        if !seen_lower.insert(name.replace('\\', "/").to_ascii_lowercase()) {
+            bail!("Duplicate archive entry rejected: {name}");
         }
         let target = payload_dir.path().join(name);
         if let Some(parent) = target.parent() {
@@ -633,29 +723,36 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
 }
 
 /// Filter OS junk and optional non-image trash files, and flatten nested subfolders to root.
+/// `ComicInfo.xml` metadata is always preserved (moved to the root when flattening).
+/// Returns `(kept, os_junk_removed, non_images_removed, flattened, comicinfo_preserved)`.
 pub fn scrub_and_flatten_entries(
     raw: Vec<Entry>,
     remove_os_junk: bool,
     flatten_to_root: bool,
-) -> (Vec<Entry>, usize, usize, usize) {
+) -> (Vec<Entry>, usize, usize, usize, usize) {
     let mut kept = Vec::new();
     let mut os_junk_removed = 0usize;
     let mut non_images_removed = 0usize;
     let mut flattened = 0usize;
+    let mut comicinfo_preserved = 0usize;
     let mut used_lower = HashSet::new();
 
     for (name, bytes, is_dir) in raw {
         if is_dir {
             continue;
         }
+        let comicinfo = is_comicinfo_entry(&name);
         if is_os_junk_entry(&name) {
             if remove_os_junk {
                 os_junk_removed += 1;
                 continue;
             }
-        } else if remove_os_junk && !is_convertible_image(&name) {
+        } else if remove_os_junk && !is_convertible_image(&name) && !comicinfo {
             non_images_removed += 1;
             continue;
+        }
+        if comicinfo {
+            comicinfo_preserved += 1;
         }
 
         let target_name = if flatten_to_root {
@@ -664,10 +761,21 @@ pub fn scrub_and_flatten_entries(
             }
             unique_root_name(&entry_file_name(&name), &mut used_lower)
         } else {
-            name.replace('\\', "/")
+            // Dedupe case-insensitively even without flattening (NR-15).
+            let normalized = name.replace('\\', "/");
+            match normalized.rsplit_once('/') {
+                Some((dir, file)) => unique_path_in_dir(dir, file, &mut used_lower),
+                None => unique_root_name(&normalized, &mut used_lower),
+            }
         };
         kept.push((target_name, bytes, false));
     }
-    kept.sort_by_key(|a| a.0.to_ascii_lowercase());
-    (kept, os_junk_removed, non_images_removed, flattened)
+    sort_entries_natural(&mut kept);
+    (
+        kept,
+        os_junk_removed,
+        non_images_removed,
+        flattened,
+        comicinfo_preserved,
+    )
 }

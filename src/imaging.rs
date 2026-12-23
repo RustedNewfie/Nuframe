@@ -1,4 +1,4 @@
-use crate::archive::unique_root_name;
+use crate::archive::{sort_entries_natural, unique_path_in_dir, unique_root_name};
 use crate::types::{Entry, OutputFormat, Settings, Stats};
 use anyhow::{Context, Result};
 use image::{imageops::FilterType, DynamicImage, ExtendedColorType, ImageEncoder, ImageReader};
@@ -81,15 +81,35 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             .to_vec())
         }
         OutputFormat::Png => {
+            // Best compression; drop alpha when opaque and use gray8/LA8 for
+            // grayscale pages instead of always writing RGBA (NR-09).
             let rgba = img.to_rgba8();
             let (w, h) = rgba.dimensions();
+            let opaque = rgba.pixels().all(|p| p[3] == 255);
+            let gray = rgba.pixels().all(|p| p[0] == p[1] && p[1] == p[2]);
             let mut out = Vec::new();
-            image::codecs::png::PngEncoder::new(&mut out).write_image(
-                rgba.as_raw(),
-                w,
-                h,
-                ExtendedColorType::Rgba8,
-            )?;
+            let encoder = image::codecs::png::PngEncoder::new_with_quality(
+                &mut out,
+                image::codecs::png::CompressionType::Best,
+                image::codecs::png::FilterType::Adaptive,
+            );
+            match (opaque, gray) {
+                (true, true) => {
+                    let raw: Vec<u8> = rgba.pixels().map(|p| p[0]).collect();
+                    encoder.write_image(&raw, w, h, ExtendedColorType::L8)?;
+                }
+                (true, false) => {
+                    let rgb = img.to_rgb8();
+                    encoder.write_image(rgb.as_raw(), w, h, ExtendedColorType::Rgb8)?;
+                }
+                (false, true) => {
+                    let raw: Vec<u8> = rgba.pixels().flat_map(|p| [p[0], p[3]]).collect();
+                    encoder.write_image(&raw, w, h, ExtendedColorType::La8)?;
+                }
+                (false, false) => {
+                    encoder.write_image(rgba.as_raw(), w, h, ExtendedColorType::Rgba8)?;
+                }
+            }
             Ok(out)
         }
     }
@@ -106,25 +126,6 @@ pub fn decode_image_with_limits(bytes: &[u8]) -> Result<DynamicImage> {
     limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
     reader.limits(limits);
     reader.decode().map_err(Into::into)
-}
-
-fn unique_path_in_dir(dir: &str, candidate: &str, used_lower: &mut HashSet<String>) -> String {
-    let first = format!("{dir}/{candidate}");
-    if used_lower.insert(first.to_ascii_lowercase()) {
-        return first;
-    }
-    let (stem, ext) = match candidate.rsplit_once('.') {
-        Some((s, e)) => (s, format!(".{e}")),
-        None => (candidate, String::new()),
-    };
-    let mut counter = 1usize;
-    loop {
-        let next = format!("{dir}/{stem}_{counter}{ext}");
-        if used_lower.insert(next.to_ascii_lowercase()) {
-            return next;
-        }
-        counter += 1;
-    }
 }
 
 pub fn convert_image_entries(
@@ -170,6 +171,6 @@ pub fn convert_image_entries(
         };
         stats.images += 1;
     }
-    entries.sort_by_key(|a| a.0.to_ascii_lowercase());
+    sort_entries_natural(entries);
     Ok(())
 }

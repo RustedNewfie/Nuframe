@@ -180,6 +180,7 @@ pub struct Stats {
     pub os_junk_removed: usize,
     pub non_images_removed: usize,
     pub grayscale: usize,
+    pub comicinfo_preserved: usize,
     pub issues: usize,
     pub cbr_zip_fallback: bool,
     pub details: Vec<(String, String)>,
@@ -255,10 +256,36 @@ pub fn is_safe_archive_path(raw: &str) -> bool {
     if raw.is_empty() || raw.starts_with('/') || raw.starts_with('\\') {
         return false;
     }
-    if raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':' {
+    // Reject Windows-hostile names too: reserved device names, ADS (`:`),
+    // trailing dot/space segments, `.`/`..` segments, and control or
+    // shell/Windows-illegal characters, so staging/extraction cannot alias.
+    const RESERVED: [&str; 22] = [
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    let raw = raw.strip_suffix('/').unwrap_or(raw);
+    if raw.is_empty() {
         return false;
     }
-    !raw.split(['/', '\\']).any(|seg| seg == "..")
+    for seg in raw.split(['/', '\\']) {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return false;
+        }
+        if seg.ends_with('.') || seg.ends_with(' ') {
+            return false;
+        }
+        if seg
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        {
+            return false;
+        }
+        let stem = seg.split('.').next().unwrap_or(seg).to_ascii_lowercase();
+        if RESERVED.contains(&stem.as_str()) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Resolve the Linux settings file path according to the XDG Base Directory specification,

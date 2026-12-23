@@ -155,11 +155,42 @@ impl NuframeApp {
     }
 
     pub fn add_paths(&mut self, paths: Vec<PathBuf>) {
+        // Canonical dedup: the same file via relative/absolute/symlink paths
+        // is queued once (NR-12).
+        let canonical = |p: &Path| {
+            std::fs::canonicalize(p).unwrap_or_else(|_| {
+                if p.is_absolute() {
+                    p.to_path_buf()
+                } else {
+                    std::env::current_dir()
+                        .map(|cwd| cwd.join(p))
+                        .unwrap_or_else(|_| p.to_path_buf())
+                }
+            })
+        };
+        let mut seen: Vec<PathBuf> = self.queue.iter().map(|p| canonical(p)).collect();
         for p in paths {
-            if is_supported_comic(&p) && !self.queue.contains(&p) {
+            if !is_supported_comic(&p) {
+                continue;
+            }
+            let key = canonical(&p);
+            if !seen.contains(&key) {
+                seen.push(key);
                 self.queue.push(p);
             }
         }
+    }
+
+    /// Remove one queued comic by index (NR-12); out-of-range is a no-op.
+    pub fn remove_queue_item(&mut self, index: usize) {
+        if index < self.queue.len() {
+            self.queue.remove(index);
+        }
+    }
+
+    /// Reset output destination to "next to source" (NR-12).
+    pub fn reset_output_dir(&mut self) {
+        self.output_dir = None;
     }
 
     pub fn sync_menu_language(&mut self) {
@@ -568,37 +599,73 @@ impl eframe::App for NuframeApp {
                 }
             });
 
-            // Scrollable queue
+            // Current output destination + reset to next-to-source (NR-12)
+            ui.horizontal(|ui| {
+                let dest = self
+                    .output_dir
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| tr.label_output_next_to_source.to_string());
+                ui.label(format!("{}: {dest}", tr.btn_output_folder));
+                if ui
+                    .add(secondary_icon_button(
+                        None,
+                        tr.btn_reset_output_folder,
+                        ui,
+                        self.output_dir.is_some(),
+                    ))
+                    .clicked()
+                {
+                    self.reset_output_dir();
+                }
+            });
+
+            // Scrollable queue with per-item remove (NR-12)
+            let mut remove_index = None;
             egui::ScrollArea::vertical()
                 .max_height(110.0)
                 .show(ui, |ui| {
                     if self.queue.is_empty() {
                         ui.label(tr.drop_prompt);
                     } else {
-                        for p in &self.queue {
-                            ui.label(p.display().to_string());
+                        for (idx, p) in self.queue.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                if ui.button("✕").on_hover_text(tr.btn_remove).clicked() {
+                                    remove_index = Some(idx);
+                                }
+                                ui.label(p.display().to_string());
+                            });
                         }
                     }
                 });
+            if let Some(idx) = remove_index {
+                self.remove_queue_item(idx);
+            }
             ui.separator();
 
             // Selectable output format directly above the quality slider
             ui.horizontal(|ui| {
                 draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 15.0);
-                ui.label(tr.label_image_format)
-                    .on_hover_text(tr.tooltip_image_format);
+                let _format_label = ui
+                    .label(tr.label_image_format)
+                    .on_hover_text(tr.tooltip_image_format)
+                    .id;
                 for fmt in OutputFormat::ALL {
                     ui.selectable_value(&mut self.format, fmt, fmt.label());
                 }
             });
             if self.format != OutputFormat::Png {
                 ui.horizontal(|ui| {
-                    ui.label(tr.label_quality).on_hover_text(tr.tooltip_quality);
+                    let quality_label = ui
+                        .label(tr.label_quality)
+                        .on_hover_text(tr.tooltip_quality)
+                        .id;
                     let enabled = !(self.format == OutputFormat::Webp && self.lossless);
                     ui.add_enabled(
                         enabled,
                         egui::Slider::new(&mut self.quality, 10.0..=100.0).step_by(1.0),
-                    );
+                    )
+                    .labelled_by(quality_label);
                     if self.format == OutputFormat::Webp {
                         ui.checkbox(&mut self.lossless, tr.chk_lossless);
                     }
@@ -607,17 +674,21 @@ impl eframe::App for NuframeApp {
 
             // Output archive format & resize limits
             ui.horizontal(|ui| {
-                ui.label(tr.label_archive_format)
-                    .on_hover_text(tr.tooltip_archive_format);
+                let _archive_label = ui
+                    .label(tr.label_archive_format)
+                    .on_hover_text(tr.tooltip_archive_format)
+                    .id;
                 for af in ArchiveFormat::ALL {
                     ui.selectable_value(&mut self.archive_format, af, af.label());
                 }
             });
             ui.horizontal(|ui| {
-                ui.label(tr.label_max_dimensions);
-                ui.add(egui::TextEdit::singleline(&mut self.max_width).desired_width(60.0));
+                let dims_label = ui.label(tr.label_max_dimensions).id;
+                ui.add(egui::TextEdit::singleline(&mut self.max_width).desired_width(60.0))
+                    .labelled_by(dims_label);
                 ui.label("×");
-                ui.add(egui::TextEdit::singleline(&mut self.max_height).desired_width(60.0));
+                ui.add(egui::TextEdit::singleline(&mut self.max_height).desired_width(60.0))
+                    .labelled_by(dims_label);
                 ui.label("px");
             });
             if let Err(err) = validate_dimensions(&self.max_width, &self.max_height) {

@@ -35,6 +35,12 @@ fn forty_four_unique_languages_match_nuflow_set() {
         for (field, val) in [
             ("btn_add_comics", tr.btn_add_comics),
             ("btn_clear", tr.btn_clear),
+            ("btn_remove", tr.btn_remove),
+            (
+                "label_output_next_to_source",
+                tr.label_output_next_to_source,
+            ),
+            ("btn_reset_output_folder", tr.btn_reset_output_folder),
             ("btn_output_folder", tr.btn_output_folder),
             ("btn_preview", tr.btn_preview),
             ("btn_convert", tr.btn_convert),
@@ -61,6 +67,11 @@ fn forty_four_unique_languages_match_nuflow_set() {
             assert_ne!(
                 tr.btn_add_comics, en.btn_add_comics,
                 "untranslated btn_add_comics for {:?}",
+                lang
+            );
+            assert_ne!(
+                tr.btn_remove, en.btn_remove,
+                "untranslated btn_remove for {:?}",
                 lang
             );
             assert_ne!(

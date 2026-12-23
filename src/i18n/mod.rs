@@ -336,6 +336,9 @@ pub struct Translations {
     pub app_title: &'static str,
     pub btn_add_comics: &'static str,
     pub btn_clear: &'static str,
+    pub btn_remove: &'static str,
+    pub label_output_next_to_source: &'static str,
+    pub btn_reset_output_folder: &'static str,
     pub btn_output_folder: &'static str,
     pub btn_preview: &'static str,
     pub btn_convert: &'static str,
@@ -387,6 +390,9 @@ impl Translations {
             app_title: "Nuframe - CBR/CBZ Comic Optimizer",
             btn_add_comics: "Add comics",
             btn_clear: "Clear",
+            btn_remove: "Remove",
+            label_output_next_to_source: "Next to source",
+            btn_reset_output_folder: "Reset output folder",
             btn_output_folder: "Output folder",
             btn_preview: "Preview",
             btn_convert: "Convert",
@@ -424,14 +430,13 @@ impl Translations {
             tooltip_image_format:
                 "JPEG (default, white alpha), WebP (lossy/lossless), or PNG (RGBA)",
             tooltip_quality: "Encoding quality for JPEG or lossy WebP (default 80)",
-            tooltip_archive_format:
-                "Save as .cbz (ZIP DEFLATE-9) or .cbr (uses system rar if available)",
+            tooltip_archive_format: "Save as .cbz (ZIP) or .cbr (uses system rar if available)",
             tooltip_os_junk:
                 "Scrub .DS_Store, __MACOSX, Thumbs.db, desktop.ini, and non-image trash",
             tooltip_flatten: "Move all page images from nested subfolders into the archive root",
             tooltip_grayscale: "Quantize luminance to 0, 85, 170, 255 preserving alpha",
             tooltip_preview: "Run the real pipeline in temp storage without writing output files",
-            tooltip_convert: "Save non-destructive optimized archives with max ZIP compression",
+            tooltip_convert: "Save non-destructive optimized archives",
             tooltip_console: "Selectable console — copy with Cmd+A / Cmd+C or mouse selection",
         }
     }

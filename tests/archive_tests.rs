@@ -35,13 +35,16 @@ fn scrubs_junk_and_flattens_nested_subfolders_without_collisions() {
         ("vol1/ComicInfo.xml".into(), vec![4], false),
         ("vol1/.DS_Store".into(), vec![5], false),
     ];
-    let (kept, os_junk, non_img, flattened) = scrub_and_flatten_entries(raw, true, true);
-    assert_eq!(kept.len(), 2);
+    let (kept, os_junk, non_img, flattened, comicinfo) = scrub_and_flatten_entries(raw, true, true);
+    // NR-04: ComicInfo.xml is preserved at the root by default.
+    assert_eq!(kept.len(), 3);
     assert_eq!(kept[0].0, "001.jpg");
     assert_eq!(kept[1].0, "001_1.jpg");
+    assert_eq!(kept[2].0, "ComicInfo.xml");
     assert_eq!(os_junk, 2);
-    assert_eq!(non_img, 1);
-    assert_eq!(flattened, 2);
+    assert_eq!(non_img, 0);
+    assert_eq!(flattened, 3);
+    assert_eq!(comicinfo, 1);
 }
 
 #[test]
@@ -219,4 +222,80 @@ fn unrar_failure_falls_back_to_fresh_tempdir_for_bsdtar() {
         "unrar destination missing trailing separator: {last_arg:?}"
     );
     assert!(Path::new(last_arg).is_absolute());
+}
+
+#[test]
+fn natural_sort_orders_pages_numerically() {
+    // NR-03
+    use nuframe_comic_optimizer::archive::natural_cmp;
+    let mut names = vec![
+        "10.jpg",
+        "2.jpg",
+        "001a.jpg",
+        "1.jpg",
+        "Page3.jpg",
+        "page20.jpg",
+    ];
+    names.sort_by(|a, b| natural_cmp(a, b));
+    assert_eq!(
+        names,
+        vec![
+            "1.jpg",
+            "001a.jpg",
+            "2.jpg",
+            "10.jpg",
+            "Page3.jpg",
+            "page20.jpg"
+        ]
+    );
+}
+
+#[test]
+fn dedupe_case_insensitive_without_flatten_and_duplicate_write_rejected() {
+    // NR-15
+    let raw = vec![
+        ("ch1/Page.jpg".into(), vec![1], false),
+        ("ch1/page.jpg".into(), vec![2], false),
+        ("PAGE.jpg".into(), vec![3], false),
+        ("page.jpg".into(), vec![4], false),
+    ];
+    let (kept, ..) = scrub_and_flatten_entries(raw, true, false);
+    let names: Vec<&str> = kept.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(names.len(), 4);
+    let mut lower: Vec<String> = names.iter().map(|n| n.to_ascii_lowercase()).collect();
+    lower.sort();
+    lower.dedup();
+    assert_eq!(lower.len(), 4, "no case-insensitive duplicates: {names:?}");
+
+    let dir = TempDir::new().unwrap();
+    let dup = vec![
+        ("001.jpg".into(), vec![1], false),
+        ("001.JPG".into(), vec![2], false),
+    ];
+    assert!(write_zip_max_compression(&dir.path().join("dup.cbz"), &dup).is_err());
+}
+
+#[test]
+fn zip_stores_compressed_pages_and_deflates_text() {
+    // NR-09
+    let dir = TempDir::new().unwrap();
+    let target = dir.path().join("methods.cbz");
+    let entries = vec![
+        ("001.jpg".into(), vec![7u8; 4096], false),
+        ("002.png".into(), vec![8u8; 4096], false),
+        ("ComicInfo.xml".into(), b"<ComicInfo/>".repeat(512), false),
+    ];
+    write_zip_max_compression(&target, &entries).unwrap();
+    let file = std::fs::File::open(&target).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    for i in 0..zip.len() {
+        let e = zip.by_index(i).unwrap();
+        let name = e.name().unwrap().into_owned();
+        let expected = if name.ends_with(".xml") {
+            zip::CompressionMethod::Deflated
+        } else {
+            zip::CompressionMethod::Stored
+        };
+        assert_eq!(e.compression(), expected, "{name}");
+    }
 }

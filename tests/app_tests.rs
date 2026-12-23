@@ -54,6 +54,7 @@ fn compact_console_formats_filename_and_batch_summary() {
         os_junk_removed: 2,
         non_images_removed: 1,
         grayscale: 0,
+        comicinfo_preserved: 0,
         issues: 0,
         cbr_zip_fallback: false,
         details: vec![],
@@ -142,6 +143,69 @@ fn menu_labels_localize_across_all_languages() {
                 "untranslated settings for {:?}",
                 lang
             );
+        }
+    }
+}
+
+#[test]
+fn queue_remove_reset_output_and_canonical_dedup() {
+    // NR-12
+    use nuframe_comic_optimizer::app::NuframeApp;
+    let dir = tempfile::TempDir::new().unwrap();
+    let a = dir.path().join("a.cbz");
+    let b = dir.path().join("b.cbz");
+    std::fs::write(&a, b"x").unwrap();
+    std::fs::write(&b, b"x").unwrap();
+    let mut app = NuframeApp::default();
+    app.add_paths(vec![
+        a.clone(),
+        a.clone(),
+        dir.path().join("./a.cbz"),
+        b.clone(),
+    ]);
+    assert_eq!(app.queue.len(), 2, "canonical duplicates queued once");
+    app.remove_queue_item(0);
+    assert_eq!(app.queue, vec![b.clone()]);
+    app.remove_queue_item(99); // no-op, must not panic
+    assert_eq!(app.queue.len(), 1);
+    app.output_dir = Some(dir.path().to_path_buf());
+    app.reset_output_dir();
+    assert!(app.output_dir.is_none());
+}
+
+#[test]
+fn text_colors_meet_wcag_aa_contrast() {
+    // NR-16
+    use nuframe_comic_optimizer::app::theme::disabled_button_colors;
+    fn lum(c: egui::Color32) -> f64 {
+        let f = |v: u8| {
+            let v = v as f64 / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    }
+    fn ratio(a: egui::Color32, b: egui::Color32) -> f64 {
+        let (la, lb) = (lum(a), lum(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+    for dark in [false, true] {
+        let bg = if dark {
+            egui::Color32::BLACK
+        } else {
+            egui::Color32::WHITE
+        };
+        for kind in [LogKind::Success, LogKind::Error, LogKind::Info] {
+            assert!(
+                ratio(log_line_color(kind, dark), bg) >= 4.5,
+                "{kind:?} dark={dark}"
+            );
+        }
+        for (fg, bg) in disabled_button_colors(dark) {
+            assert!(ratio(fg, bg) >= 4.5, "disabled dark={dark}");
         }
     }
 }

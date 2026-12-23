@@ -68,17 +68,21 @@ fn corpus_nested_junk_cbz_flattens_collides_and_scrubs() {
         res.stats.resized, 2,
         "only the 2 oversized images should resize"
     );
-    assert_eq!(res.stats.flattened, 3);
+    assert_eq!(res.stats.flattened, 4);
     assert_eq!(res.stats.os_junk_removed, 2);
-    assert_eq!(res.stats.non_images_removed, 1);
+    assert_eq!(res.stats.non_images_removed, 0);
+    assert_eq!(res.stats.comicinfo_preserved, 1);
 
     let out_path = res.output_path.expect("convert must return output path");
     let entries = read_comic_entries(&out_path).unwrap();
-    assert_eq!(entries.len(), 3);
+    assert_eq!(entries.len(), 4);
     assert!(entries.iter().all(|(n, _, _)| !is_in_subfolder(n)));
     assert!(entries.iter().all(|(n, _, _)| !is_os_junk_entry(n)));
     let names: Vec<&str> = entries.iter().map(|(n, _, _)| n.as_str()).collect();
-    assert_eq!(names, vec!["001.jpg", "001_1.jpg", "002.jpg"]);
+    assert_eq!(
+        names,
+        vec!["001.jpg", "001_1.jpg", "002.jpg", "ComicInfo.xml"]
+    );
 }
 
 #[test]
@@ -228,17 +232,15 @@ fn corpus_mixed_formats_flat_small_empty_and_cbr_fixture() {
     assert_eq!(flat.stats.flattened, 0);
     assert_eq!(flat.stats.total_scrubbed(), 0);
 
-    // Empty archive reports issue cleanly
+    // NR-02: zero-page archive fails and writes no output.
     let empty = process_comic(
         &corpus_root().join("cbz/empty_no_images.cbz"),
         Some(out_dir.path()),
         Settings::default(),
-        true,
-    )
-    .unwrap();
-    assert!(empty.output_path.is_none());
-    assert_eq!(empty.stats.images, 0);
-    assert_eq!(empty.stats.issues, 1);
+        false,
+    );
+    assert!(empty.is_err());
+    assert!(!out_dir.path().join("empty_no_images.cbz").exists());
 
     // ZIP-disguised .cbr fixture reads cleanly and writes non-destructive .cbr output
     let cbr = process_comic(

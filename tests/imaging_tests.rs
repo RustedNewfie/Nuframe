@@ -53,3 +53,40 @@ fn jpeg_composites_transparency_onto_white() {
     let p = decoded.get_pixel(0, 0);
     assert!(p[0] > 240 && p[1] > 240 && p[2] > 240);
 }
+
+#[test]
+fn png_best_drops_alpha_and_uses_gray8_for_grayscale() {
+    // NR-09: PNG IHDR color type at byte 25 (0=gray, 2=RGB, 4=LA, 6=RGBA).
+    let settings = Settings {
+        format: OutputFormat::Png,
+        ..Settings::default()
+    };
+    let mut gray = RgbaImage::new(8, 8);
+    for px in gray.pixels_mut() {
+        *px = Rgba([120, 120, 120, 255]);
+    }
+    let bytes = encode_image(&DynamicImage::ImageRgba8(gray), settings).unwrap();
+    assert_eq!(bytes[25], 0, "opaque grayscale must be gray8");
+
+    let mut color = RgbaImage::new(8, 8);
+    for px in color.pixels_mut() {
+        *px = Rgba([200, 40, 40, 255]);
+    }
+    let bytes = encode_image(&DynamicImage::ImageRgba8(color), settings).unwrap();
+    assert_eq!(bytes[25], 2, "opaque color must be RGB8");
+
+    let mut alpha_gray = RgbaImage::new(8, 8);
+    for px in alpha_gray.pixels_mut() {
+        *px = Rgba([90, 90, 90, 128]);
+    }
+    let bytes = encode_image(&DynamicImage::ImageRgba8(alpha_gray), settings).unwrap();
+    assert_eq!(bytes[25], 4, "grayscale+alpha must be LA8");
+
+    let mut alpha_color = RgbaImage::new(8, 8);
+    for px in alpha_color.pixels_mut() {
+        *px = Rgba([10, 200, 40, 128]);
+    }
+    let bytes = encode_image(&DynamicImage::ImageRgba8(alpha_color), settings).unwrap();
+    assert_eq!(bytes[25], 6, "color+alpha stays RGBA8");
+    assert!(image::load_from_memory(&bytes).is_ok());
+}
