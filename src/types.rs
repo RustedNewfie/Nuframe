@@ -261,6 +261,25 @@ pub fn is_safe_archive_path(raw: &str) -> bool {
     !raw.split(['/', '\\']).any(|seg| seg == "..")
 }
 
+/// Resolve the Linux settings file path according to the XDG Base Directory specification,
+/// ignoring empty or relative `XDG_CONFIG_HOME` values.
+pub fn resolve_settings_path_linux(
+    xdg_config_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    if let Some(xdg) = xdg_config_home {
+        if !xdg.is_empty() && Path::new(xdg).is_absolute() {
+            return Some(PathBuf::from(xdg).join("nuframe").join("settings.cfg"));
+        }
+    }
+    home.filter(|h| !h.is_empty()).map(|h| {
+        PathBuf::from(h)
+            .join(".config")
+            .join("nuframe")
+            .join("settings.cfg")
+    })
+}
+
 pub fn resolve_settings_path() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -281,15 +300,10 @@ pub fn resolve_settings_path() -> Option<PathBuf> {
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-            return Some(PathBuf::from(xdg).join("nuframe").join("settings.cfg"));
-        }
-        std::env::var_os("HOME").map(|h| {
-            PathBuf::from(h)
-                .join(".config")
-                .join("nuframe")
-                .join("settings.cfg")
-        })
+        resolve_settings_path_linux(
+            std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+            std::env::var_os("HOME").as_deref(),
+        )
     }
 }
 

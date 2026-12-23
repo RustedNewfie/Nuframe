@@ -74,7 +74,7 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 
 ## 6. Settings & Themes
 
-Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; native macOS menus update immediately when you change language) to save your preferences atomically to `settings.cfg` (any validation or disk error is reported inline in the dialog):
+Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; native macOS menus update immediately when you change language) to save your preferences atomically to `settings.cfg` (if validation or saving fails, live settings remain unchanged and the error is shown inline; **Reset defaults** restores default dimensions, language, and theme):
 - **Default max dimensions** (width `240–4,320 px`, height `320–7,680 px`)
 - **App language** (all 44 languages fully localized with live tooltips)
 - **Appearance theme**: **Paper (Light)** or **Inverted (Dark)**

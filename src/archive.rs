@@ -5,10 +5,11 @@ use crate::{
 use anyhow::{bail, Context, Result};
 use std::{
     collections::HashSet,
+    ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 use tempfile::{NamedTempFile, TempDir};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
@@ -99,19 +100,25 @@ fn output_path_candidate(
 }
 
 /// Compute a non-destructive output path inside `output_dir`, never overwriting existing files.
+/// Search is bounded to `MAX_NOCLOBBER_ATTEMPTS`; actual archive writers enforce atomic failure
+/// if all candidate slots are already occupied.
 pub fn non_destructive_output_path(
     output_dir: &Path,
     source_path: &Path,
     archive_format: ArchiveFormat,
 ) -> PathBuf {
-    let mut index = 0usize;
-    loop {
+    for index in 0..=MAX_NOCLOBBER_ATTEMPTS {
         let candidate = output_path_candidate(output_dir, source_path, archive_format, index);
         if !candidate.exists() {
             return candidate;
         }
-        index += 1;
     }
+    output_path_candidate(
+        output_dir,
+        source_path,
+        archive_format,
+        MAX_NOCLOBBER_ATTEMPTS,
+    )
 }
 
 fn absolutize_path(path: &Path) -> Result<PathBuf> {
@@ -203,20 +210,49 @@ pub fn read_zip_entries_with_limits(
     Ok(entries)
 }
 
+/// Ensure a directory argument passed to `unrar` ends with the platform path separator.
+pub fn ensure_trailing_separator(path: &Path) -> OsString {
+    let mut out = path.as_os_str().to_os_string();
+    let sep = std::path::MAIN_SEPARATOR;
+    let ends_with_sep = path
+        .as_os_str()
+        .to_string_lossy()
+        .ends_with(['/', '\\']);
+    if !ends_with_sep {
+        let mut buf = [0u8; 4];
+        out.push(sep.encode_utf8(&mut buf));
+    }
+    out
+}
+
 fn read_rar_entries(path: &Path) -> Result<Vec<Entry>> {
+    read_rar_entries_with_bins(path, Path::new("unrar"), Path::new("bsdtar"))
+}
+
+/// Extract a RAR-based `.cbr` archive using explicit `unrar` and `bsdtar` binaries.
+/// Uses `Stdio::null()`, passes `-p-` to `unrar`, and isolates the `bsdtar` fallback in a fresh
+/// temporary directory so partial files left by a failed `unrar` run are never collected.
+pub fn read_rar_entries_with_bins(
+    path: &Path,
+    unrar_bin: &Path,
+    bsdtar_bin: &Path,
+) -> Result<Vec<Entry>> {
     let abs_path = absolutize_path(path)?;
-    let tmp = TempDir::new().context("Create temp extraction directory")?;
-    let unrar_out = Command::new("unrar")
+    let mut errors = Vec::new();
+    let unrar_tmp = TempDir::new().context("Create temp extraction directory")?;
+    let unrar_dest = ensure_trailing_separator(unrar_tmp.path());
+    let unrar_out = Command::new(unrar_bin)
         .arg("x")
         .arg("-o+")
         .arg("-y")
+        .arg("-p-")
         .arg("--")
         .arg(&abs_path)
-        .arg(tmp.path())
+        .arg(&unrar_dest)
+        .stdin(Stdio::null())
         .output();
-    let mut errors = Vec::new();
-    let extracted = match unrar_out {
-        Ok(out) if out.status.success() => true,
+    let extract_tmp = match unrar_out {
+        Ok(out) if out.status.success() => Some(unrar_tmp),
         Ok(out) => {
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
             errors.push(format!(
@@ -228,58 +264,64 @@ fn read_rar_entries(path: &Path) -> Result<Vec<Entry>> {
                     format!(": {stderr}")
                 }
             ));
-            false
+            drop(unrar_tmp);
+            None
         }
         Err(err) => {
             errors.push(format!("unrar: {err}"));
-            false
+            drop(unrar_tmp);
+            None
         }
     };
-    let extracted = if extracted {
-        true
-    } else {
-        match Command::new("bsdtar")
-            .arg("-x")
-            .arg("--no-same-owner")
-            .arg("--no-same-permissions")
-            .arg("-C")
-            .arg(tmp.path())
-            .arg("-f")
-            .arg(&abs_path)
-            .output()
-        {
-            Ok(out) if out.status.success() => true,
-            Ok(out) => {
-                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                errors.push(format!(
-                    "bsdtar exited with {}{}",
-                    out.status,
-                    if stderr.is_empty() {
-                        String::new()
-                    } else {
-                        format!(": {stderr}")
-                    }
-                ));
-                false
-            }
-            Err(err) => {
-                errors.push(format!("bsdtar: {err}"));
-                false
+    let extract_tmp = match extract_tmp {
+        Some(tmp) => tmp,
+        None => {
+            let bsdtar_tmp = TempDir::new().context("Create fallback temp extraction directory")?;
+            match Command::new(bsdtar_bin)
+                .arg("-x")
+                .arg("--no-same-owner")
+                .arg("--no-same-permissions")
+                .arg("-C")
+                .arg(bsdtar_tmp.path())
+                .arg("-f")
+                .arg(&abs_path)
+                .stdin(Stdio::null())
+                .output()
+            {
+                Ok(out) if out.status.success() => bsdtar_tmp,
+                Ok(out) => {
+                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    errors.push(format!(
+                        "bsdtar exited with {}{}",
+                        out.status,
+                        if stderr.is_empty() {
+                            String::new()
+                        } else {
+                            format!(": {stderr}")
+                        }
+                    ));
+                    bail!(
+                        "Cannot extract RAR-based .cbr archive ({}): install `unrar` or `bsdtar` ({}).",
+                        path.display(),
+                        errors.join("; ")
+                    );
+                }
+                Err(err) => {
+                    errors.push(format!("bsdtar: {err}"));
+                    bail!(
+                        "Cannot extract RAR-based .cbr archive ({}): install `unrar` or `bsdtar` ({}).",
+                        path.display(),
+                        errors.join("; ")
+                    );
+                }
             }
         }
     };
-    if !extracted {
-        bail!(
-            "Cannot extract RAR-based .cbr archive ({}): install `unrar` or `bsdtar` ({}).",
-            path.display(),
-            errors.join("; ")
-        );
-    }
     let mut entries = Vec::new();
     let mut total_bytes = 0u64;
     collect_dir_entries_with_limits(
-        tmp.path(),
-        tmp.path(),
+        extract_tmp.path(),
+        extract_tmp.path(),
         &mut entries,
         &mut total_bytes,
         MAX_ENTRY_BYTES,
@@ -422,6 +464,9 @@ fn build_zip_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile>
         }
         writer.finish()?;
     }
+    tmp.as_file()
+        .sync_all()
+        .context("Sync temporary archive file")?;
     Ok(tmp)
 }
 
@@ -454,18 +499,31 @@ fn persist_tempfile_noclobber(
     }
 }
 
+/// Copy `src_path` to a brand-new `dest` file without clobbering, syncing contents to disk and
+/// removing any partial `dest` file if opening the source, copying, or syncing fails.
+pub fn copy_file_noclobber(src_path: &Path, dest: &Path) -> io::Result<()> {
+    let mut out = OpenOptions::new().write(true).create_new(true).open(dest)?;
+    let res = (|| -> io::Result<()> {
+        let mut src = File::open(src_path)?;
+        io::copy(&mut src, &mut out)?;
+        out.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = res {
+        drop(out);
+        let _ = fs::remove_file(dest);
+        return Err(err);
+    }
+    Ok(())
+}
+
 fn persist_exact_noclobber(staged_path: &Path, candidate: &Path) -> Result<()> {
     match fs::hard_link(staged_path, candidate) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Err(err.into()),
         Err(_) => {
             // Fallback for filesystems without hard-link support (e.g., exFAT/FAT32).
-            let mut out = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(candidate)?;
-            let mut src = File::open(staged_path)?;
-            io::copy(&mut src, &mut out)?;
+            copy_file_noclobber(staged_path, candidate)?;
             Ok(())
         }
     }
@@ -548,6 +606,7 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
         .arg(&stage_rar)
         .arg(&list_arg)
         .current_dir(payload_dir.path())
+        .stdin(Stdio::null())
         .output()
     {
         Ok(out) => out,

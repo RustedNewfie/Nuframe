@@ -6,10 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- Tightened `.github/workflows/ci.yml` preview CI to require `package-lock.json` (`npm ci` only) and run both `src/preview/nuframeEngine.test.ts` and `src/preview/i18n.test.ts` with `npx --no-install` (NF-16).
+- Added 5 Rust regression tests covering `ensure_trailing_separator`, `copy_file_noclobber` error cleanup, isolated `bsdtar` fallback extraction, Linux `XDG_CONFIG_HOME` validation, and atomic Settings save commit (38 Rust `#[test]` functions across 7 files) (NF-17, NF-18, NF-20, NF-21).
+
 ### Fixed
 - Synced `Cargo.lock` root package version to 0.0.2 and applied `cargo fmt` so `check-version-sync.sh` and CI pass.
 - Fixed `tests/app_tests.rs` console layout assertion to index `job.text` with `usize` byte offsets (`byte_range.start.0..byte_range.end.0`) instead of `Range<ByteIndex>`, which did not compile.
 - Translated the Maltese Settings label to "Is-Settings" in Rust and web preview so the menu localization test passes for all 44 languages.
+- Hardened `rar`/`unrar`/`bsdtar` execution in `src/archive.rs` with `Stdio::null()`, `-p-` and trailing destination separator for `unrar`, and a fresh temporary directory on `bsdtar` fallback so partial failed extractions are never collected (NF-17).
+- Bounded `non_destructive_output_path` to `MAX_NOCLOBBER_ATTEMPTS`, called `sync_all()` on temporary ZIP archives before persist, and extracted `copy_file_noclobber` with `sync_all()` and automatic cleanup of partial files on error (NF-18).
+- Fixed `scripts/build-universal.sh` to scale `icon_512x512@2x.png` to `1024×1024` via `sips` and apply Finder DMG layout (`.DS_Store` background picture, window bounds, and icon positions aligned to `assets/dmg_background.png`) with safe unmount cleanup via `EXIT` trap (NF-19).
+- Ignored empty or relative `XDG_CONFIG_HOME` values in Linux `resolve_settings_path` via `resolve_settings_path_linux`, falling back to `$HOME/.config/nuframe/settings.cfg` (NF-20).
+- Updated Settings Save (`src/app/mod.rs`, `src/app/dialogs.rs`) to validate and persist `settings.cfg` via `save_and_commit_settings` before mutating live app state, visuals, or native menu, and made **Reset defaults** also reset the draft language (NF-21).
 
 ## [0.0.2] - 2026-12-22
 

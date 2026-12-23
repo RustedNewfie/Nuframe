@@ -1,8 +1,15 @@
-use nuframe_comic_optimizer::types::{
-    is_safe_archive_path, is_supported_comic, load_prefs, parse_prefs, save_prefs, serialize_prefs,
-    validate_dimensions, AppTheme, ArchiveFormat, OutputFormat, Prefs, Settings,
-    DEFAULT_MAX_HEIGHT, DEFAULT_MAX_WIDTH, DEFAULT_QUALITY,
+use nuframe_comic_optimizer::{
+    i18n::Language,
+    types::{
+        is_safe_archive_path, is_supported_comic, load_prefs, parse_prefs, save_prefs,
+        serialize_prefs, validate_dimensions, AppTheme, ArchiveFormat, OutputFormat, Prefs,
+        Settings, DEFAULT_MAX_HEIGHT, DEFAULT_MAX_WIDTH, DEFAULT_QUALITY,
+    },
 };
+#[cfg(unix)]
+use nuframe_comic_optimizer::types::resolve_settings_path_linux;
+#[cfg(unix)]
+use std::ffi::OsStr;
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -139,4 +146,76 @@ fn atomic_save_prefs_replaces_existing_and_persist_validates_dimensions() {
     let mut app = nuframe_comic_optimizer::app::NuframeApp::default();
     app.max_width = "100".to_string();
     assert!(app.persist_prefs().is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_settings_path_linux_ignores_empty_and_relative_xdg() {
+    let home = Some(OsStr::new("/home/tester"));
+    let expected_fallback =
+        Some(Path::new("/home/tester/.config/nuframe/settings.cfg").to_path_buf());
+
+    assert_eq!(resolve_settings_path_linux(None, home), expected_fallback);
+    assert_eq!(
+        resolve_settings_path_linux(Some(OsStr::new("")), home),
+        expected_fallback
+    );
+    assert_eq!(
+        resolve_settings_path_linux(Some(OsStr::new("relative/cfg")), home),
+        expected_fallback
+    );
+    assert_eq!(
+        resolve_settings_path_linux(Some(OsStr::new("/custom/xdg")), home),
+        Some(Path::new("/custom/xdg/nuframe/settings.cfg").to_path_buf())
+    );
+    assert_eq!(
+        resolve_settings_path_linux(Some(OsStr::new("relative/cfg")), None),
+        None
+    );
+    assert_eq!(
+        resolve_settings_path_linux(None, Some(OsStr::new(""))),
+        None
+    );
+}
+
+#[test]
+fn save_and_commit_settings_keeps_live_state_unchanged_on_failure() {
+    let tmp = TempDir::new().unwrap();
+    let mut app = nuframe_comic_optimizer::app::NuframeApp::default();
+    assert_eq!(app.max_width, "800");
+    assert_eq!(app.max_height, "1280");
+    assert_eq!(app.lang, Language::En);
+    assert_eq!(app.theme, AppTheme::Light);
+
+    // Failing write (directory path) must leave live app state untouched
+    assert!(app
+        .save_and_commit_settings(tmp.path(), "1024", "1600", Language::Fr, AppTheme::Dark)
+        .is_err());
+    assert_eq!(app.max_width, "800");
+    assert_eq!(app.max_height, "1280");
+    assert_eq!(app.lang, Language::En);
+    assert_eq!(app.theme, AppTheme::Light);
+
+    // Invalid dimensions must also leave live state untouched
+    let cfg = tmp.path().join("settings.cfg");
+    assert!(app
+        .save_and_commit_settings(&cfg, "100", "1600", Language::De, AppTheme::Dark)
+        .is_err());
+    assert_eq!(app.max_width, "800");
+    assert_eq!(app.lang, Language::En);
+    assert_eq!(app.theme, AppTheme::Light);
+    assert!(!cfg.exists());
+
+    // Valid save persists to disk and commits all live fields
+    app.save_and_commit_settings(&cfg, "1024", "1600", Language::Fr, AppTheme::Dark)
+        .unwrap();
+    assert_eq!(app.max_width, "1024");
+    assert_eq!(app.max_height, "1600");
+    assert_eq!(app.lang, Language::Fr);
+    assert_eq!(app.theme, AppTheme::Dark);
+    let loaded = load_prefs(&cfg);
+    assert_eq!(loaded.max_width, 1024);
+    assert_eq!(loaded.max_height, 1600);
+    assert_eq!(loaded.language, Language::Fr);
+    assert_eq!(loaded.theme, AppTheme::Dark);
 }

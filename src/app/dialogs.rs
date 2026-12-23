@@ -231,25 +231,31 @@ impl NuframeApp {
                         ))
                         .clicked()
                     {
-                        if let Ok((w, h)) = live_check {
-                            self.max_width = w.to_string();
-                            self.max_height = h.to_string();
-                            self.lang = self.settings_lang;
-                            self.theme = self.settings_theme;
-                            ctx.set_visuals(eink_visuals(self.theme));
-                            self.sync_menu_language();
-                            let active_lang = self.lang;
-                            match self.persist_prefs() {
+                        if live_check.is_ok() {
+                            let width = self.settings_width.clone();
+                            let height = self.settings_height.clone();
+                            let lang = self.settings_lang;
+                            let theme = self.settings_theme;
+                            let save_result = types::resolve_settings_path()
+                                .ok_or_else(|| {
+                                    anyhow::anyhow!("Could not determine settings file location.")
+                                })
+                                .and_then(|path| {
+                                    self.save_and_commit_settings(&path, &width, &height, lang, theme)
+                                });
+                            match save_result {
                                 Ok(()) => {
+                                    ctx.set_visuals(eink_visuals(self.theme));
+                                    self.sync_menu_language();
                                     self.settings_status =
-                                        Some((true, active_lang.status_settings_saved().into()));
+                                        Some((true, self.lang.status_settings_saved().into()));
                                 }
                                 Err(err) => {
                                     self.settings_status = Some((
                                         false,
                                         format!(
                                             "{}: {err}",
-                                            active_lang.status_settings_save_failed()
+                                            self.lang.status_settings_save_failed()
                                         ),
                                     ));
                                 }
@@ -259,6 +265,7 @@ impl NuframeApp {
                     if ui.button(tr.btn_reset_defaults).clicked() {
                         self.settings_width = types::DEFAULT_MAX_WIDTH.to_string();
                         self.settings_height = types::DEFAULT_MAX_HEIGHT.to_string();
+                        self.settings_lang = types::Prefs::default().language;
                         self.settings_theme = types::AppTheme::Light;
                         self.settings_status = None;
                     }

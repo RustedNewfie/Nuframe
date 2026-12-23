@@ -93,11 +93,8 @@ jobs:
           node-version: 22
       - name: Install web preview dependencies
         run: |
-          if [[ -f package-lock.json ]]; then
-            npm ci
-          else
-            npm install --legacy-peer-deps
-          fi
-      - run: npx --yes tsx --test src/preview/nuframeEngine.test.ts
+          test -f package-lock.json || { echo "Missing package-lock.json; commit lockfile before running CI." >&2; exit 1; }
+          npm ci
+      - run: npx --no-install tsx --test src/preview/nuframeEngine.test.ts src/preview/i18n.test.ts
       - run: npm run lint
       - run: npm run build

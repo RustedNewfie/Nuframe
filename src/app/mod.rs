@@ -221,6 +221,33 @@ impl NuframeApp {
         save_prefs(&path, &prefs)
     }
 
+    /// Validate and persist settings to `path` before committing them to live app state.
+    pub fn save_and_commit_settings(
+        &mut self,
+        path: &Path,
+        width_raw: &str,
+        height_raw: &str,
+        lang: Language,
+        theme: AppTheme,
+    ) -> anyhow::Result<()> {
+        let (max_width, max_height) =
+            validate_dimensions(width_raw, height_raw).map_err(|err| anyhow::anyhow!(err))?;
+        let prefs = Prefs {
+            max_width,
+            max_height,
+            language: lang,
+            theme,
+            default_archive_format: self.archive_format,
+            default_image_format: self.format,
+        };
+        save_prefs(path, &prefs)?;
+        self.max_width = max_width.to_string();
+        self.max_height = max_height.to_string();
+        self.lang = lang;
+        self.theme = theme;
+        Ok(())
+    }
+
     fn build_settings(&self) -> Option<Settings> {
         let limits = validate_dimensions(&self.max_width, &self.max_height).ok()?;
         Some(Settings {

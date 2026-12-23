@@ -1,14 +1,19 @@
 #[cfg(unix)]
-use nuframe_comic_optimizer::archive::collect_dir_entries_with_limits;
+use nuframe_comic_optimizer::archive::{
+    collect_dir_entries_with_limits, read_rar_entries_with_bins,
+};
 use nuframe_comic_optimizer::{
     archive::{
-        is_os_junk_entry, non_destructive_output_path, read_comic_entries,
-        read_zip_entries_with_limits, scrub_and_flatten_entries, unique_root_name,
-        write_comic_archive_noclobber, write_zip_max_compression,
+        copy_file_noclobber, ensure_trailing_separator, is_os_junk_entry,
+        non_destructive_output_path, read_comic_entries, read_zip_entries_with_limits,
+        scrub_and_flatten_entries, unique_root_name, write_comic_archive_noclobber,
+        write_zip_max_compression,
     },
     types::ArchiveFormat,
 };
 use std::{collections::HashSet, io::Write};
+#[cfg(unix)]
+use std::path::Path;
 use tempfile::TempDir;
 use zip::{write::SimpleFileOptions, ZipWriter};
 
@@ -138,4 +143,80 @@ fn collect_dir_entries_rejects_symlinks() {
         4096
     )
     .is_err());
+}
+
+#[test]
+fn ensure_trailing_separator_appends_only_when_missing() {
+    let dir = TempDir::new().unwrap();
+    let sep = std::path::MAIN_SEPARATOR;
+    let appended = ensure_trailing_separator(dir.path());
+    assert!(appended.to_string_lossy().ends_with(sep));
+
+    let mut already = dir.path().as_os_str().to_os_string();
+    already.push(sep.to_string());
+    let preserved = ensure_trailing_separator(std::path::Path::new(&already));
+    assert_eq!(preserved, already);
+}
+
+#[test]
+fn copy_file_noclobber_cleans_up_on_error_and_preserves_existing() {
+    let dir = TempDir::new().unwrap();
+    let missing_src = dir.path().join("missing.rar");
+    let failed_dest = dir.path().join("partial.cbr");
+    assert!(copy_file_noclobber(&missing_src, &failed_dest).is_err());
+    assert!(
+        !failed_dest.exists(),
+        "failed noclobber copy must remove newly created destination"
+    );
+
+    let existing = dir.path().join("existing.cbr");
+    std::fs::write(&existing, b"keep-me").unwrap();
+    let src = dir.path().join("source.rar");
+    std::fs::write(&src, b"new-bytes").unwrap();
+    let err = copy_file_noclobber(&src, &existing).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read(&existing).unwrap(), b"keep-me");
+
+    let copied = dir.path().join("copied.cbr");
+    copy_file_noclobber(&src, &copied).unwrap();
+    assert_eq!(std::fs::read(&copied).unwrap(), b"new-bytes");
+}
+
+#[cfg(unix)]
+#[test]
+fn unrar_failure_falls_back_to_fresh_tempdir_for_bsdtar() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new().unwrap();
+    let fake_archive = dir.path().join("sample.cbr");
+    std::fs::write(&fake_archive, b"not-a-real-rar").unwrap();
+    let arg_log = dir.path().join("unrar-args.txt");
+
+    let fake_unrar = dir.path().join("fake-unrar.sh");
+    let unrar_script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\ndest=\"\"\nfor arg in \"$@\"; do dest=\"$arg\"; done\nprintf 'partial' > \"${{dest}}partial.jpg\"\nexit 1\n",
+        arg_log.display()
+    );
+    std::fs::write(&fake_unrar, unrar_script).unwrap();
+    std::fs::set_permissions(&fake_unrar, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let fake_bsdtar = dir.path().join("fake-bsdtar.sh");
+    let bsdtar_script = "#!/bin/sh\ndest=\"\"\nprev=\"\"\nfor arg in \"$@\"; do\n  if [ \"$prev\" = \"-C\" ]; then dest=\"$arg\"; fi\n  prev=\"$arg\"\ndone\nprintf 'good' > \"$dest/001.jpg\"\nexit 0\n";
+    std::fs::write(&fake_bsdtar, bsdtar_script).unwrap();
+    std::fs::set_permissions(&fake_bsdtar, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let entries = read_rar_entries_with_bins(&fake_archive, &fake_unrar, &fake_bsdtar).unwrap();
+    assert_eq!(entries.len(), 1, "partial unrar output leaked: {entries:?}");
+    assert_eq!(entries[0].0, "001.jpg");
+    assert_eq!(entries[0].1, b"good");
+
+    let logged = std::fs::read_to_string(&arg_log).unwrap();
+    let args: Vec<&str> = logged.lines().collect();
+    assert!(args.contains(&"-p-"), "unrar missing -p-: {args:?}");
+    let last_arg = args.last().copied().unwrap_or("");
+    assert!(
+        last_arg.ends_with(std::path::MAIN_SEPARATOR),
+        "unrar destination missing trailing separator: {last_arg:?}"
+    );
+    assert!(Path::new(last_arg).is_absolute());
 }
