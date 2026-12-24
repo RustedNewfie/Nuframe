@@ -124,7 +124,7 @@ export function NuframePreview() {
     for (const file of Array.from(files)) {
       if (!isSupportedComic(file.name)) continue;
       if (queue.some((q) => q.name.toLowerCase() === file.name.toLowerCase())) continue;
-      const ext: ArchiveFormat = file.name.toLowerCase().endsWith('.cbr') ? 'cbr' : 'cbz';
+      const ext = (file.name.toLowerCase().split('.').pop() ?? 'cbz') as ArchiveFormat;
       added.push({
         id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: file.name,
@@ -143,7 +143,7 @@ export function NuframePreview() {
       setQueue((prev) => [...prev, ...added]);
       setNotice(`Added ${added.length} comic archive${added.length > 1 ? 's' : ''} to queue.`);
     } else {
-      setNotice('Only .cbz and .cbr comic book archives are accepted.');
+      setNotice('Only .cbz, .cbr, .cb7 and .cbt comic book archives are accepted.');
     }
   };
 
@@ -350,7 +350,7 @@ export function NuframePreview() {
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept=".cbz,.cbr"
+                      accept=".cbz,.cbr,.cb7,.cbt"
                       multiple
                       className="hidden"
                       onChange={(e) => {
@@ -632,13 +632,13 @@ export function NuframePreview() {
                 </div>
               </div>
 
-              {/* Output Archive Format (.cbz / .cbr) */}
+              {/* Output Archive Format (.cbz / .cbr / .cb7 / .cbt) */}
               <div className={`pt-4 border-t space-y-2 ${t.dividerClass}`}>
                 <span className="text-xs font-bold block" title={tr.tooltip_archive_format}>
                   {tr.label_archive_format}
                 </span>
                 <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={tr.label_archive_format}>
-                  {(['cbz', 'cbr'] as const).map((af) => {
+                  {(['cbz', 'cbr', 'cb7', 'cbt'] as const).map((af) => {
                     const active = archiveFormat === af;
                     return (
                       <button
@@ -650,7 +650,7 @@ export function NuframePreview() {
                           active ? t.primaryBtn : t.secondaryBtn
                         }`}
                       >
-                        {af === 'cbz' ? '.cbz (ZIP)' : '.cbr'}
+                        {af === 'cbz' ? '.cbz (ZIP)' : af === 'cb7' ? '.cb7 (7z)' : af === 'cbt' ? '.cbt (tar)' : '.cbr'}
                       </button>
                     );
                   })}
