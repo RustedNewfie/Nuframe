@@ -12,6 +12,17 @@ pub enum LogKind {
     Error,
 }
 
+/// Console log cap (NR-17): oldest lines drop beyond this, keeping the
+/// per-frame join/layout cost bounded on huge batches.
+pub const MAX_LOG_LINES: usize = 2000;
+
+/// Trim `lines` to the newest [`MAX_LOG_LINES`] entries (NR-17).
+pub fn trim_log_lines(lines: &mut Vec<LogLine>) {
+    if lines.len() > MAX_LOG_LINES {
+        lines.drain(..lines.len() - MAX_LOG_LINES);
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct LogLine {
     pub kind: LogKind,
