@@ -75,7 +75,7 @@ pub fn install_native_menu_localized(
         "settings",
         &labels.settings,
         true,
-        Some(Accelerator::new(Some(Modifiers::SUPER), Code::Comma)),
+        Some(Accelerator::new(Modifiers::META, Code::Comma)),
     );
     app_menu.append(&about_item).ok()?;
     app_menu.append(&PredefinedMenuItem::separator()).ok()?;
@@ -89,7 +89,7 @@ pub fn install_native_menu_localized(
         "open",
         &labels.open,
         true,
-        Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyO)),
+        Some(Accelerator::new(Modifiers::META, Code::KeyO)),
     );
     file_menu.append(&open_item).ok()?;
     menu.append(&file_menu).ok()?;
