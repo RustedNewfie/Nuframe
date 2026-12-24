@@ -214,7 +214,7 @@ impl NuframeApp {
 
     fn open_comics_dialog(&mut self) {
         if let Some(files) = rfd::FileDialog::new()
-            .add_filter("Comic Archives", &["cbz", "cbr"])
+            .add_filter("Comic Archives", &["cbz", "cbr", "cb7", "cbt"])
             .pick_files()
         {
             self.add_paths(files);

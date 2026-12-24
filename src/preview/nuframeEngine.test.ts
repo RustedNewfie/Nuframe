@@ -82,10 +82,14 @@ test('simulateArchiveConversion flattens, scrubs junk, and formats summary', () 
   assert.equal(summary.text, '2 out of 2 successfully converted - Saved 12.00 MB (60.0%)');
 });
 
-test('isSupportedComic matches .cbz and .cbr case-insensitively', () => {
+test('isSupportedComic matches .cbz/.cbr/.cb7/.cbt case-insensitively', () => {
   assert.equal(isSupportedComic('issue.CBZ'), true);
   assert.equal(isSupportedComic('issue.cbr'), true);
+  assert.equal(isSupportedComic('issue.cb7'), true);
+  assert.equal(isSupportedComic('issue.CBT'), true);
   assert.equal(isSupportedComic('book.epub'), false);
+  assert.equal(isSupportedComic('archive.7z'), false);
+  assert.equal(isSupportedComic('archive.tar'), false);
 });
 
 test('cross-extension filename collisions stay unique after format conversion', () => {

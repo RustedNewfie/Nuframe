@@ -3,7 +3,7 @@ name = "nuframe-comic-optimizer"
 version = "0.0.3"
 edition = "2021"
 rust-version = "1.95"
-description = "Batch-optimize CBR/CBZ comic book archives to JPEG, WebP, or PNG with root flattening, OS junk scrubbing, and 4-level E-Ink grayscale on macOS, Windows, and Linux"
+description = "Batch-optimize CBZ/CBR/CB7/CBT comic book archives to JPEG, WebP, or PNG with root flattening, OS junk scrubbing, and 4-level E-Ink grayscale on macOS, Windows, and Linux"
 authors = ["RustedNewfie <RustedNewfie@iCloud.com>"]
 license = "MIT"
 homepage = "https://RustedNewfie.github.io"
@@ -21,6 +21,8 @@ path = "src/main.rs"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "web_screen_reader", "x11"] }
 rfd = "0.18"
 zip = { version = "9.9", features = ["deflate"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["aes256", "bzip2", "compress", "deflate", "ppmd"] }
+tar = { version = "0.4", default-features = false }
 image = "0.25"
 webp = "0.3"
 anyhow = "1"
@@ -35,7 +37,7 @@ muda = "0.22"
 [package.metadata.bundle]
 name = "Nuframe"
 identifier = "io.github.rustednewfie.nuframe-comic-optimizer"
-short_description = "Batch-optimize CBR/CBZ comic book archives with JPEG/WebP/PNG, root flattening, OS junk scrubbing, and E-Ink grayscale"
+short_description = "Batch-optimize CBZ/CBR/CB7/CBT comic book archives with JPEG/WebP/PNG, root flattening, OS junk scrubbing, and E-Ink grayscale"
 
 [profile.release]
 lto = true
