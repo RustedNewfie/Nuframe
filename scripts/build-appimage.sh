@@ -7,7 +7,11 @@ arch="$(uname -m)"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --arch)
-      arch="${2:-}"
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "ERROR: --arch requires a value (x86_64 or aarch64)" >&2
+        exit 1
+      fi
+      arch="$2"
       shift 2
       ;;
     *)

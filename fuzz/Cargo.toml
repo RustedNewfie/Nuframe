@@ -33,6 +33,34 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "sevenz_reader"
+path = "fuzz_targets/sevenz_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tar_reader"
+path = "fuzz_targets/tar_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rar_listing"
+path = "fuzz_targets/rar_listing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "image_headers"
+path = "fuzz_targets/image_headers.rs"
+test = false
+doc = false
+bench = false
+
 # Separate workspace so `cargo check --all-targets` in CI never builds the
 # fuzz targets (they need nightly + libFuzzer via cargo-fuzz).
 [workspace]

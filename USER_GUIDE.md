@@ -1,11 +1,11 @@
-# Nuframe User Guide (`v0.0.3`)
+# Nuframe User Guide (`v0.0.4`)
 
 Welcome to **Nuframe - CBR/CBZ Comic Optimizer**, a batch comic book optimizer designed for e-readers and compact comic libraries, styled with the monochrome E-Ink interface shared by [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Nuframe never modifies your source archives: optimized comics are written to a folder you choose, and a safe dry-run **Preview** shows exactly what will change before you convert.
 
 ## 1. Installation & Launching (macOS, Windows & Linux)
 
 ### macOS — Option A: Pre-Built `.dmg` Installer
-Open `Nuframe-0.0.3-universal.dmg` (Apple Silicon + Intel), `Nuframe-0.0.3-apple-silicon.dmg`, or `Nuframe-0.0.3-intel.dmg` and drag **Nuframe.app** into **Applications**.
+Open `Nuframe-0.0.4-universal.dmg` (Apple Silicon + Intel), `Nuframe-0.0.4-apple-silicon.dmg`, or `Nuframe-0.0.4-intel.dmg` and drag **Nuframe.app** into **Applications**.
 
 The app is ad-hoc signed, so Gatekeeper may block the first launch. On macOS 15+ the old right-click → **Open** shortcut no longer bypasses Gatekeeper; instead open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nuframe message, or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
 
@@ -19,10 +19,10 @@ cargo run --release
 ```
 
 ### Windows 11 / 10 (x64) — Option A: Standard Setup `.exe` Installer
-Run `Nuframe-0.0.3-windows-x64-setup.exe` (Inno Setup). The installer is unsigned, so SmartScreen may warn on first launch — click **More info** → **Run anyway**.
+Run `Nuframe-0.0.4-windows-x64-setup.exe` (Inno Setup). The installer is unsigned, so SmartScreen may warn on first launch — click **More info** → **Run anyway**.
 
 ### Windows 11 / 10 (x64) — Option B: Portable `.zip`
-Extract `Nuframe-0.0.3-windows-x64-portable.zip` anywhere and launch the executable; no installation required.
+Extract `Nuframe-0.0.4-windows-x64-portable.zip` anywhere and launch the executable; no installation required.
 
 ### Windows 11 / 10 (x64) — Option C: Building from Source
 Requires Rust **1.95+** (`x86_64-pc-windows-msvc`) and Visual Studio Build Tools ("Desktop development with C++"):
@@ -32,7 +32,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
 ### Linux (`x86_64` & `aarch64`) — Option A: Pre-Built `.AppImage`
-Make `Nuframe-0.0.3-linux-x86_64.AppImage` or `Nuframe-0.0.3-linux-aarch64.AppImage` executable (`chmod +x`) and launch it.
+Make `Nuframe-0.0.4-linux-x86_64.AppImage` or `Nuframe-0.0.4-linux-aarch64.AppImage` executable (`chmod +x`) and launch it.
 
 ### Linux (`x86_64` & `aarch64`) — Option B: Building from Source
 Requires Rust **1.95+** and the system development libraries `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, and `file`:
@@ -57,7 +57,7 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 
 - **JPEG** *(default, quality `80`)* — best balance of size and compatibility; transparent areas are composited over white.
 - **WebP** *(lossy quality `80` or **Lossless WebP**)* — smallest comic file sizes for modern readers.
-- **PNG** — lossless RGBA encoding; ideal with 4-level E-Ink grayscale.
+- **PNG** — lossless encoding (`gray8`/`LA8`/`RGB8`/`RGBA8`); ideal with 4-level E-Ink grayscale.
 - **Convert to 4-level E-Ink grayscale** *(optional, off by default)* — quantizes luminance to exact levels `0, 85, 170, 255` while preserving alpha. Pair with **Lossless WebP** or **PNG** to preserve exact levels; JPEG and lossy WebP will shift them.
 
 ## 4. Resizing & Cleanup Options
@@ -68,11 +68,11 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 
 ## 5. Preview vs. Convert & Reading the Log
 
-- **Preview** runs the full pipeline inside temporary storage without writing output files. Review filename-only size changes (`orig→new MB (% saved)`), cleanup counts, and the bold batch summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`) inside the read-only, color-coded selectable console (`Cmd+A` / `Cmd+C`).
+- **Preview** runs the full pipeline inside temporary storage without writing output files. Review filename-only size changes (`orig→new MB (% saved)`), cleanup counts, and the bold batch summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`) inside the read-only, color-coded selectable console (`Cmd+A` / `Cmd+C`; warnings appear in high-contrast amber).
 - **Convert** runs the same pipeline and writes the optimized archives to the chosen output folder, auto-suffixing `-1`, `-2`, ... instead of overwriting existing files. Source archives are never modified.
-- Both **Preview** and **Convert** run in the background with a live progress bar (archive and page counts) and a **Cancel** button that stops between pages, so the window stays responsive during large batches. Settings controls are locked while a batch runs.
+- Both **Preview** and **Convert** run in the background with a live progress bar (archive and page counts) and a **Cancel** button that stops between pages, so the window stays responsive during large batches. Mutating controls and macOS menu **Add comics…** / **Settings…** actions are locked while a batch runs.
 - A corrupt page no longer aborts the whole comic: it is skipped, reported in the log in your language, and the remaining pages convert. The archive fails only when no page can be converted.
-- Pages with EXIF orientation are rotated/flipped to appear as authored. Animated images (GIF/PNG/WebP) and multi-page TIFFs convert from the first frame/page with a log warning.
+- Pages with EXIF orientation are rotated/flipped to appear as authored. Animated images (GIF/PNG/WebP) and multi-page TIFFs convert from the first frame/page with a log warning. `.cbt` (tar) output uses GNU headers so long comic paths are preserved intact.
 
 ### Color handling
 

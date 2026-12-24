@@ -140,31 +140,62 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
         OutputFormat::Png => {
             // Best compression; drop alpha when opaque and use gray8/LA8 for
             // grayscale pages instead of always writing RGBA (NR-09).
-            let rgba = img.to_rgba8();
-            let (w, h) = rgba.dimensions();
-            let opaque = rgba.pixels().all(|p| p[3] == 255);
-            let gray = rgba.pixels().all(|p| p[0] == p[1] && p[1] == p[2]);
             let mut out = Vec::new();
             let encoder = image::codecs::png::PngEncoder::new_with_quality(
                 &mut out,
                 image::codecs::png::CompressionType::Best,
                 image::codecs::png::FilterType::Adaptive,
             );
-            match (opaque, gray) {
-                (true, true) => {
-                    let raw: Vec<u8> = rgba.pixels().map(|p| p[0]).collect();
-                    encoder.write_image(&raw, w, h, ExtendedColorType::L8)?;
+            match img {
+                DynamicImage::ImageLuma8(luma) => {
+                    encoder.write_image(
+                        luma.as_raw(),
+                        luma.width(),
+                        luma.height(),
+                        ExtendedColorType::L8,
+                    )?;
                 }
-                (true, false) => {
-                    let rgb = img.to_rgb8();
-                    encoder.write_image(rgb.as_raw(), w, h, ExtendedColorType::Rgb8)?;
+                DynamicImage::ImageRgb8(rgb) => {
+                    let (w, h) = rgb.dimensions();
+                    let raw = rgb.as_raw();
+                    let gray = raw.chunks_exact(3).all(|p| p[0] == p[1] && p[1] == p[2]);
+                    if gray {
+                        let luma: Vec<u8> = raw.chunks_exact(3).map(|p| p[0]).collect();
+                        encoder.write_image(&luma, w, h, ExtendedColorType::L8)?;
+                    } else {
+                        encoder.write_image(raw, w, h, ExtendedColorType::Rgb8)?;
+                    }
                 }
-                (false, true) => {
-                    let raw: Vec<u8> = rgba.pixels().flat_map(|p| [p[0], p[3]]).collect();
-                    encoder.write_image(&raw, w, h, ExtendedColorType::La8)?;
-                }
-                (false, false) => {
-                    encoder.write_image(rgba.as_raw(), w, h, ExtendedColorType::Rgba8)?;
+                _ => {
+                    let rgba_owned;
+                    let rgba = match img.as_rgba8() {
+                        Some(buf) => buf,
+                        None => {
+                            rgba_owned = img.to_rgba8();
+                            &rgba_owned
+                        }
+                    };
+                    let (w, h) = rgba.dimensions();
+                    let opaque = rgba.pixels().all(|p| p[3] == 255);
+                    let gray = rgba.pixels().all(|p| p[0] == p[1] && p[1] == p[2]);
+                    match (opaque, gray) {
+                        (true, true) => {
+                            let raw: Vec<u8> = rgba.pixels().map(|p| p[0]).collect();
+                            encoder.write_image(&raw, w, h, ExtendedColorType::L8)?;
+                        }
+                        (true, false) => {
+                            let raw: Vec<u8> =
+                                rgba.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect();
+                            encoder.write_image(&raw, w, h, ExtendedColorType::Rgb8)?;
+                        }
+                        (false, true) => {
+                            let raw: Vec<u8> = rgba.pixels().flat_map(|p| [p[0], p[3]]).collect();
+                            encoder.write_image(&raw, w, h, ExtendedColorType::La8)?;
+                        }
+                        (false, false) => {
+                            encoder.write_image(rgba.as_raw(), w, h, ExtendedColorType::Rgba8)?;
+                        }
+                    }
                 }
             }
             Ok(out)
@@ -280,7 +311,7 @@ pub fn is_animated_image(bytes: &[u8]) -> bool {
             if kind == b"IDAT" || kind == b"IEND" {
                 return false;
             }
-            match pos.checked_add(12 + len) {
+            match len.checked_add(12).and_then(|n| pos.checked_add(n)) {
                 Some(next) if next > pos => pos = next,
                 _ => return false,
             }
@@ -303,7 +334,9 @@ pub fn is_animated_image(bytes: &[u8]) -> bool {
             if kind == b"VP8X" && bytes.get(pos + 8).is_some_and(|f| f & 0x02 != 0) {
                 return true;
             }
-            let advance = 8 + len + (len % 2);
+            let Some(advance) = len.checked_add(len % 2).and_then(|n| n.checked_add(8)) else {
+                return false;
+            };
             match pos.checked_add(advance) {
                 Some(next) if next > pos => pos = next,
                 _ => return false,
@@ -324,7 +357,8 @@ pub fn tiff_page_count(bytes: &[u8]) -> usize {
         _ => return 0,
     };
     let u16_at = |pos: usize| -> Option<u16> {
-        let b = bytes.get(pos..pos + 2)?;
+        let end = pos.checked_add(2)?;
+        let b = bytes.get(pos..end)?;
         Some(if little {
             u16::from_le_bytes([b[0], b[1]])
         } else {
@@ -332,7 +366,8 @@ pub fn tiff_page_count(bytes: &[u8]) -> usize {
         })
     };
     let u32_at = |pos: usize| -> Option<u32> {
-        let b = bytes.get(pos..pos + 4)?;
+        let end = pos.checked_add(4)?;
+        let b = bytes.get(pos..end)?;
         Some(if little {
             u32::from_le_bytes([b[0], b[1], b[2], b[3]])
         } else {
@@ -353,7 +388,12 @@ pub fn tiff_page_count(bytes: &[u8]) -> usize {
         if pages > 1 {
             return pages;
         }
-        let next_pos = ifd + 2 + count as usize * 12;
+        let Some(entries_bytes) = (count as usize).checked_mul(12) else {
+            break;
+        };
+        let Some(next_pos) = ifd.checked_add(2).and_then(|p| p.checked_add(entries_bytes)) else {
+            break;
+        };
         match u32_at(next_pos) {
             Some(v) => ifd = v as usize,
             None => break,
@@ -498,22 +538,34 @@ pub fn convert_image_entries_with_progress(
         }
     };
 
-    // Split page jobs into worker chunks; each worker returns outcomes
-    // tagged with their page ordinal so application order is fixed.
-    let jobs: Vec<(usize, usize)> = page_indices.iter().copied().enumerate().collect();
-    let chunk_size = total_pages.div_ceil(workers).max(1);
+    // Dynamic work-stealing index across bounded workers so skewed page
+    // sizes balance evenly; each worker tags outcomes with their original
+    // page ordinal so application order remains deterministic.
+    let next_ordinal = std::sync::atomic::AtomicUsize::new(0);
+    let aborted = AtomicBool::new(false);
+    let page_indices_ref = &page_indices;
     let entries_ref = &*entries;
+    let mut worker_panicked = false;
     let outcomes: Vec<(usize, PageOutcome)> = std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for chunk in jobs.chunks(chunk_size) {
+        let mut handles = Vec::with_capacity(workers);
+        for _ in 0..workers {
             let done = &done;
             let report = &report;
+            let next_ordinal = &next_ordinal;
+            let aborted = &aborted;
             handles.push(scope.spawn(move || {
-                let mut out = Vec::with_capacity(chunk.len());
-                for &(ordinal, index) in chunk {
-                    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                let mut out = Vec::new();
+                loop {
+                    if cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+                        || aborted.load(Ordering::Relaxed)
+                    {
                         break;
                     }
+                    let ordinal = next_ordinal.fetch_add(1, Ordering::Relaxed);
+                    if ordinal >= total_pages {
+                        break;
+                    }
+                    let index = page_indices_ref[ordinal];
                     let (name, bytes, _) = &entries_ref[index];
                     out.push((ordinal, convert_one_page(name, bytes, settings)));
                     report(done);
@@ -523,19 +575,22 @@ pub fn convert_image_entries_with_progress(
         }
         let mut all = Vec::with_capacity(total_pages);
         for handle in handles {
-            // A panicked worker loses its chunk; treat as cancellation
-            // rather than silently dropping pages.
             match handle.join() {
                 Ok(mut part) => all.append(&mut part),
                 Err(_) => {
-                    return Err::<Vec<(usize, PageOutcome)>, anyhow::Error>(
-                        NuframeError::Cancelled.into(),
-                    )
+                    worker_panicked = true;
+                    aborted.store(true, Ordering::Relaxed);
                 }
             }
         }
-        Ok(all)
-    })?;
+        all
+    });
+    if worker_panicked {
+        return Err(NuframeError::Generic {
+            detail: "Page conversion worker panicked".to_string(),
+        }
+        .into());
+    }
     if outcomes.len() < total_pages {
         return Err(NuframeError::Cancelled.into());
     }

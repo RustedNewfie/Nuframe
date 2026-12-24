@@ -261,6 +261,10 @@ jobs:
             flag && $0 ~ "^## \\[" { exit }
             flag { print }
           ' CHANGELOG.md > release-notes.md
+          if [[ ! -s release-notes.md ]]; then
+            echo "ERROR: No '## [${VERSION}]' section found in CHANGELOG.md" >&2
+            exit 1
+          fi
           {
             echo ""
             echo "### Install Notes"

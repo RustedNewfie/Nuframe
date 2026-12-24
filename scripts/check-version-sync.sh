@@ -28,9 +28,12 @@ check_contains() {
 check_contains "package.json" "\"version\": \"$cargo_ver\"" "package.json version"
 check_contains "README.md" "v$cargo_ver" "README.md version reference"
 check_contains "USER_GUIDE.md" "v$cargo_ver" "USER_GUIDE.md version reference"
-check_contains "SKILL.md" "$cargo_ver" "SKILL.md version reference"
+check_contains "SKILL.md" "v$cargo_ver" "SKILL.md version reference"
 check_contains "CHANGELOG.md" "## [$cargo_ver]" "CHANGELOG.md release heading"
 check_contains "installer/windows/nuframe.iss" "#define AppVersion \"$cargo_ver\"" "Inno Setup AppVersion"
+check_contains "installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml" "<release version=\"$cargo_ver\"" "AppStream metainfo release entry"
+check_contains "src/preview/AboutModal.tsx" "{tr.label_version} $cargo_ver" "AboutModal version label"
+check_contains "src/preview/NuframePreview.tsx" "v$cargo_ver" "NuframePreview footer version"
 
 for required in \
   "build.rs" \

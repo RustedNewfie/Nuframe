@@ -89,12 +89,14 @@ EOF
     MOUNTED_DEV="$(printf '%s\n' "$attach_out" | awk '/^\/dev\// {print $1; exit}')"
     mount_dir="$(printf '%s\n' "$attach_out" | awk -F'\t' '/\/Volumes\// {print $NF; exit}')"
     if [[ -n "$mount_dir" && -d "$mount_dir" ]]; then
-      local vol_name
+      local vol_name vol_name_as
       vol_name="$(basename "$mount_dir")"
+      vol_name_as="${vol_name//\\/\\\\}"
+      vol_name_as="${vol_name_as//\"/\\\"}"
       sleep 1
       if ! osascript <<APPLESCRIPT
 tell application "Finder"
-  tell disk "${vol_name}"
+  tell disk "${vol_name_as}"
     open
     set current view of container window to icon view
     set toolbar visible of container window to false

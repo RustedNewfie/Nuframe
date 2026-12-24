@@ -72,10 +72,12 @@ export interface ProcessedStats {
 
 export interface ConsoleLine {
   id: string;
-  kind: 'info' | 'success' | 'error';
+  kind: 'info' | 'success' | 'warning' | 'error';
   text: string;
   boldSpan?: string;
 }
+
+const MAX_COLLISION_ATTEMPTS = 10_000;
 
 export interface DimensionValidationResult {
   ok: boolean;
@@ -105,8 +107,45 @@ export function validateDimensions(widthRaw: string, heightRaw: string): Dimensi
 }
 
 export function isSupportedComic(fileName: string): boolean {
-  const lower = fileName.toLowerCase();
-  return ['.cbz', '.cbr', '.cb7', '.cbt'].some((ext) => lower.endsWith(ext));
+  const base = entryFileName(fileName).toLowerCase();
+  return ['.cbz', '.cbr', '.cb7', '.cbt'].some(
+    (ext) => base.endsWith(ext) && base.length > ext.length,
+  );
+}
+
+export function isComicInfoEntry(path: string): boolean {
+  return entryFileName(path).toLowerCase() === 'comicinfo.xml';
+}
+
+export function naturalCmp(a: string, b: string): number {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const ca = a.charCodeAt(i);
+    const cb = b.charCodeAt(j);
+    const da = ca >= 48 && ca <= 57;
+    const db = cb >= 48 && cb <= 57;
+    if (da && db) {
+      const si = i;
+      const sj = j;
+      while (i < a.length && a.charCodeAt(i) >= 48 && a.charCodeAt(i) <= 57) i += 1;
+      while (j < b.length && b.charCodeAt(j) >= 48 && b.charCodeAt(j) <= 57) j += 1;
+      const na = a.slice(si, i);
+      const nb = b.slice(sj, j);
+      const ta = na.replace(/^0+/, '');
+      const tb = nb.replace(/^0+/, '');
+      if (ta.length !== tb.length) return ta.length - tb.length;
+      if (ta !== tb) return ta < tb ? -1 : 1;
+      if (na.length !== nb.length) return na.length - nb.length;
+    } else {
+      const la = a[i].toLowerCase();
+      const lb = b[j].toLowerCase();
+      if (la !== lb) return la < lb ? -1 : 1;
+      i += 1;
+      j += 1;
+    }
+  }
+  return a.length - i - (b.length - j);
 }
 
 export function isConvertibleImage(path: string): boolean {
@@ -149,16 +188,15 @@ export function uniqueRootName(candidate: string, usedLower: Set<string>): strin
   const dotIdx = candidate.lastIndexOf('.');
   const stem = dotIdx > 0 ? candidate.slice(0, dotIdx) : candidate;
   const ext = dotIdx > 0 ? candidate.slice(dotIdx) : '';
-  let counter = 1;
-  while (true) {
+  for (let counter = 1; counter <= MAX_COLLISION_ATTEMPTS; counter += 1) {
     const next = `${stem}_${counter}${ext}`;
     const nextKey = next.toLowerCase();
     if (!usedLower.has(nextKey)) {
       usedLower.add(nextKey);
       return next;
     }
-    counter += 1;
   }
+  throw new Error(`Too many filename collisions for ${candidate}`);
 }
 
 export function nonDestructiveOutputName(
@@ -172,14 +210,13 @@ export function nonDestructiveOutputName(
   if (!existingNames.has(candidate.toLowerCase())) {
     return candidate;
   }
-  let idx = 1;
-  while (true) {
+  for (let idx = 1; idx <= MAX_COLLISION_ATTEMPTS; idx += 1) {
     const alt = `${stem}-${idx}.${archiveFormat}`;
     if (!existingNames.has(alt.toLowerCase())) {
       return alt;
     }
-    idx += 1;
   }
+  throw new Error(`Too many output collisions for ${sourceName}`);
 }
 
 /** Exact 4-level E-Ink grayscale quantization (0, 85, 170, 255) preserving alpha. */
@@ -204,9 +241,15 @@ export function simulateArchiveConversion(
   const flattenedPreview: string[] = [];
 
   const usedFinalLower = new Set<string>();
+  const keptNonImages: string[] = [];
+  let comicinfoPreserved = 0;
   for (const entry of item.entries) {
-    if (!isOsJunkEntry(entry.path) && !isConvertibleImage(entry.path) && !opts.removeOsJunk) {
-      usedFinalLower.add(entry.path.replace(/\\/g, '/').toLowerCase());
+    if (isOsJunkEntry(entry.path) || isConvertibleImage(entry.path)) continue;
+    if (!opts.removeOsJunk || isComicInfoEntry(entry.path)) {
+      const normalized = entry.path.replace(/\\/g, '/');
+      usedFinalLower.add(
+        (opts.flattenToRoot ? entryFileName(normalized) : normalized).toLowerCase(),
+      );
     }
   }
   const outputExt = opts.format === 'jpeg' ? 'jpg' : opts.format;
@@ -221,6 +264,14 @@ export function simulateArchiveConversion(
       continue;
     }
     if (!isConvertibleImage(entry.path)) {
+      if (isComicInfoEntry(entry.path)) {
+        comicinfoPreserved += 1;
+        const normalized = entry.path.replace(/\\/g, '/');
+        if (opts.flattenToRoot && isInSubfolder(normalized)) flattened += 1;
+        keptNonImages.push(opts.flattenToRoot ? entryFileName(normalized) : normalized);
+        newBytes += Math.round(entry.bytes * 0.72);
+        continue;
+      }
       if (opts.removeOsJunk) {
         nonImagesRemoved += 1;
         continue;
@@ -247,15 +298,18 @@ export function simulateArchiveConversion(
         usedFinalLower.add(first.toLowerCase());
         flattenedPreview.push(first);
       } else {
-        let counter = 1;
-        while (true) {
+        let assigned = false;
+        for (let counter = 1; counter <= MAX_COLLISION_ATTEMPTS; counter += 1) {
           const alt = `${dirPrefix}/${stem}_${counter}.${outputExt}`;
           if (!usedFinalLower.has(alt.toLowerCase())) {
             usedFinalLower.add(alt.toLowerCase());
             flattenedPreview.push(alt);
+            assigned = true;
             break;
           }
-          counter += 1;
+        }
+        if (!assigned) {
+          throw new Error(`Too many filename collisions for ${first}`);
         }
       }
     } else {
@@ -289,16 +343,26 @@ export function simulateArchiveConversion(
     newBytes += Math.max(4096, Math.round(entry.bytes * pixelFactor * codecFactor * zipFactor));
   }
 
+  flattenedPreview.push(...keptNonImages);
+  flattenedPreview.sort(naturalCmp);
+
   const outputName = nonDestructiveOutputName(item.name, opts.archiveFormat, existingOutputs);
   const details: Array<[string, string]> = [];
   let issues = 0;
+  if (comicinfoPreserved > 0) {
+    details.push(['ComicInfo.xml', 'preserved']);
+  }
   if (images === 0) {
     issues = 1;
     details.push(['warning', 'No convertible image pages found in archive']);
   }
   const cbrZipFallback = opts.archiveFormat === 'cbr';
   if (cbrZipFallback) {
-    details.push(['container', 'ZIP DEFLATE-9 (.cbr extension, no system rar)']);
+    details.push(['container', 'ZIP (Stored pages, DEFLATE-9 text/XML; .cbr extension, no system rar)']);
+  } else if (opts.archiveFormat === 'cb7') {
+    details.push(['container', '7z (LZMA2 via pure-Rust sevenz-rust2)']);
+  } else if (opts.archiveFormat === 'cbt') {
+    details.push(['container', 'tar (GNU header, mode 0644, mtime 0)']);
   }
 
   return {
@@ -335,10 +399,11 @@ export function formatCompactLogLine(
   if (scrubbed > 0) parts.push(`${scrubbed} junk scrubbed`);
   if (stats.grayscale > 0) parts.push(`${stats.grayscale} grayscale`);
   if (stats.issues > 0) parts.push(`${stats.issues} issues`);
+  const hasIssues = stats.issues > 0;
   return {
     id: `${fileName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    kind: stats.issues > 0 ? 'error' : 'success',
-    text: `✓ ${fileName}: ${sizeSpan} · ${parts.join(', ')}`,
+    kind: hasIssues ? 'warning' : 'success',
+    text: `${hasIssues ? '⚠' : '✓'} ${fileName}: ${sizeSpan} · ${parts.join(', ')}`,
     boldSpan: sizeSpan,
   };
 }

@@ -6,6 +6,7 @@ import {
   formatCompactLogLine,
   isOsJunkEntry,
   isSupportedComic,
+  naturalCmp,
   nonDestructiveOutputName,
   quantizeEInkGrayscale,
   simulateArchiveConversion,
@@ -49,7 +50,7 @@ test('4-level E-Ink grayscale quantizes to 0, 85, 170, 255', () => {
   assert.equal(quantizeEInkGrayscale(250, 250, 250), 255);
 });
 
-test('simulateArchiveConversion flattens, scrubs junk, and formats summary', () => {
+test('simulateArchiveConversion flattens, scrubs junk, preserves ComicInfo.xml, and formats summary', () => {
   const item = DEMO_COMICS[0];
   const res = simulateArchiveConversion(
     item,
@@ -68,13 +69,18 @@ test('simulateArchiveConversion flattens, scrubs junk, and formats summary', () 
   );
   assert.equal(res.stats.images, 7);
   assert.equal(res.stats.osJunkRemoved, 2);
-  assert.equal(res.stats.nonImagesRemoved, 1);
-  assert.equal(res.stats.flattened, 7);
+  assert.equal(res.stats.nonImagesRemoved, 0);
+  assert.equal(res.stats.flattened, 8);
   assert.equal(res.stats.resized, 7);
   assert.ok(res.newBytes < item.origBytes);
   assert.equal(res.flattenedPreview.includes('01_1.jpg'), true);
+  assert.equal(res.flattenedPreview.includes('ComicInfo.xml'), true);
+  assert.ok(
+    res.stats.details.some(([k, v]) => k === 'ComicInfo.xml' && v === 'preserved'),
+  );
 
   const line = formatCompactLogLine(item.name, item.origBytes, res.newBytes, res.stats, 'jpeg');
+  assert.equal(line.kind, 'success');
   assert.ok(line.text.includes('Harbor_Tales_01.cbz'));
   assert.ok(line.text.includes('junk scrubbed'));
 
@@ -82,14 +88,70 @@ test('simulateArchiveConversion flattens, scrubs junk, and formats summary', () 
   assert.equal(summary.text, '2 out of 2 successfully converted - Saved 12.00 MB (60.0%)');
 });
 
-test('isSupportedComic matches .cbz/.cbr/.cb7/.cbt case-insensitively', () => {
+test('isSupportedComic matches .cbz/.cbr/.cb7/.cbt case-insensitively and requires a stem', () => {
   assert.equal(isSupportedComic('issue.CBZ'), true);
   assert.equal(isSupportedComic('issue.cbr'), true);
   assert.equal(isSupportedComic('issue.cb7'), true);
   assert.equal(isSupportedComic('issue.CBT'), true);
+  assert.equal(isSupportedComic('.cbz'), false);
+  assert.equal(isSupportedComic('/path/.cbr'), false);
   assert.equal(isSupportedComic('book.epub'), false);
   assert.equal(isSupportedComic('archive.7z'), false);
   assert.equal(isSupportedComic('archive.tar'), false);
+});
+
+test('naturalCmp orders numeric page segments naturally', () => {
+  const pages = ['10.jpg', '2.jpg', '1.jpg', '02.jpg', 'ComicInfo.xml'];
+  pages.sort(naturalCmp);
+  assert.deepEqual(pages, ['1.jpg', '2.jpg', '02.jpg', '10.jpg', 'ComicInfo.xml']);
+});
+
+test('cb7/cbt container details and warning summary styling match Rust', () => {
+  const item = {
+    id: 'empty',
+    name: 'empty.cb7',
+    sourcePath: '~/Comics/empty.cb7',
+    origBytes: 1000,
+    format: 'cb7' as const,
+    entries: [{ path: 'notes.txt', bytes: 500 }],
+  };
+  const cb7Res = simulateArchiveConversion(
+    item,
+    {
+      format: 'jpeg',
+      archiveFormat: 'cb7',
+      quality: 80,
+      lossless: false,
+      maxWidth: 800,
+      maxHeight: 1280,
+      removeOsJunk: true,
+      flattenToRoot: true,
+      grayscale: false,
+    },
+    new Set(),
+  );
+  assert.equal(cb7Res.stats.issues, 1);
+  assert.ok(cb7Res.stats.details.some(([k, v]) => k === 'container' && v.includes('sevenz-rust2')));
+  const warnLine = formatCompactLogLine(item.name, item.origBytes, cb7Res.newBytes, cb7Res.stats, 'jpeg');
+  assert.equal(warnLine.kind, 'warning');
+  assert.ok(warnLine.text.startsWith('⚠ '));
+
+  const cbtRes = simulateArchiveConversion(
+    { ...item, name: 'empty.cbt', format: 'cbt' },
+    {
+      format: 'jpeg',
+      archiveFormat: 'cbt',
+      quality: 80,
+      lossless: false,
+      maxWidth: 800,
+      maxHeight: 1280,
+      removeOsJunk: true,
+      flattenToRoot: true,
+      grayscale: false,
+    },
+    new Set(),
+  );
+  assert.ok(cbtRes.stats.details.some(([k, v]) => k === 'container' && v.includes('GNU header')));
 });
 
 test('cross-extension filename collisions stay unique after format conversion', () => {

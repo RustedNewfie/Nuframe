@@ -382,3 +382,18 @@ fn pipeline_converts_cb7_to_cbz_and_cbt_to_cb7() {
         .collect();
     assert!(names.iter().any(|n| n == "002.jpg"));
 }
+
+#[test]
+fn cbt_round_trips_long_filenames_with_gnu_header() {
+    let tmp = TempDir::new().unwrap();
+    let long_dir = format!("series_{}", "a".repeat(120));
+    let long_file = format!("chapter_{}_page_001.jpg", "b".repeat(120));
+    let rel_path = format!("{long_dir}/{long_file}");
+    assert!(rel_path.len() > 255);
+    let entries = vec![(rel_path.clone(), vec![0xFF, 0xD8, 9, 8, 7], false)];
+    let dest = tmp.path().join("long_names.cbt");
+    let fallback = write_comic_archive(&dest, &entries, ArchiveFormat::Cbt).unwrap();
+    assert!(!fallback);
+    let read = read_comic_entries(&dest).unwrap();
+    assert_eq!(file_entries(&read), file_entries(&entries));
+}

@@ -146,10 +146,23 @@ impl NuframeError {
             Self::Cancelled => (ex.err_cancelled, Vec::new()),
             Self::Generic { detail } => (ex.err_generic, vec![("{detail}", detail.clone())]),
         };
-        let mut out = template.to_string();
-        for (key, value) in subs {
-            out = out.replace(key, &value);
+        let mut out = String::with_capacity(template.len());
+        let mut rest = template;
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let after_open = &rest[open..];
+            if let Some(close) = after_open.find('}') {
+                let token = &after_open[..=close];
+                if let Some((_, value)) = subs.iter().find(|(k, _)| *k == token) {
+                    out.push_str(value);
+                    rest = &after_open[close + 1..];
+                    continue;
+                }
+            }
+            out.push('{');
+            rest = &after_open[1..];
         }
+        out.push_str(rest);
         out
     }
 

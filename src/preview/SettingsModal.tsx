@@ -39,7 +39,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
       language: draftLang,
       theme: draftTheme,
     });
-    setStatusMsg('Default settings saved persistently.');
+    setStatusMsg(tr.status_settings_saved);
   };
 
   const handleReset = () => {
@@ -47,7 +47,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
     setDraftHeight(String(DEFAULT_PREFS.maxHeight));
     setDraftLang(DEFAULT_PREFS.language);
     setDraftTheme(DEFAULT_PREFS.theme);
-    setStatusMsg('Defaults restored. Click Save defaults to persist.');
+    setStatusMsg(tr.status_settings_reset);
   };
 
   return (

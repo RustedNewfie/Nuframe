@@ -1,9 +1,10 @@
-# Fuzz targets (NR-14)
+# Fuzz targets (NR-14 / NA-15)
 
-`cargo-fuzz` targets for the archive path predicate, the capped ZIP
-reader, and the bounded image decoder. They live in a separate workspace
-so normal CI (`cargo check/test/clippy --locked --all-targets`, stable
-Rust 1.95) never builds them.
+`cargo-fuzz` targets for the archive path predicate, the capped ZIP/7z/tar
+readers, the `unrar`/`bsdtar` listing parsers, the bounded image decoder, and
+the PNG/WebP/TIFF/GIF header scanners. They live in a separate workspace so
+normal CI (`cargo check/test/clippy --locked --all-targets`, stable Rust 1.95)
+never builds them.
 
 Run locally with a nightly toolchain:
 
@@ -11,7 +12,11 @@ Run locally with a nightly toolchain:
 cargo install cargo-fuzz
 cargo +nightly fuzz run path_predicate
 cargo +nightly fuzz run zip_reader
+cargo +nightly fuzz run sevenz_reader
+cargo +nightly fuzz run tar_reader
+cargo +nightly fuzz run rar_listing
 cargo +nightly fuzz run image_decode
+cargo +nightly fuzz run image_headers
 ```
 
 Coverage is measured informationally in CI (`cargo llvm-cov`, job

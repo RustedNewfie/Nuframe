@@ -6,48 +6,60 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-24
+
+### Added
+- Four new `cargo-fuzz` targets in `fuzz/` (`sevenz_reader`, `tar_reader`, `rar_listing`, `image_headers`), bringing the separate nightly-only fuzz workspace to 7 targets (`NA-15`).
+- New regression tests: `NA-04` overflowing PNG/WebP/TIFF header bounds, `NA-05` `bsdtar` mode-only link detection, `NA-06` dynamic work-stealing progress determinism, `NA-07` single-pass error placeholder substitution, `NA-12` GNU tar long-filename `.cbt` round-trip, `NA-14` `LogKind::Warning` WCAG contrast, and expanded web-preview tests (`81` Rust `#[test]` functions across 10 files, `2` ignored; `10` preview tests).
+
 ### Changed
-- Linux CI jobs run a slim test suite again: `cargo test --locked --release` after the AppImage build (reusing the warm shared-key cache instead of a cold debug compile), covering 8 of 10 integration-test files (57 of 76 tests: types, i18n, archive, imaging, pipeline, app, audit Wave 3, CB7/CBT). The heaviest files — `corpus_tests` (bundled-archive end-to-end) and `audit_wave2_tests` (proptest dev-dependency tree, RAR fixtures) — remain macOS/Windows-only, as do clippy/check.
+- Bumped version to 0.0.4 across Cargo/package manifests, `package-lock.json`, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
+- Linux CI jobs run a slim test suite (`cargo test --locked --release` after the AppImage build), covering 8 of 10 integration-test files (58 of 81 tests: types, i18n, archive, imaging, pipeline, app, audit Wave 3, CB7/CBT); `corpus_tests` and `audit_wave2_tests` remain macOS/Windows-only, as do clippy/check.
+- Upgraded locked `esbuild` from `0.27.7` to `0.28.2` in `package-lock.json` (`npm audit --audit-level=low`: 0 vulnerabilities) and removed the stray duplicate `bun.lock` (`NA-02`).
+- Replaced static worker chunks in `src/imaging.rs` with dynamic `AtomicUsize` work-stealing and prompt `aborted` stop on worker panic; worker panics now return `NuframeError::Generic` instead of `Cancelled` (`NA-06`).
+- Switched `build_tar_tempfile` to `tar::Header::new_gnu()` so `.cbt` archives preserve paths longer than 100/255 bytes (`NA-12`).
+- Improved performance: zero-allocation `natural_cmp`, direct gray8/RGB8/RGBA8 PNG encoding in `encode_image`, and `HashSet`-backed `O(N)` deduplication in `NuframeApp::add_paths` (`NA-13`).
+- Added `LogKind::Warning` with WCAG AAA contrast (light 7.09:1, dark 12.58:1) for partial-issue results and mid-batch dropped files, wired `labelled_by` on format/archive/W/H controls, added filename-scoped remove tooltips, and used committed `self.lang` for Settings validation errors (`NA-14`).
+- Updated Linux `.desktop` entry (`application/x-cb7;application/x-cbt;`), `index.html`, `AboutModal.tsx`, `rustFiles.ts`, `i18n.ts`, `localesA.ts`/`localesB.ts`, and all `.md` documentation to accurately cover CBZ/CBR/CB7/CBT and current behavior (`NA-10`).
+- Removed unused scaffold images (`src/assets/images/nuframe_*.jpg`, ~935 KB) (`NA-18`).
+- Migrated preview preferences key to `nuframe_prefs_v0_0_4` (with fallback read from `nuframe_prefs_v0_0_1`), initialized preview formats from saved prefs, and replaced the remaining inline track background style with Tailwind classes (`NA-19`).
+- Reused SHA-pinned `Swatinem/rust-cache` in `cargo-audit` and `coverage` CI jobs, added missing-value guard for `build-appimage.sh --arch`, tightened `check-version-sync.sh` checks (`SKILL.md`, `metainfo.xml`, `AboutModal.tsx`, `NuframePreview.tsx`), verified regular-file metadata in `src/pipeline.rs` (`NA-17`), escaped DMG volume names in `build-universal.sh`, and guarded regex matches in `build-windows.ps1` (`NA-20`).
+- Removed dead filler lines and marked `generated_rar4_rar5_fixtures_extract_when_tool_available` `#[ignore = "requires system unrar or bsdtar"]` in `tests/audit_wave2_tests.rs` (`NA-16`).
+
+### Fixed
+- Guarded PNG/WebP chunk length arithmetic and TIFF IFD offset/entry-count math with `checked_add`/`checked_mul` in `src/imaging.rs` to prevent integer overflow on crafted headers (`NA-04`).
+- Updated `parse_bsdtar_listing` to split `" -> "` / `" link to "` only when the mode starts with `l` or `h`, avoiding false rejection of regular comic filenames (`NA-05`).
+- Replaced sequential `str::replace` in `NuframeError::localized` with a single-pass `{token}` scanner so attacker/filename values containing placeholders are never re-scanned (`NA-07`).
+- Brought the web preview engine into parity with Rust: preserved `ComicInfo.xml` when scrubbing junk, added `naturalCmp`, rejected bare `".cbz"` stems in `isSupportedComic`, bounded collision retry loops, emitted warning kind/`⚠` when `stats.issues > 0`, and reported accurate `.cb7`/`.cbt`/`.cbr` container details (`NA-08`).
+- Guarded native macOS menu `OpenComics`/`Settings` actions with `if !running` so they respect the batch lock (`NA-09`).
+- Hardened `run_with_timeout` in `src/archive.rs` with `/bin/kill` fallback, updated comments, and joined stdout/stderr reader threads on successful completion (`NA-11`).
+- Switched `read_sevenz_entries_with_limits_filtered` total-size tracking from `saturating_add` to `checked_add` (`NA-12`).
+- Made `.github/workflows/release.yml` fail immediately if extracted `release-notes.md` is empty (`NA-03`).
+
+### Notes
+- `Cargo.lock` is not present in this checkout and could not be generated in the build container (no `cargo`/`rustc`); run `cargo generate-lockfile` (or `cargo check`) locally with Rust 1.95+ before running `--locked` CI/releases (`NA-01`).
 
 ## [0.0.3] - Unreleased
 
 ### Added
 - CB7 (7z) and CBT (tar) as input and output formats alongside CBZ/CBR: magic-byte container detection (ZIP → 7z → tar ustar, extension fallback incl. v7 tar), pure-Rust `sevenz-rust2` and `tar` readers/writers with the same entry/total/count caps, NR-06 name pre-filter, unsafe-path and link-entry rejection, and atomic noclobber writes as ZIP/RAR. Encrypted 7z archives fail with a clean error. GUI file filter and format selector, 44-language strings, and the web preview cover all four formats; 10 new integration tests in `tests/cb7_cbt_tests.rs`.
 
-
 ### Changed
+- Bumped version to 0.0.3 across Cargo/package manifests and lockfiles, installer metadata, documentation, web preview, and the DMG background.
 - Audit Wave 3 (NR-06/10/17): OS-junk and non-image entries are filtered by name before their bytes are read (ZIP and extracted RAR alike), so junk payloads never enter RAM or count against archive caps while scrub statistics still count them; grayscale/JPEG/WebP encoding avoids forced RGBA copies for already-RGB/RGBA/luma pages. Page conversion runs on a bounded worker pool (≤4 workers, steered down for very large pages by a 256 MiB in-flight budget) with deterministic output — target names, warnings, and statistics are applied in original page order regardless of completion order. Rust↔preview parity tests pin the 44 language codes and default dimensions across `src/i18n` and `src/preview`, and the console log is capped at 2,000 lines.
 
 ### Fixed
 - Linux aarch64 CI/release jobs now run on `ubuntu-22.04-arm` (matching Nuflow/Nufolio, AppImage glibc floor 2.35) and share the Rust build cache between CI and release via `shared-key: linux-${{ matrix.arch }}` with `cache-on-failure: true`, so a timed-out cold run still seeds the cache for the next attempt. Linux gates are slimmed: CI and release Linux jobs build only the AppImage (plus `cargo fmt --check` once on x86_64 in CI), with `cargo test`/clippy/check gating on the macOS and Windows jobs instead, and Linux jobs cap at `timeout-minutes: 40`. Previously the release job always started cold and repeatedly lost its runner (~48–52 min) during the fmt/check/test/clippy triple-pass compile.
 - macOS menu accelerators compile against muda 0.22.3 (`Accelerator::new` takes `Modifiers` directly; `SUPER` replaced by `META`).
 - Audit Wave 2 (NR-01/05/07/08/11/14): RAR extraction is bounded before it starts — `unrar lt`/`bsdtar -tvf` listings are checked for entry count, per-entry/total uncompressed size, unsafe paths, and link entries before any byte is extracted; listing/extraction/`rar` staging run under wall-clock timeouts with kill-on-expiry; extracted files are canonical-path verified inside the temp dir and hard links are rejected. Corrupt pages are skipped and reported as localized warnings instead of aborting the archive (failure only when zero pages convert). EXIF orientation is applied, animated GIF/PNG/WebP and multi-page TIFF convert from the first frame/page with a warning, and dropped ICC profiles are reported (pixels treated as sRGB). Cancel is checked per page, mutating controls lock during a batch, progress shows archive + page counts, and the worker thread is joined. Core errors are typed (`NuframeError`) and rendered in all 44 languages. Added `proptest` property tests (path predicate, natural sort), generated stored RAR4/RAR5 fixtures (extracted when a system `unrar`/`bsdtar` exists), `fuzz/` cargo-fuzz targets (path predicate, ZIP reader, image decoder; separate workspace, nightly-only), and an informational coverage CI job.
-
-### Fixed
 - Audit Wave 1 (NR-02/03/04/09/12/13/15/16): zero-page archives now fail without writing an empty output; pages use natural numeric ordering (`2.jpg` before `10.jpg`); `ComicInfo.xml` is preserved at the root by default; ZIP entries store already-compressed JPEG/WebP/PNG pages (DEFLATE-9 kept for text/XML) and PNG uses Best compression with gray8/LA8/RGB8 when alpha allows; the output folder is shown with a reset-to-source control, queue items can be removed individually, and queue dedup is canonical (44-language strings); GitHub Actions are SHA-pinned, CI declares `permissions: contents: read` and runs `cargo audit`/`npm audit`; duplicate/case-variant entries are deduped in all modes and Windows reserved/ADS/trailing-dot names are rejected; disabled/success text meets WCAG AA 4.5:1 contrast and dimension/quality controls are label-associated for AccessKit.
-
-### Changed
-- Bumped version to 0.0.3 across Cargo/package manifests and lockfiles, installer metadata, documentation, web preview, and the DMG background.
-- Tightened `.github/workflows/ci.yml` preview CI to require `package-lock.json` (`npm ci` only) and run both `src/preview/nuframeEngine.test.ts` and `src/preview/i18n.test.ts` with `npx --no-install` (NF-16).
-- Added 5 Rust regression tests covering `ensure_trailing_separator`, `copy_file_noclobber` error cleanup, isolated `bsdtar` fallback extraction, Linux `XDG_CONFIG_HOME` validation, and atomic Settings save commit (38 Rust `#[test]` functions across 7 files) (NF-17, NF-18, NF-20, NF-21).
-
-### Fixed
-- Applied `cargo fmt` (dialogs, archive, archive/types tests) and collapsed a nested `if` in the Settings dialog (`clippy::collapsible_if`) so fmt/clippy CI gates pass.
-- Synced `Cargo.lock` root package version to 0.0.2 and applied `cargo fmt` so `check-version-sync.sh` and CI pass.
-- Fixed `tests/app_tests.rs` console layout assertion to index `job.text` with `usize` byte offsets (`byte_range.start.0..byte_range.end.0`) instead of `Range<ByteIndex>`, which did not compile.
-- Translated the Maltese Settings label to "Is-Settings" in Rust and web preview so the menu localization test passes for all 44 languages.
-- Hardened `rar`/`unrar`/`bsdtar` execution in `src/archive.rs` with `Stdio::null()`, `-p-` and trailing destination separator for `unrar`, and a fresh temporary directory on `bsdtar` fallback so partial failed extractions are never collected (NF-17).
-- Bounded `non_destructive_output_path` to `MAX_NOCLOBBER_ATTEMPTS`, called `sync_all()` on temporary ZIP archives before persist, and extracted `copy_file_noclobber` with `sync_all()` and automatic cleanup of partial files on error (NF-18).
-- Fixed `scripts/build-universal.sh` to scale `icon_512x512@2x.png` to `1024×1024` via `sips` and apply Finder DMG layout (`.DS_Store` background picture, window bounds, and icon positions aligned to `assets/dmg_background.png`) with safe unmount cleanup via `EXIT` trap (NF-19).
-- Ignored empty or relative `XDG_CONFIG_HOME` values in Linux `resolve_settings_path` via `resolve_settings_path_linux`, falling back to `$HOME/.config/nuframe/settings.cfg` (NF-20).
-- Updated Settings Save (`src/app/mod.rs`, `src/app/dialogs.rs`) to validate and persist `settings.cfg` via `save_and_commit_settings` before mutating live app state, visuals, or native menu, and made **Reset defaults** also reset the draft language (NF-21).
 
 ## [0.0.2] - 2026-12-22
 
 ### Added
 - Background batch worker thread in the desktop GUI (`std::thread`, `mpsc`, `AtomicBool`) with live progress bar and **Cancel** button so Preview/Convert never freezes the UI thread (NF-09).
 - Atomic `write_comic_archive_noclobber` persistence and explicit decompression/image-decoding safety limits (`MAX_ENTRY_BYTES`, `MAX_ARCHIVE_BYTES`, `MAX_ARCHIVE_ENTRIES`, `MAX_IMAGE_WIDTH`, `MAX_IMAGE_HEIGHT`, `MAX_IMAGE_ALLOC_BYTES`) (NF-04, NF-05).
-- Expanded Rust & web-preview regression tests (33 Rust `#[test]` functions across 7 files, 8 Node preview tests): cross-extension filename collisions, non-default toggles, corrupt archives/images, noclobber sequential suffixes, path traversal & size caps, Unix symlink rejection, `save_prefs`/`load_prefs` I/O & atomic overwrite, `persist_prefs` validation errors, `MenuLabels` localization, `build_console_layout_job` colors/bold/UTF-8 safety, full 44-language coverage, PNG/Lossless WebP alpha + 4-level grayscale exactness, JPEG white-compositing on corpus, and `.webp` output extension checks (NF-14, NF-10, NF-11, NF-12, NF-13).
+- Expanded Rust & web-preview regression tests (33 Rust `#[test]` functions across 7 files, 8 Node preview tests; +5 Rust tests from NF-17–NF-21): cross-extension filename collisions, non-default toggles, corrupt archives/images, noclobber sequential suffixes, path traversal & size caps, Unix symlink rejection, `save_prefs`/`load_prefs` I/O & atomic overwrite, `persist_prefs` validation errors, `MenuLabels` localization, `build_console_layout_job` colors/bold/UTF-8 safety, full 44-language coverage, PNG/Lossless WebP alpha + 4-level grayscale exactness, JPEG white-compositing on corpus, and `.webp` output extension checks (NF-14, NF-10, NF-11, NF-12, NF-13).
 - Wired the native macOS `muda` menu bar (`src/menu.rs`) into `NuframeApp` with `MenuLabels::for_language`, `install_native_menu_localized`, and live `NativeMenu::update_language` refresh on language changes (NF-10).
 - Complete 44-language translations across all UI controls, tooltips, theme/appearance labels, menu labels, Cancel/batch status messages, and batch summary formatting in both Rust (`src/i18n/locales_a.rs`, `src/i18n/locales_b.rs`) and web preview (`src/preview/localesA.ts`, `src/preview/localesB.ts`) (NF-13).
 
@@ -58,6 +70,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `scripts/check-version-sync.sh` now fails if `Cargo.lock` or `package-lock.json` is missing instead of silently skipping; generated and verified `package-lock.json` (NF-01).
 - `scripts/build-windows.ps1` now searches both default Inno Setup 6 `Program Files` paths, verifies `$LASTEXITCODE` on `cargo build` and `ISCC.exe`, and supports `-RequireInstaller`; CI resolves the script path before `Parser::ParseFile` and CI/release invoke the script without a nested `pwsh` call (NF-07).
 - `tests/corpus_tests.rs::optional_external_corpus_dir_dry_run` is now marked `#[ignore]` so regular test runs do not silently pass it as a no-op (NF-14).
+- Tightened `.github/workflows/ci.yml` preview CI to require `package-lock.json` (`npm ci` only) and run both `src/preview/nuframeEngine.test.ts` and `src/preview/i18n.test.ts` with `npx --no-install` (NF-16).
 - Corrected `SKILL.md` verification commands to use `--locked` (matching README and CI) and documented the enabled GitHub repository settings and branch protection instead of conditional setup notes.
 
 ### Fixed
@@ -65,6 +78,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Hardened external `rar`/`unrar`/`bsdtar` handling in `src/archive.rs`: absolutized output paths so relative destinations no longer vanish into `TempDir`, replaced CLI file arg lists with `@listfile` (avoiding `ARG_MAX` and newline injection), staged `.rar` output before noclobber persistence, propagated real `rar` errors instead of swallowing them, added `--` and `--no-same-owner`/`--no-same-permissions` guards, captured stderr, and rejected symlinks/unsafe paths during extraction (NF-03).
 - Replaced `tmp.persist(dest)` with atomic `persist_noclobber` retry loops (`-1`, `-2`, …) and hard-link / `create_new(true)` fallback to eliminate TOCTOU overwrites (NF-05).
 - Pinned `appimagetool` in `scripts/build-appimage.sh` to release `1.9.1` with SHA-256 verification and added host-architecture mismatch validation (NF-06).
+- Applied `cargo fmt` (dialogs, archive, archive/types tests) and collapsed a nested `if` in the Settings dialog (`clippy::collapsible_if`) so fmt/clippy CI gates pass.
+- Synced `Cargo.lock` root package version to 0.0.2 and applied `cargo fmt` so `check-version-sync.sh` and CI pass.
+- Fixed `tests/app_tests.rs` console layout assertion to index `job.text` with `usize` byte offsets (`byte_range.start.0..byte_range.end.0`) instead of `Range<ByteIndex>`, which did not compile.
+- Translated the Maltese Settings label to "Is-Settings" in Rust and web preview so the menu localization test passes for all 44 languages.
+- Hardened `rar`/`unrar`/`bsdtar` execution in `src/archive.rs` with `Stdio::null()`, `-p-` and trailing destination separator for `unrar`, and a fresh temporary directory on `bsdtar` fallback so partial failed extractions are never collected (NF-17).
+- Bounded `non_destructive_output_path` to `MAX_NOCLOBBER_ATTEMPTS`, called `sync_all()` on temporary ZIP archives before persist, and extracted `copy_file_noclobber` with `sync_all()` and automatic cleanup of partial files on error (NF-18).
+- Fixed `scripts/build-universal.sh` to scale `icon_512x512@2x.png` to `1024×1024` via `sips` and apply Finder DMG layout (`.DS_Store` background picture, window bounds, and icon positions aligned to `assets/dmg_background.png`) with safe unmount cleanup via `EXIT` trap (NF-19).
+- Ignored empty or relative `XDG_CONFIG_HOME` values in Linux `resolve_settings_path` via `resolve_settings_path_linux`, falling back to `$HOME/.config/nuframe/settings.cfg` (NF-20).
+- Updated Settings Save (`src/app/mod.rs`, `src/app/dialogs.rs`) to validate and persist `settings.cfg` via `save_and_commit_settings` before mutating live app state, visuals, or native menu, and made **Reset defaults** also reset the draft language (NF-21).
 
 ## [0.0.1] - 2026-12-22
 

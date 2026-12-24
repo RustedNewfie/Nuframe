@@ -199,7 +199,12 @@ fn text_colors_meet_wcag_aa_contrast() {
         } else {
             egui::Color32::WHITE
         };
-        for kind in [LogKind::Success, LogKind::Error, LogKind::Info] {
+        for kind in [
+            LogKind::Success,
+            LogKind::Warning,
+            LogKind::Error,
+            LogKind::Info,
+        ] {
             assert!(
                 ratio(log_line_color(kind, dark), bg) >= 4.5,
                 "{kind:?} dark={dark}"

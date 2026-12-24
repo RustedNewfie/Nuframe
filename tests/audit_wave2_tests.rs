@@ -13,10 +13,7 @@ use nuframe_comic_optimizer::{
     pipeline::process_comic_with_progress,
     types::{is_safe_archive_path, validate_dimensions, Settings, Stats},
 };
-use std::{
-    io::Write,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::sync::atomic::AtomicBool;
 use tempfile::TempDir;
 
 fn jpeg_bytes(w: u32, h: u32) -> Vec<u8> {
@@ -407,7 +404,6 @@ fn cancel_and_progress_are_per_page() {
     .unwrap();
     assert_eq!(*seen.lock().unwrap(), vec![(1, 3), (2, 3), (3, 3)]);
     assert_eq!(stats.images, 3);
-    let _ = Ordering::Relaxed;
 }
 
 // ---------- NR-11: typed errors localized in all 44 languages ----------
@@ -622,6 +618,7 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 #[test]
+#[ignore = "requires system unrar or bsdtar"]
 fn generated_rar4_rar5_fixtures_extract_when_tool_available() {
     let page = jpeg_bytes(16, 16);
     for (label, bytes) in [
@@ -638,8 +635,6 @@ fn generated_rar4_rar5_fixtures_extract_when_tool_available() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join(format!("{label}.cbr"));
         std::fs::write(&path, &bytes).unwrap();
-        // Real extraction requires a system unrar/bsdtar (NR-14); when
-        // neither exists the fixture structure above is all we can check.
         let has_tool = ["unrar", "bsdtar"].iter().any(|bin| {
             std::process::Command::new(bin)
                 .arg("--version")
@@ -655,5 +650,94 @@ fn generated_rar4_rar5_fixtures_extract_when_tool_available() {
             assert_eq!(entries[0].1, page, "{label} page bytes");
         }
     }
-    let _ = std::io::stdout().flush();
+}
+
+#[test]
+fn parse_bsdtar_listing_only_flags_links_by_mode() {
+    let listing = "\
+-rw-r--r--  0 user  group       100 Jan  1  2020 vol1 -> vol2.jpg
+-rw-r--r--  0 user  group       200 Jan  1  2020 a link to b.jpg
+lrwxrwxrwx  0 user  group         0 Jan  1  2020 sym.jpg -> /etc/passwd
+hrw-r--r--  0 user  group         0 Jan  1  2020 hard.jpg link to target.jpg
+";
+    let listed = parse_bsdtar_listing(listing);
+    assert_eq!(listed.len(), 4, "{listed:?}");
+    assert!(!listed[0].is_link);
+    assert_eq!(listed[0].name, "vol1 -> vol2.jpg");
+    assert!(!listed[1].is_link);
+    assert_eq!(listed[1].name, "a link to b.jpg");
+    assert!(listed[2].is_link);
+    assert_eq!(listed[2].name, "sym.jpg");
+    assert!(listed[3].is_link);
+    assert_eq!(listed[3].name, "hard.jpg");
+}
+
+#[test]
+fn image_header_scanners_handle_overflowing_chunk_lengths() {
+    // PNG with u32::MAX chunk length (must not overflow pos + len + 12).
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&u32::MAX.to_be_bytes());
+    png.extend_from_slice(b"XXXX");
+    assert!(!is_animated_image(&png));
+
+    // WebP with u32::MAX chunk length (must not overflow len + (len % 2) + 8).
+    let mut webp = b"RIFF\x10\0\0\0WEBPVP8X".to_vec();
+    webp.extend_from_slice(&u32::MAX.to_le_bytes());
+    webp.extend_from_slice(&[0u8; 8]);
+    assert!(!is_animated_image(&webp));
+
+    // TIFF with crafted huge IFD offset and huge entry count.
+    let mut tiff = b"II*\0".to_vec();
+    tiff.extend_from_slice(&(u32::MAX - 1).to_le_bytes());
+    assert_eq!(tiff_page_count(&tiff), 0);
+
+    let mut tiff_huge_count = b"II*\0\x08\0\0\0".to_vec();
+    tiff_huge_count.extend_from_slice(&u16::MAX.to_le_bytes());
+    assert_eq!(tiff_page_count(&tiff_huge_count), 1);
+}
+
+#[test]
+fn localized_error_replaces_placeholders_in_single_pass() {
+    let err = NuframeError::EntryTooLarge {
+        name: "{limit}".into(),
+        limit: 42,
+    };
+    let text = err.localized(Language::En);
+    assert!(
+        text.contains("{limit}") && text.contains("42"),
+        "expected literal {{limit}} and 42 in {text:?}"
+    );
+    let rar = NuframeError::RarExtractFailed {
+        path: "{detail}".into(),
+        detail: "boom".into(),
+    };
+    let rar_text = rar.localized(Language::En);
+    assert!(
+        rar_text.contains("{detail}") && rar_text.contains("boom"),
+        "expected literal {{detail}} and boom in {rar_text:?}"
+    );
+}
+
+#[test]
+fn dynamic_work_stealing_reports_monotonic_progress_on_mixed_sizes() {
+    let mut entries: Vec<_> = (1..=6u32)
+        .map(|i| (format!("00{i}.jpg"), jpeg_bytes(i * 12, i * 16), false))
+        .collect();
+    let seen = std::sync::Mutex::new(Vec::new());
+    let report = |done: usize, total: usize| seen.lock().unwrap().push((done, total));
+    let mut stats = Stats::default();
+    convert_image_entries_with_progress(
+        &mut entries,
+        Settings::default(),
+        &mut stats,
+        Some(&AtomicBool::new(false)),
+        Some(&report),
+    )
+    .unwrap();
+    let progress = seen.into_inner().unwrap();
+    assert_eq!(
+        progress,
+        vec![(1, 6), (2, 6), (3, 6), (4, 6), (5, 6), (6, 6)]
+    );
+    assert_eq!(stats.images, 6);
 }

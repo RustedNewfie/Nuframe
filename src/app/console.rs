@@ -9,6 +9,7 @@ use std::path::Path;
 pub enum LogKind {
     Info,
     Success,
+    Warning,
     Error,
 }
 
@@ -146,6 +147,8 @@ pub fn log_line_color(kind: LogKind, is_dark: bool) -> egui::Color32 {
     match (kind, is_dark) {
         (LogKind::Success, true) => egui::Color32::from_rgb(74, 222, 128),
         (LogKind::Success, false) => egui::Color32::from_rgb(21, 128, 61), // 5.0:1 on white (NR-16)
+        (LogKind::Warning, true) => egui::Color32::from_rgb(251, 191, 36), // 12.6:1 on black (NA-14)
+        (LogKind::Warning, false) => egui::Color32::from_rgb(146, 64, 14), // 7.1:1 on white (NA-14)
         (LogKind::Error, true) => egui::Color32::from_rgb(248, 113, 113),
         (LogKind::Error, false) => egui::Color32::from_rgb(220, 38, 38),
         (LogKind::Info, true) => egui::Color32::WHITE,

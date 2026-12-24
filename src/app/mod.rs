@@ -25,6 +25,7 @@ use crate::{
 };
 use eframe::egui;
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -178,14 +179,13 @@ impl NuframeApp {
                 }
             })
         };
-        let mut seen: Vec<PathBuf> = self.queue.iter().map(|p| canonical(p)).collect();
+        let mut seen: HashSet<PathBuf> = self.queue.iter().map(|p| canonical(p)).collect();
         for p in paths {
             if !is_supported_comic(&p) {
                 continue;
             }
             let key = canonical(&p);
-            if !seen.contains(&key) {
-                seen.push(key);
+            if seen.insert(key) {
                 self.queue.push(p);
             }
         }
@@ -237,11 +237,13 @@ impl NuframeApp {
                 actions.push(action);
             }
         }
+        let running = self.is_batch_running();
         for action in actions {
             match action {
-                MenuAction::OpenComics => self.open_comics_dialog(),
-                MenuAction::Settings => self.open_settings_dialog(),
+                MenuAction::OpenComics if !running => self.open_comics_dialog(),
+                MenuAction::Settings if !running => self.open_settings_dialog(),
                 MenuAction::About => self.show_about = true,
+                MenuAction::OpenComics | MenuAction::Settings => {}
             }
         }
     }
@@ -311,7 +313,7 @@ impl NuframeApp {
             Ok(res) => {
                 for warning in &res.stats.warnings {
                     log_lines.push(LogLine {
-                        kind: console::LogKind::Error,
+                        kind: console::LogKind::Warning,
                         text: format!(
                             "⚠ {}: {}",
                             console::display_file_name(path),
@@ -569,8 +571,16 @@ impl eframe::App for NuframeApp {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
-        if !dropped.is_empty() && !self.is_batch_running() {
-            self.add_paths(dropped);
+        if !dropped.is_empty() {
+            if self.is_batch_running() {
+                self.log_lines.push(LogLine {
+                    kind: console::LogKind::Warning,
+                    text: "⚠ Dropped files ignored while a batch is running.".to_string(),
+                    bold_range: None,
+                });
+            } else {
+                self.add_paths(dropped);
+            }
         }
 
         let tr = self.lang.tr();
@@ -687,7 +697,12 @@ impl eframe::App for NuframeApp {
                         } else {
                             for (idx, p) in self.queue.iter().enumerate() {
                                 ui.horizontal(|ui| {
-                                    if ui.button("✕").on_hover_text(tr.btn_remove).clicked() {
+                                    let remove_tip = format!(
+                                        "{}: {}",
+                                        tr.btn_remove,
+                                        console::display_file_name(p)
+                                    );
+                                    if ui.button("✕").on_hover_text(remove_tip).clicked() {
                                         remove_index = Some(idx);
                                     }
                                     ui.label(p.display().to_string());
@@ -703,12 +718,13 @@ impl eframe::App for NuframeApp {
                 // Selectable output format directly above the quality slider
                 ui.horizontal(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 15.0);
-                    let _format_label = ui
+                    let format_label = ui
                         .label(tr.label_image_format)
                         .on_hover_text(tr.tooltip_image_format)
                         .id;
                     for fmt in OutputFormat::ALL {
-                        ui.selectable_value(&mut self.format, fmt, fmt.label());
+                        ui.selectable_value(&mut self.format, fmt, fmt.label())
+                            .labelled_by(format_label);
                     }
                 });
                 if self.format != OutputFormat::Png {
@@ -731,12 +747,13 @@ impl eframe::App for NuframeApp {
 
                 // Output archive format & resize limits
                 ui.horizontal(|ui| {
-                    let _archive_label = ui
+                    let archive_label = ui
                         .label(tr.label_archive_format)
                         .on_hover_text(tr.tooltip_archive_format)
                         .id;
                     for af in ArchiveFormat::ALL {
-                        ui.selectable_value(&mut self.archive_format, af, af.label());
+                        ui.selectable_value(&mut self.archive_format, af, af.label())
+                            .labelled_by(archive_label);
                     }
                 });
                 ui.horizontal(|ui| {

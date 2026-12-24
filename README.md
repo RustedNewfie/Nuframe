@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbz`, `.cbr`, `.cb7`, and `.cbt` comic book archives for e-readers: queue comics via button or drag-and-drop, re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)), `.cbr`, `.cb7` (7z), or `.cbt` (tar) — all non-destructively, with a safe dry-run **Preview** before you convert.
 
-> **v0.0.3:** Adds a responsive background batch worker with progress bar and Cancel button, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, cross-extension filename collision resolution, localized macOS native menu bar, styled read-only `LayoutJob` console, atomic `save_prefs` with real error reporting, complete 44-language UI/tooltip localization, and expanded tests (65 Rust + 8 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.0.4:** Adds CB7 (7z) and CBT (tar) support alongside CBZ/CBR, bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (81 Rust + 10 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -26,7 +26,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
   - Add one or many `.cbz`/`.cbr`/`.cb7`/`.cbt` archives via button or drag-and-drop into a scrollable queue.
   - **JPEG** *(default)* — quality `80`, alpha composited over white.
   - **WebP** — lossy quality `80` or optional lossless encoding.
-  - **PNG** — lossless RGBA encoding.
+  - **PNG** — lossless encoding (`gray8`/`LA8`/`RGB8`/`RGBA8`, Best compression).
   - Optional **4-level E-Ink grayscale** *(off by default)* quantizes luminance to exact levels `0, 85, 170, 255` while preserving alpha; pair with **Lossless WebP** or **PNG** to preserve exact values.
 - **Proportional Resizing & Persistent Defaults:**
   - Defaults to **800 px max width × 1280 px max height**; smaller images stay untouched.
@@ -55,7 +55,7 @@ The optimizer rewrites each comic archive page by page:
 1. Pages are decoded from the source `.cbz`/`.cbr`/`.cb7`/`.cbt` (container detected by magic bytes), proportionally resized with Lanczos3 to fit the configured maximum dimensions (smaller images are left untouched), and re-encoded as JPEG (alpha composited over white), WebP (lossy or lossless), or PNG; optional 4-level E-Ink grayscale quantizes luminance to `0, 85, 170, 255` before encoding.
 2. Nested sub-folders are flattened to the archive root with case-insensitive collision-free renaming, so duplicate page names from different folders never overwrite each other.
 3. OS junk (`.DS_Store`, `__MACOSX/`, `._*`, `Thumbs.db`, `desktop.ini`) and non-image files are scrubbed when the cleanup toggles are on.
-4. The output archive is written as `.cbz` with ZIP (Stored pages, DEFLATE-9 text/XML), as `.cbr` via the system `rar` CLI when available (otherwise ZIP with the `.cbr` extension), as `.cb7` (7z/LZMA2), or as `.cbt` (tar, zeroed mtimes).
+4. The output archive is written as `.cbz` with ZIP (Stored pages, DEFLATE-9 text/XML), as `.cbr` via the system `rar` CLI when available (otherwise ZIP with the `.cbr` extension), as `.cb7` (7z/LZMA2), or as `.cbt` (tar, GNU header for long filenames, zeroed mtimes).
 5. Corrupt pages are skipped and reported in the log (localized) instead of aborting the archive; the archive fails only when zero pages convert. EXIF orientation is applied so pages appear as authored; animated GIF/PNG/WebP and multi-page TIFF pages convert from the first frame/page with a warning. **Color handling:** embedded ICC profiles are not preserved — pixels are treated as sRGB, CMYK JPEGs are converted to RGB by the decoder, and output carries no ICC profile; a warning is logged when an ICC profile is dropped.
 6. Output is non-destructive: results land in the chosen output folder with `-1`, `-2`, ... suffixes instead of overwriting existing files, and **Preview** runs the identical pipeline in temporary storage first.
 
@@ -64,7 +64,7 @@ The optimizer rewrites each comic archive page by page:
 ### macOS
 - **macOS** 11.0+ (Apple Silicon or Intel)
 - **Xcode Command Line Tools:** `xcode-select --install`
-- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.95+, per `rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require Rust 1.95, dependencies pinned in the committed `Cargo.lock`)
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.95+, per `rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require Rust 1.95; run `cargo generate-lockfile` locally to create `Cargo.lock` if absent)
 - **Bundled font & E-Ink icon assets:** `assets/BitterPro-Bold.ttf`, `assets/BitterPro-Regular.ttf`, `assets/DejaVuSans.ttf` (`assets/FONT-LICENSE.txt`), monochrome Lucide PNG icons in `assets/icons/` (`assets/LUCIDE-LICENSE.txt`), `assets/icon.png` (macOS), and `assets/icon.ico` (Windows) are embedded at compile time.
 
 ```sh
@@ -74,9 +74,9 @@ cargo run --release
 ```
 
 To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
-- `dist/Nuframe-0.0.3-universal.dmg` (`arm64` + `x86_64`)
-- `dist/Nuframe-0.0.3-apple-silicon.dmg` (`arm64`)
-- `dist/Nuframe-0.0.3-intel.dmg` (`x86_64`)
+- `dist/Nuframe-0.0.4-universal.dmg` (`arm64` + `x86_64`)
+- `dist/Nuframe-0.0.4-apple-silicon.dmg` (`arm64`)
+- `dist/Nuframe-0.0.4-intel.dmg` (`x86_64`)
 
 ```sh
 bash scripts/build-universal.sh
@@ -91,7 +91,7 @@ bash scripts/build-universal.sh
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
-This builds the Windows x64 portable archive `dist\Nuframe-0.0.3-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nuframe.iss` to produce `dist\Nuframe-0.0.3-windows-x64-setup.exe`.
+This builds the Windows x64 portable archive `dist\Nuframe-0.0.4-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nuframe.iss` to produce `dist\Nuframe-0.0.4-windows-x64-setup.exe`.
 
 ### Linux (`x86_64` & `aarch64` AppImage)
 - **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
@@ -103,35 +103,35 @@ sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg
 bash scripts/build-appimage.sh
 ```
 
-This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nuframe-0.0.3-linux-x86_64.AppImage` or `dist/Nuframe-0.0.3-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml`.
+This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nuframe-0.0.4-linux-x86_64.AppImage` or `dist/Nuframe-0.0.4-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml`.
 
 Release artifacts:
-- `dist/Nuframe-0.0.3-universal.dmg` (macOS `arm64` + `x86_64`)
-- `dist/Nuframe-0.0.3-apple-silicon.dmg` (macOS `arm64`)
-- `dist/Nuframe-0.0.3-intel.dmg` (macOS `x86_64`)
-- `dist/Nuframe-0.0.3-linux-x86_64.AppImage` (Linux `x86_64`)
-- `dist/Nuframe-0.0.3-linux-aarch64.AppImage` (Linux `aarch64`)
-- `dist/Nuframe-0.0.3-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
-- `dist/Nuframe-0.0.3-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
+- `dist/Nuframe-0.0.4-universal.dmg` (macOS `arm64` + `x86_64`)
+- `dist/Nuframe-0.0.4-apple-silicon.dmg` (macOS `arm64`)
+- `dist/Nuframe-0.0.4-intel.dmg` (macOS `x86_64`)
+- `dist/Nuframe-0.0.4-linux-x86_64.AppImage` (Linux `x86_64`)
+- `dist/Nuframe-0.0.4-linux-aarch64.AppImage` (Linux `aarch64`)
+- `dist/Nuframe-0.0.4-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
+- `dist/Nuframe-0.0.4-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
 
 ## Unit and regression tests
 
-The codebase includes **75 standalone integration tests** across 10 per-module files in `tests/`, plus a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
+The codebase includes **81 standalone integration tests** across 10 per-module files in `tests/` (2 marked `#[ignore]`), **10 web-preview tests**, and a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
 
 - `tests/archive_tests.rs` (14 tests): OS junk detection, junk scrubbing + nested-folder flattening without collisions, case-insensitive unique root naming, non-destructive output paths, `persist_noclobber` refusal & sequential suffixes, `copy_file_noclobber` error cleanup & existing-file preservation, trailing separator helper, isolated `bsdtar` fallback on `unrar` failure (Unix), path traversal & ZIP decompression size limits, and Unix symlink rejection.
 - `tests/imaging_tests.rs` (4 tests): 4-level E-Ink grayscale quantization preserving alpha, resize leaving smaller images untouched, and JPEG compositing transparency onto white.
 - `tests/pipeline_tests.rs` (6 tests): dry-run (`output_path = None`) and convert flattening/scrubbing while preserving the source archive, cross-extension filename collision handling, non-default toggle preservation, and corrupt archive/image errors.
 - `tests/types_tests.rs` (9 tests): spec defaults, dimension bounds enforcement, theme/format alias parsing, comic extension and path-traversal guards, `settings.cfg` prefs round-trip, disk persistence with invalid-value fallbacks, atomic `save_prefs` overwrite + `persist_prefs` validation errors, Linux `XDG_CONFIG_HOME` validation (Unix), and atomic `save_and_commit_settings` rollback on failure.
-- `tests/app_tests.rs` (6 tests): bundled assets/Lucide icons/licenses presence (via `CARGO_MANIFEST_DIR`), compact console filename/batch-summary formatting, `LayoutJob` styling & UTF-8 bounds safety, and localized `MenuLabels` across all 44 languages.
+- `tests/app_tests.rs` (6 tests): bundled assets/Lucide icons/licenses presence (via `CARGO_MANIFEST_DIR`), compact console filename/batch-summary formatting, `LayoutJob` styling & UTF-8 bounds safety, localized `MenuLabels` across all 44 languages, queue dedup/remove/reset, and WCAG AA contrast checks (including `LogKind::Warning`).
 - `tests/i18n_tests.rs` (2 tests): all 44 Nuflow languages verified with unique codes, non-empty localized UI/tooltip/extra strings & batch summaries, and locale alias resolution.
-- `tests/audit_wave2_tests.rs` (14 tests): RAR listing parsers + pre-extraction caps, bomb-listing rejection, hanging-extractor timeout kill, hard-link rejection, corrupt-page skip/report, EXIF orientation, animated/multi-page detection, per-page cancel/progress, typed errors in all 44 languages, `proptest` path/natural-sort properties, and generated RAR4/RAR5 fixtures.
+- `tests/audit_wave2_tests.rs` (18 tests, 1 ignored): RAR listing parsers + pre-extraction caps, `bsdtar` mode-only link checks, bomb-listing rejection, hanging-extractor timeout kill, hard-link rejection, corrupt-page skip/report, EXIF orientation, animated/multi-page detection + header overflow bounds, per-page cancel/progress + dynamic work-stealing, typed errors in all 44 languages + single-pass placeholder substitution, `proptest` path/natural-sort properties, and ignored generated RAR4/RAR5 fixtures (require system `unrar`/`bsdtar`).
 - `tests/audit_wave3_tests.rs` (6 tests): NR-06 name pre-filter memory ceiling, NR-10 worker bounds + parallel determinism, NR-17 preview language/dimension parity and log cap.
-- `tests/cb7_cbt_tests.rs` (10 tests): CB7/CBT write+read round-trips, noclobber suffixes, in-code 7z/tar fixtures with junk filtering, magic-over-extension routing, per-entry/total caps, unsafe-path and tar symlink rejection, format key/prefs round-trips, and pipeline CB7→CBZ / CBT→CB7 conversion.
-- `tests/corpus_tests.rs` (5 tests): corpus inventory and license docs, nested-junk flattening/collision/scrubbing, alpha + E-Ink grayscale level preservation with PNG and lossless WebP plus JPEG white-compositing, mixed-format `.webp` decoding/flat/small/empty/dry-run and `.cbr` fixtures, and an optional ignored external corpus dry-run (`NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --ignored --nocapture`, read-only).
+- `tests/cb7_cbt_tests.rs` (11 tests): CB7/CBT write+read round-trips, GNU-tar long-filename round-trip, noclobber suffixes, in-code 7z/tar fixtures with junk filtering, magic-over-extension routing, per-entry/total caps, unsafe-path and tar symlink rejection, format key/prefs round-trips, and pipeline CB7→CBZ / CBT→CB7 conversion.
+- `tests/corpus_tests.rs` (5 tests, 1 ignored): corpus inventory and license docs, nested-junk flattening/collision/scrubbing, alpha + E-Ink grayscale level preservation with PNG and lossless WebP plus JPEG white-compositing, mixed-format `.webp` decoding/flat/small/empty/dry-run and `.cbr` fixtures, and an optional ignored external corpus dry-run (`NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --ignored --nocapture`, read-only).
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
-Run checks locally before creating release `v0.0.3`:
+Run checks locally before creating release `v0.0.4`:
 
 ```sh
 cargo fmt --check
@@ -163,7 +163,7 @@ Nuframe/
 │   └── dependabot.yml        # Weekly Cargo/npm/GitHub Actions dependency updates
 ├── build.rs                  # Windows-only icon/VERSIONINFO resource embedder (rc.exe / windres)
 ├── Cargo.toml                # Defines [lib] nuframe_comic_optimizer + [[bin]] nuframe-comic-optimizer
-├── Cargo.lock                # Pinned Rust dependencies for reproducible builds
+├── Cargo.lock                # Pinned Rust dependencies for reproducible builds (generate locally if missing)
 ├── package.json              # Web preview dependencies & scripts (version synced with Cargo.toml)
 ├── package-lock.json         # Pinned preview dependencies for `npm ci`
 ├── CHANGELOG.md
@@ -193,20 +193,25 @@ Nuframe/
 │   ├── build-universal.sh          # macOS E-Ink .dmg builder
 │   ├── build-windows.ps1           # Windows x64 Setup .exe + portable .zip builder
 │   └── check-version-sync.sh       # Cross-file version sync guard run in CI
+├── fuzz/                       # Separate nightly-only cargo-fuzz workspace (7 targets)
 ├── src/
 │   ├── lib.rs                      # Library crate root exposing modules for binary & standalone tests
 │   ├── main.rs                     # Thin launcher delegating to app::run()
+│   ├── error.rs                    # Typed localizable NuframeError (single-pass {token} substitution)
 │   ├── app/                        # Modularized egui GUI (mod.rs, console.rs, theme.rs, dialogs.rs, flags.rs)
 │   ├── types.rs                    # AppTheme, OutputFormat, ArchiveFormat, Settings & prefs persistence
 │   ├── menu.rs                     # Localized macOS native menu (About/Settings)
-│   ├── archive.rs                  # CBZ/CBR reading, OS junk scrubbing, root flattening, natural-sort ZIP writer (Stored pages)
-│   ├── imaging.rs                  # Lanczos3 resize, JPEG/WebP/PNG encoding, 4-level E-Ink grayscale
+│   ├── archive.rs                  # CBZ/CBR/CB7/CBT reading/writing, junk scrubbing, flattening, natural sort
+│   ├── imaging.rs                  # Lanczos3 resize, JPEG/WebP/PNG encoding, 4-level E-Ink grayscale, work-stealing pool
 │   ├── pipeline.rs                 # Dry-run tempfile & non-destructive batch runner
 │   ├── i18n/                       # 44-language UI localization + locale auto-detection
 │   └── preview/                    # Interactive web preview (React + Vite + Tailwind)
 └── tests/
-    ├── app_tests.rs                # Bundled assets/licenses & console formatting tests
+    ├── app_tests.rs                # Bundled assets/licenses, console formatting, queue & WCAG contrast tests
     ├── archive_tests.rs            # Junk detection, flattening, collision & output-path tests
+    ├── audit_wave2_tests.rs        # RAR/header/error/worker regression tests, proptest & RAR4/5 fixtures
+    ├── audit_wave3_tests.rs        # Pre-filter memory cap, worker determinism & preview parity tests
+    ├── cb7_cbt_tests.rs            # CB7/CBT round-trips, GNU tar long names, caps & security tests
     ├── corpus_tests.rs             # CC0 sample corpus round-trip tests (tests/corpus/)
     ├── i18n_tests.rs               # 44-language schema and locale alias tests
     ├── imaging_tests.rs            # Grayscale, resize & JPEG alpha compositing tests

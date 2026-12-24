@@ -66,12 +66,13 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
             <div>
               <h3 className="text-sm font-bold">Nuframe — CBR/CBZ Comic Optimizer</h3>
               <p className={`text-xs font-mono tabular-nums mt-0.5 ${t.mutedClass}`}>
-                {tr.label_version} 0.0.3 (MIT License)
+                {tr.label_version} 0.0.4 (MIT License)
               </p>
               <p className={`text-xs mt-1.5 leading-relaxed ${t.mutedClass}`}>
-                Native macOS, Windows &amp; Linux Rust GUI (eframe/egui) with Nuflow&apos;s E-Ink
-                Bitter Pro typography, 44 languages, JPEG/WebP/PNG conversion, archive root
-                flattening, OS junk scrubbing, and 4-level E-Ink grayscale.
+                Native macOS, Windows &amp; Linux Rust GUI (eframe/egui) for CBZ, CBR, CB7 (7z), and
+                CBT (tar) archives with Nuflow&apos;s E-Ink Bitter Pro typography, 44 languages,
+                JPEG/WebP/PNG conversion, root flattening, OS junk scrubbing, and 4-level E-Ink
+                grayscale.
               </p>
             </div>
           </div>

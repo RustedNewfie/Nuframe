@@ -143,16 +143,21 @@ impl NuframeApp {
                 ui.set_min_width(360.0);
                 ui.horizontal(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.image_resizer), 17.0);
-                    ui.heading(tr.label_max_dimensions);
+                    let dims_heading_id = ui.heading(tr.label_max_dimensions).id;
+                    let _ = dims_heading_id;
                 });
                 ui.horizontal(|ui| {
+                    let w_label = ui.label("W").id;
                     ui.add(
                         egui::TextEdit::singleline(&mut self.settings_width).desired_width(65.0),
-                    );
+                    )
+                    .labelled_by(w_label);
                     ui.label("×");
+                    let h_label = ui.label("H").id;
                     ui.add(
                         egui::TextEdit::singleline(&mut self.settings_height).desired_width(65.0),
-                    );
+                    )
+                    .labelled_by(h_label);
                     ui.label("px");
                 });
                 ui.add_space(8.0);
@@ -213,7 +218,7 @@ impl NuframeApp {
                 if let Err(err) = &live_check {
                     ui.colored_label(
                         log_line_color(LogKind::Error, self.theme.is_dark()),
-                        err.localized(self.settings_lang),
+                        err.localized(self.lang),
                     );
                 } else if let Some((ok, msg)) = &self.settings_status {
                     let kind = if *ok {

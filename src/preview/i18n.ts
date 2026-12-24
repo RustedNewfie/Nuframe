@@ -112,6 +112,8 @@ export interface UITranslations {
   tooltip_convert: string;
   tooltip_console: string;
   tooltip_app_language: string;
+  status_settings_saved: string;
+  status_settings_reset: string;
 }
 
 const EN: UITranslations = {
@@ -162,7 +164,7 @@ const EN: UITranslations = {
   tooltip_clear: 'Clear all queued comic archives',
   tooltip_image_format: 'JPEG (default, alpha composited on white), WebP (lossy/lossless), or PNG (lossless RGBA)',
   tooltip_quality: 'Compression quality for JPEG or lossy WebP (default 80)',
-  tooltip_archive_format: 'Save as .cbz (maximum ZIP DEFLATE-9) or .cbr/.cb7/.cbt (uses system rar CLI if available)',
+  tooltip_archive_format: 'Save as .cbz (ZIP: Stored pages, DEFLATE-9 text/XML), .cbr (system rar CLI if available, else ZIP), .cb7 (7z), or .cbt (tar)',
   tooltip_dimensions: 'Enforces 240–4,320 px max width and 320–7,680 px max height; defaults to 800 × 1280 px',
   tooltip_os_junk: 'Scrub .DS_Store, __MACOSX/, Thumbs.db, desktop.ini, and non-image trash files',
   tooltip_flatten: 'Move all page images from nested subfolders into the root of the archive',
@@ -171,6 +173,8 @@ const EN: UITranslations = {
   tooltip_convert: 'Save optimized archives without overwriting existing files',
   tooltip_console: 'Selectable output log — copy with mouse selection or Cmd+A / Cmd+C',
   tooltip_app_language: 'Switch UI language across all 44 supported languages',
+  status_settings_saved: 'Default settings saved persistently.',
+  status_settings_reset: 'Defaults restored. Click Save defaults to persist.',
 };
 
 const OVERRIDES: Record<string, Partial<UITranslations>> = {

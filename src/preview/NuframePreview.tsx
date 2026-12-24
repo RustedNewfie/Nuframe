@@ -34,11 +34,13 @@ import {
 } from './nuframeEngine';
 import { getEInkTokens } from './themeTokens';
 
-const PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_1';
+const PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_4';
+const LEGACY_PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_1';
 
 function loadStoredPrefs(): NuframePrefs {
   try {
-    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(PREFS_STORAGE_KEY) ?? localStorage.getItem(LEGACY_PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_PREFS;
     const parsed = JSON.parse(raw) as Partial<NuframePrefs>;
     return {
@@ -55,8 +57,8 @@ export function NuframePreview() {
   const [activeTab, setActiveTab] = useState<'optimizer' | 'source'>('optimizer');
   const [queue, setQueue] = useState<ComicQueueItem[]>(DEMO_COMICS);
   const [outputDir, setOutputDir] = useState('~/Comics/Optimized');
-  const [imageFormat, setImageFormat] = useState<OutputFormat>('jpeg');
-  const [archiveFormat, setArchiveFormat] = useState<ArchiveFormat>('cbz');
+  const [imageFormat, setImageFormat] = useState<OutputFormat>(() => prefs.defaultImageFormat);
+  const [archiveFormat, setArchiveFormat] = useState<ArchiveFormat>(() => prefs.defaultArchiveFormat);
   const [quality, setQuality] = useState(DEFAULT_QUALITY);
   const [lossless, setLossless] = useState(false);
   const [maxWidth, setMaxWidth] = useState(String(prefs.maxWidth));
@@ -167,12 +169,20 @@ export function NuframePreview() {
     let totalOrig = 0;
     let totalNew = 0;
 
+    const containerLabel =
+      archiveFormat === 'cbz'
+        ? 'ZIP — Stored pages, DEFLATE-9 text/XML'
+        : archiveFormat === 'cb7'
+          ? '7z / LZMA2'
+          : archiveFormat === 'cbt'
+            ? 'tar'
+            : 'CBR — system rar CLI or ZIP fallback';
     nextLines.push({
       id: `hdr-${Date.now()}`,
       kind: 'info',
       text: dryRun
         ? `Dry-run preview (temporary storage — no files written to ${outputDir})`
-        : `Saving non-destructive archives to ${outputDir} (ZIP DEFLATE-9)`,
+        : `Saving non-destructive archives to ${outputDir} (${containerLabel})`,
     });
 
     for (const item of queue) {
@@ -303,7 +313,7 @@ export function NuframePreview() {
               Nuframe — CBR/CBZ Comic Optimizer
             </h1>
             <p className={`text-xs mt-1 ${t.mutedClass}`}>
-              Web preview of the native Rust (eframe/egui) desktop application · v0.0.3 · MIT License ·{' '}
+              Web preview of the native Rust (eframe/egui) desktop application · v0.0.4 · MIT License ·{' '}
               {prefs.theme === 'dark' ? tr.theme_dark_label : tr.theme_light_label}
             </p>
           </div>
@@ -484,7 +494,7 @@ export function NuframePreview() {
                 {/* Primary Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <span className={`text-xs ${t.mutedClass}`}>
-                    Non-destructive output · max ZIP DEFLATE-9 compression
+                    Non-destructive output · Stored images / DEFLATE-9 text in .cbz, pure-Rust .cb7/.cbt
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -540,11 +550,22 @@ export function NuframePreview() {
                   rows={8}
                   className={`w-full p-3 text-xs font-mono tabular-nums leading-relaxed border rounded-none resize-y select-text ${t.inputClass}`}
                 />
-                {consoleLines.length > 0 && (
-                  <p className={`text-xs font-mono tabular-nums ${isDark ? 'text-green-400' : 'text-green-700'}`}>
-                    {consoleLines[consoleLines.length - 1].text}
-                  </p>
-                )}
+                {consoleLines.length > 0 && (() => {
+                  const last = consoleLines[consoleLines.length - 1];
+                  const cls =
+                    last.kind === 'error'
+                      ? isDark
+                        ? 'text-red-400'
+                        : 'text-red-600'
+                      : last.kind === 'warning'
+                        ? isDark
+                          ? 'text-amber-400'
+                          : 'text-amber-800'
+                        : isDark
+                          ? 'text-green-400'
+                          : 'text-green-700';
+                  return <p className={`text-xs font-mono tabular-nums ${cls}`}>{last.text}</p>;
+                })()}
               </section>
             </div>
 
@@ -608,8 +629,7 @@ export function NuframePreview() {
                     disabled={imageFormat === 'png' || (imageFormat === 'webp' && lossless)}
                     value={quality}
                     onChange={(e) => setQuality(Number(e.target.value))}
-                    style={{ background: t.trackBg }}
-                    className="w-full eink-slider disabled:opacity-40 cursor-pointer"
+                    className={`w-full eink-slider disabled:opacity-40 cursor-pointer ${isDark ? 'bg-[#484848]' : 'bg-[#D8D8D8]'}`}
                   />
                   {imageFormat === 'webp' && (
                     <label className="flex items-center gap-2 text-xs cursor-pointer pt-0.5">
@@ -627,7 +647,7 @@ export function NuframePreview() {
                       ? 'image/jpeg · alpha composited over white'
                       : imageFormat === 'webp'
                         ? 'image/webp · lossy quality 80 or lossless'
-                        : 'image/png · lossless RGBA encoding'}
+                        : 'image/png · lossless gray8/LA8/RGB8/RGBA8 encoding'}
                   </p>
                 </div>
               </div>
@@ -657,7 +677,7 @@ export function NuframePreview() {
                 </div>
                 {archiveFormat === 'cbr' && (
                   <p className={`text-[11px] ${t.mutedClass}`}>
-                    Uses system rar CLI when installed; otherwise writes max DEFLATE-9 ZIP with .cbr extension.
+                    Uses system rar CLI when installed; otherwise writes ZIP (Stored pages, DEFLATE-9 text/XML) with .cbr extension.
                   </p>
                 )}
               </div>

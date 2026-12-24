@@ -106,8 +106,12 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
             }
             let na = &a[si..i];
             let nb = &b[sj..j];
-            let ta = na.iter().skip_while(|c| **c == b'0').collect::<Vec<_>>();
-            let tb = nb.iter().skip_while(|c| **c == b'0').collect::<Vec<_>>();
+            let trim_zeros = |s: &[u8]| -> &[u8] {
+                let first = s.iter().position(|&c| c != b'0').unwrap_or(s.len());
+                &s[first..]
+            };
+            let ta = trim_zeros(na);
+            let tb = trim_zeros(nb);
             // Compare by magnitude: more significant digits wins, then lexicographic.
             match ta.len().cmp(&tb.len()).then_with(|| ta.cmp(&tb)) {
                 Ordering::Equal => {}
@@ -477,7 +481,16 @@ pub fn read_sevenz_entries_with_limits_filtered(
             );
             return Ok(sevenz_rust2::EntryDecision::Stop);
         }
-        total_bytes = total_bytes.saturating_add(bytes.len() as u64);
+        let Some(next_total) = total_bytes.checked_add(bytes.len() as u64) else {
+            failure = Some(
+                NuframeError::ArchiveTooLarge {
+                    limit: max_total_bytes,
+                }
+                .into(),
+            );
+            return Ok(sevenz_rust2::EntryDecision::Stop);
+        };
+        total_bytes = next_total;
         if total_bytes > max_total_bytes {
             failure = Some(
                 NuframeError::ArchiveTooLarge {
@@ -713,18 +726,23 @@ pub fn parse_bsdtar_listing(text: &str) -> Vec<ListedEntry> {
             continue;
         };
         let raw_name = line[name_start..].trim_end();
-        let (name, link_target) = match raw_name.split_once(" -> ") {
-            Some((n, t)) => (n, Some(t)),
-            None => match raw_name.split_once(" link to ") {
-                Some((n, t)) => (n, Some(t)),
-                None => (raw_name, None),
-            },
+        let mode_is_link = mode.starts_with('l') || mode.starts_with('h');
+        let name = if mode_is_link {
+            match raw_name.split_once(" -> ") {
+                Some((n, _)) => n,
+                None => match raw_name.split_once(" link to ") {
+                    Some((n, _)) => n,
+                    None => raw_name,
+                },
+            }
+        } else {
+            raw_name
         };
         out.push(ListedEntry {
             name: name.to_string(),
             size,
             is_dir: mode.starts_with('d') || name.ends_with('/'),
-            is_link: mode.starts_with('l') || link_target.is_some(),
+            is_link: mode_is_link,
         });
     }
     out
@@ -785,8 +803,8 @@ struct TimedOutput {
 }
 
 /// Run a child with piped, byte-capped output and a wall-clock timeout.
-/// On expiry the child is killed and reaped (NR-01). Note: grandchildren
-/// spawned by the child are not tracked; `unrar`/`bsdtar` do not spawn any.
+/// On expiry the child (and on Unix its own process group) is killed and
+/// reaped (NR-01).
 fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<TimedOutput> {
     // Own process group on Unix so a timeout kill also reaches any
     // grandchildren holding the output pipes open.
@@ -804,7 +822,7 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
     let mut err_pipe = child.stderr.take().expect("stderr piped");
     let (out_tx, out_rx) = std::sync::mpsc::channel();
     let (err_tx, err_rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let out_handle = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = out_pipe
             .by_ref()
@@ -812,7 +830,7 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
             .read_to_end(&mut buf);
         let _ = out_tx.send(buf);
     });
-    std::thread::spawn(move || {
+    let err_handle = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = err_pipe
             .by_ref()
@@ -827,12 +845,21 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
             None if Instant::now() >= deadline => {
                 #[cfg(unix)]
                 {
-                    let _ = Command::new("kill")
+                    let pgid = format!("-{}", child.id());
+                    let spawned = Command::new("kill")
                         .arg("-KILL")
-                        .arg(format!("-{}", child.id()))
+                        .arg(&pgid)
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
                         .status();
+                    if spawned.is_err() {
+                        let _ = Command::new("/bin/kill")
+                            .arg("-KILL")
+                            .arg(&pgid)
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .status();
+                    }
                 }
                 let _ = child.kill();
                 break (child.wait()?, true);
@@ -841,15 +868,22 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
         }
     };
     // Bounded wait for pipe readers: a surviving grandchild must not
-    // stall the caller after the child itself is dead.
-    let collect = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
-        rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default()
+    // stall the caller after the child itself is dead. Join only once the
+    // channel has delivered so the thread finishes immediately without blocking.
+    let collect = |rx: std::sync::mpsc::Receiver<Vec<u8>>, handle: std::thread::JoinHandle<()>| {
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(buf) => {
+                let _ = handle.join();
+                buf
+            }
+            Err(_) => Vec::new(),
+        }
     };
     Ok(TimedOutput {
         success: status.success() && !timed_out,
         status: status.to_string(),
-        stdout: collect(out_rx),
-        stderr: collect(err_rx),
+        stdout: collect(out_rx, out_handle),
+        stderr: collect(err_rx, err_handle),
         timed_out,
     })
 }
@@ -1266,7 +1300,7 @@ fn build_tar_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile>
     {
         let mut builder = tar::Builder::new(tmp.as_file());
         for (name, bytes) in files {
-            let mut header = tar::Header::new_ustar();
+            let mut header = tar::Header::new_gnu();
             header.set_size(bytes.len() as u64);
             header.set_mode(0o644);
             header.set_mtime(0);

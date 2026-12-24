@@ -45,7 +45,14 @@ pub fn process_comic_with_progress(
     cancel: Option<&AtomicBool>,
     progress: Option<&(dyn Fn(usize, usize) + Sync)>,
 ) -> Result<ProcessResult> {
-    let orig_bytes = fs::metadata(source_path)?.len();
+    let meta = fs::metadata(source_path)?;
+    if !meta.is_file() {
+        return Err(NuframeError::Generic {
+            detail: format!("Source path is not a regular file: {}", source_path.display()),
+        }
+        .into());
+    }
+    let orig_bytes = meta.len();
     let raw_entries = read_comic_entries_filtered(source_path, settings.remove_os_junk)?;
     if raw_entries.is_empty() {
         return Err(NuframeError::ArchiveEmpty {

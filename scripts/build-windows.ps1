@@ -7,7 +7,10 @@ Set-Location (Join-Path $PSScriptRoot "..")
 
 if (-not $Version) {
   $line = Select-String -Path "Cargo.toml" -Pattern '^version = "([^"]+)"' | Select-Object -First 1
-  $Version = $line.Matches.Groups[1].Value
+  if (-not $line -or -not $line.Matches.Count) {
+    throw "Could not parse version from Cargo.toml"
+  }
+  $Version = $line.Matches[0].Groups[1].Value
 }
 
 Write-Host "Building Nuframe v$Version (Windows x64)..."

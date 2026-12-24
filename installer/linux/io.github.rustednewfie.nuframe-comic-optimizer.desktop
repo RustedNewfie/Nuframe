@@ -2,11 +2,11 @@
 Type=Application
 Name=Nuframe - CBR/CBZ Comic Optimizer
 GenericName=Comic Archive Optimizer
-Comment=Batch-optimize CBR/CBZ comic book archives with JPEG/WebP/PNG, root flattening, OS junk scrubbing, and 4-level E-Ink grayscale
+Comment=Batch-optimize CBZ/CBR/CB7/CBT comic book archives with JPEG/WebP/PNG, root flattening, OS junk scrubbing, and 4-level E-Ink grayscale
 Exec=nuframe-comic-optimizer %F
 Icon=io.github.rustednewfie.nuframe-comic-optimizer
 Terminal=false
 Categories=Graphics;Utility;Publishing;
-MimeType=application/vnd.comicbook+zip;application/vnd.comicbook-rar;
+MimeType=application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cb7;application/x-cbt;
 StartupNotify=true
 StartupWMClass=io.github.rustednewfie.nuframe-comic-optimizer
