@@ -448,7 +448,7 @@ impl Translations {
             btn_close: "Close",
             btn_save_default: "Save defaults",
             btn_reset_defaults: "Reset defaults",
-            drop_prompt: "Drop .cbz or .cbr comic archives here, or click Add comics",
+            drop_prompt: "Drop .cbz or .cbr/.cb7/.cbt comic archives here, or click Add comics",
             label_image_format: "Image format",
             label_quality: "Quality",
             chk_lossless: "Lossless WebP",
@@ -472,12 +472,13 @@ impl Translations {
             log_junk_removed: "junk scrubbed",
             log_grayscale: "grayscale",
             log_issues: "issues",
-            tooltip_add_comics: "Add one or more .cbz / .cbr comic archives to the queue",
+            tooltip_add_comics: "Add one or more .cbz / .cbr/.cb7/.cbt comic archives to the queue",
             tooltip_output_folder: "Choose the destination folder for optimized archives",
             tooltip_image_format:
                 "JPEG (default, white alpha), WebP (lossy/lossless), or PNG (RGBA)",
             tooltip_quality: "Encoding quality for JPEG or lossy WebP (default 80)",
-            tooltip_archive_format: "Save as .cbz (ZIP) or .cbr (uses system rar if available)",
+            tooltip_archive_format:
+                "Save as .cbz (ZIP) or .cbr/.cb7/.cbt (uses system rar if available)",
             tooltip_os_junk:
                 "Scrub .DS_Store, __MACOSX, Thumbs.db, desktop.ini, and non-image trash",
             tooltip_flatten: "Move all page images from nested subfolders into the archive root",
