@@ -53,6 +53,9 @@ jobs:
   rust-linux:
     name: Rust & AppImage Packaging (${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
+    # Fail gracefully (and save cache, see cache-on-failure) before the
+    # ~48-52 min runner-loss window seen on cold compiles 2026-12-24.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +73,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: linux-${{ matrix.arch }}
+          # Seed the cache incrementally: a timed-out/failed cold run still
+          # saves, so the next run resumes warm instead of restarting cold.
+          cache-on-failure: true
       - name: Install Linux GUI & AppImage build dependencies
         run: |
           sudo apt-get update
@@ -82,10 +88,14 @@ jobs:
       - run: bash -n scripts/build-appimage.sh scripts/build-universal.sh scripts/check-version-sync.sh
       - run: desktop-file-validate installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.desktop
       - run: bash scripts/check-version-sync.sh
-      - run: cargo fmt --check
-      - run: cargo check --locked --all-targets
+      # Slim gates (2026-12-24): fmt/clippy are arch-independent, run once
+      # on x86_64; cargo test covers compilation, so no separate cargo check.
+      # Full check/clippy still run on macOS + Windows jobs above.
+      - if: matrix.arch == 'x86_64'
+        run: cargo fmt --check
       - run: cargo test --locked
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      - if: matrix.arch == 'x86_64'
+        run: cargo clippy --locked --all-targets -- -D warnings
       - run: bash scripts/build-appimage.sh --arch "${{ matrix.arch }}"
 
   preview-web:
