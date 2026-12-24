@@ -98,6 +98,23 @@ jobs:
       - if: matrix.arch == 'x86_64'
         run: cargo fmt --check
       - run: bash scripts/build-appimage.sh --arch "${{ matrix.arch }}"
+      # Slim Linux tests (2026-12-24): release profile, after the AppImage
+      # build, so the step reuses the warm shared-key cache instead of a
+      # cold debug compile of the full eframe/image/sevenz tree (every
+      # integration test links the whole lib crate; there are no unit
+      # tests in src/, so --lib would run 0 tests). Heaviest files stay
+      # macOS/Windows-only: corpus_tests (bundled-archive end-to-end) and
+      # audit_wave2_tests (proptest dev-dependency tree + RAR fixtures,
+      # slowest runtime). The 8 files below (57 of 76 tests) cover
+      # archive, CB7/CBT, pipeline, imaging, types, i18n, app and Wave 3.
+      # Measured locally (4 cores): +~8.5 min cold-cache after the release
+      # build, seconds warm; test runtime itself <1 s total.
+      - name: Run slim test suite (release profile)
+        run: >
+          cargo test --locked --release
+          --test types_tests --test i18n_tests --test archive_tests
+          --test imaging_tests --test pipeline_tests --test app_tests
+          --test audit_wave3_tests --test cb7_cbt_tests
 
   preview-web:
     name: Preview App (Web)
