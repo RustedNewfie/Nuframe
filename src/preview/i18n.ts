@@ -67,6 +67,11 @@ export interface UITranslations {
   btn_settings: string;
   btn_about: string;
   btn_close: string;
+  btn_remove: string;
+  btn_restore_samples: string;
+  btn_copy_log: string;
+  btn_copy: string;
+  btn_copied: string;
   btn_save_default: string;
   btn_reset_defaults: string;
   drop_prompt: string;
@@ -97,7 +102,14 @@ export interface UITranslations {
   label_website: string;
   label_email: string;
   label_icons_credit: string;
+  label_companion_apps: string;
   label_made_with: string;
+  label_output: string;
+  label_simulated: string;
+  col_archive: string;
+  col_pages: string;
+  col_size: string;
+  col_action: string;
   tooltip_add_comics: string;
   tooltip_output_folder: string;
   tooltip_clear: string;
@@ -128,6 +140,11 @@ const EN: UITranslations = {
   btn_settings: 'Settings',
   btn_about: 'About',
   btn_close: 'Close',
+  btn_remove: 'Remove',
+  btn_restore_samples: 'Restore sample comics',
+  btn_copy_log: 'Copy log',
+  btn_copy: 'Copy',
+  btn_copied: 'Copied',
   btn_save_default: 'Save defaults',
   btn_reset_defaults: 'Reset defaults',
   drop_prompt: 'Drop .cbz or .cbr/.cb7/.cbt comic archives here, or click Add comics',
@@ -158,7 +175,14 @@ const EN: UITranslations = {
   label_website: 'Website:',
   label_email: 'Email:',
   label_icons_credit: 'Icons:',
+  label_companion_apps: 'Companion apps:',
   label_made_with: 'Made with ♥ by RustedNewfie',
+  label_output: 'Output',
+  label_simulated: 'Simulated',
+  col_archive: 'Archive',
+  col_pages: 'Pages',
+  col_size: 'Size',
+  col_action: 'Action',
   tooltip_add_comics: 'Add one or many .cbz / .cbr/.cb7/.cbt comic book archives to the queue',
   tooltip_output_folder: 'Select destination folder for non-destructive output archives',
   tooltip_clear: 'Clear all queued comic archives',

@@ -575,7 +575,7 @@ impl eframe::App for NuframeApp {
             if self.is_batch_running() {
                 self.log_lines.push(LogLine {
                     kind: console::LogKind::Warning,
-                    text: "⚠ Dropped files ignored while a batch is running.".to_string(),
+                    text: self.lang.batch_drop_ignored().to_string(),
                     bold_range: None,
                 });
             } else {
@@ -757,12 +757,14 @@ impl eframe::App for NuframeApp {
                     }
                 });
                 ui.horizontal(|ui| {
-                    let dims_label = ui.label(tr.label_max_dimensions).id;
+                    ui.label(tr.label_max_dimensions);
+                    let w_label = ui.label("W").id;
                     ui.add(egui::TextEdit::singleline(&mut self.max_width).desired_width(60.0))
-                        .labelled_by(dims_label);
+                        .labelled_by(w_label);
                     ui.label("×");
+                    let h_label = ui.label("H").id;
                     ui.add(egui::TextEdit::singleline(&mut self.max_height).desired_width(60.0))
-                        .labelled_by(dims_label);
+                        .labelled_by(h_label);
                     ui.label("px");
                 });
                 if let Err(err) = validate_dimensions(&self.max_width, &self.max_height) {

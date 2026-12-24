@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbz`, `.cbr`, `.cb7`, and `.cbt` comic book archives for e-readers: queue comics via button or drag-and-drop, re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)), `.cbr`, `.cb7` (7z), or `.cbt` (tar) — all non-destructively, with a safe dry-run **Preview** before you convert.
 
-> **v0.0.4:** Adds CB7 (7z) and CBT (tar) support alongside CBZ/CBR, bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (81 Rust + 10 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.0.4:** Adds CB7 (7z) and CBT (tar) support alongside CBZ/CBR, bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (81 Rust + 12 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -116,7 +116,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **81 standalone integration tests** across 10 per-module files in `tests/` (2 marked `#[ignore]`), **10 web-preview tests**, and a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
+The codebase includes **81 standalone integration tests** across 10 per-module files in `tests/` (2 marked `#[ignore]`), **12 web-preview tests**, and a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
 
 - `tests/archive_tests.rs` (14 tests): OS junk detection, junk scrubbing + nested-folder flattening without collisions, case-insensitive unique root naming, non-destructive output paths, `persist_noclobber` refusal & sequential suffixes, `copy_file_noclobber` error cleanup & existing-file preservation, trailing separator helper, isolated `bsdtar` fallback on `unrar` failure (Unix), path traversal & ZIP decompression size limits, and Unix symlink rejection.
 - `tests/imaging_tests.rs` (4 tests): 4-level E-Ink grayscale quantization preserving alpha, resize leaving smaller images untouched, and JPEG compositing transparency onto white.

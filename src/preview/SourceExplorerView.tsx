@@ -1,19 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Copy, Check, FileCode, FileText } from 'lucide-react';
+import { getTranslations } from './i18n';
 import { REPO_FILES } from './rustFiles';
 import { getEInkTokens } from './themeTokens';
 
-export function SourceExplorerView({ isDark }: { isDark: boolean }) {
+export function SourceExplorerView({ isDark, lang = 'en' }: { isDark: boolean; lang?: string }) {
   const [activePath, setActivePath] = useState(REPO_FILES[0].path);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const t = getEInkTokens(isDark);
+  const tr = getTranslations(lang);
   const activeFile = REPO_FILES.find((f) => f.path === activePath) ?? REPO_FILES[0];
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(activeFile.content);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 1500);
     } catch {
       // ignore clipboard errors inside restricted frames
     }
@@ -33,8 +50,9 @@ export function SourceExplorerView({ isDark }: { isDark: boolean }) {
                   <button
                     key={file.path}
                     type="button"
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => setActivePath(file.path)}
-                    className={`w-full px-2 py-1.5 text-left text-xs font-mono flex items-center gap-2 border rounded-none cursor-pointer transition-colors ${
+                    className={`w-full px-2 py-1.5 text-left text-xs font-mono flex items-center gap-2 border rounded-none cursor-pointer transition-colors eink-focus ${
                       active
                         ? isDark
                           ? 'bg-white text-black border-white font-bold'
@@ -62,10 +80,10 @@ export function SourceExplorerView({ isDark }: { isDark: boolean }) {
           <button
             type="button"
             onClick={handleCopy}
-            className={`px-2.5 py-1 text-xs border rounded-none inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${t.secondaryBtn}`}
+            className={`px-2.5 py-1.5 text-xs border rounded-none inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${t.secondaryBtn}`}
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
+            <span>{copied ? tr.btn_copied : tr.btn_copy}</span>
           </button>
         </div>
         <pre

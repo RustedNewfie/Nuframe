@@ -65,6 +65,7 @@ pub struct LocaleExtras {
     pub status_settings_save_failed: &'static str,
     pub batch_cancelled: &'static str,
     pub batch_worker_stopped: &'static str,
+    pub batch_drop_ignored: &'static str,
     pub summary_mid: &'static str,
     pub summary_tail: &'static str,
     pub err_width_number: &'static str,
@@ -106,6 +107,7 @@ impl LocaleExtras {
             status_settings_save_failed: "Could not save settings",
             batch_cancelled: "Batch cancelled.",
             batch_worker_stopped: "Batch worker stopped unexpectedly.",
+            batch_drop_ignored: "⚠ Dropped files ignored while a batch is running.",
             summary_mid: " out of ",
             summary_tail: " successfully converted - ",
             err_width_number: "Width must be a whole number ({min}–{max} px).",
@@ -349,6 +351,10 @@ impl Language {
 
     pub fn batch_worker_stopped(self) -> &'static str {
         self.extras().batch_worker_stopped
+    }
+
+    pub fn batch_drop_ignored(self) -> &'static str {
+        self.extras().batch_drop_ignored
     }
 
     pub fn tr(self) -> Translations {

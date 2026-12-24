@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { ExternalLink, Mail, X } from 'lucide-react';
 import { type LangCode, getTranslations } from './i18n';
 import { getEInkTokens } from './themeTokens';
@@ -10,6 +11,52 @@ interface AboutModalProps {
 }
 
 export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      prevFocusRef.current = document.activeElement as HTMLElement | null;
+      window.requestAnimationFrame(() => closeBtnRef.current?.focus());
+    } else if (!open && wasOpenRef.current) {
+      prevFocusRef.current?.focus();
+      prevFocusRef.current = null;
+    }
+    wasOpenRef.current = open;
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && panelRef.current) {
+        const focusable = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
   const tr = getTranslations(lang);
   const t = getEInkTokens(isDark);
@@ -21,7 +68,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
     return (
       <>
         {before}
-        <span style={{ color: '#DC2626' }} aria-label="love">
+        <span className="text-[#DC2626]" aria-label="love">
           &#x2764;&#xFE0E;
         </span>
         {rest.join(heart)}
@@ -38,6 +85,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
       onClick={onClose}
     >
       <div
+        ref={panelRef}
         className={`border-[1.5px] max-w-md w-full rounded-none font-eink ${t.frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -46,10 +94,11 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
             {tr.about_title}
           </h2>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label={tr.btn_close}
-            className={`p-1 border rounded-none transition-colors cursor-pointer ${t.secondaryBtn}`}
+            className={`p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center border rounded-none transition-colors cursor-pointer ${t.secondaryBtn}`}
           >
             <X className="w-4 h-4" />
           </button>
@@ -84,7 +133,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
                 href="https://RustedNewfie.github.io"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 hover:underline"
+                className="inline-flex items-center gap-1 hover:underline eink-focus"
               >
                 <span>RustedNewfie.github.io</span>
                 <ExternalLink className="w-3 h-3" />
@@ -94,7 +143,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
               <span className="font-bold">{tr.label_email}</span>
               <a
                 href="mailto:RustedNewfie@iCloud.com"
-                className="inline-flex items-center gap-1 hover:underline"
+                className="inline-flex items-center gap-1 hover:underline eink-focus"
               >
                 <span>RustedNewfie@iCloud.com</span>
                 <Mail className="w-3 h-3" />
@@ -106,20 +155,20 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
                 href="https://lucide.dev"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 hover:underline"
+                className="inline-flex items-center gap-1 hover:underline eink-focus"
               >
                 <span>Lucide Icons (ISC)</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>
             <div className="flex items-center justify-between gap-4">
-              <span className="font-bold">Companion apps</span>
+              <span className="font-bold">{tr.label_companion_apps}</span>
               <span className="inline-flex items-center gap-2">
                 <a
                   href="https://github.com/RustedNewfie/Nuflow"
                   target="_blank"
                   rel="noreferrer"
-                  className="hover:underline"
+                  className="hover:underline eink-focus"
                 >
                   Nuflow
                 </a>
@@ -128,7 +177,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
                   href="https://github.com/RustedNewfie/Nufolio"
                   target="_blank"
                   rel="noreferrer"
-                  className="hover:underline"
+                  className="hover:underline eink-focus"
                 >
                   Nufolio
                 </a>

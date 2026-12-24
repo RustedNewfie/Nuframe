@@ -31,6 +31,7 @@ fn forty_four_unique_languages_match_nuflow_set() {
         assert!(!lang.status_settings_save_failed().is_empty());
         assert!(!lang.batch_cancelled().is_empty());
         assert!(!lang.batch_worker_stopped().is_empty());
+        assert!(!lang.batch_drop_ignored().is_empty());
 
         for (field, val) in [
             ("btn_add_comics", tr.btn_add_comics),
@@ -94,6 +95,12 @@ fn forty_four_unique_languages_match_nuflow_set() {
                 lang.appearance_desc(),
                 Language::En.appearance_desc(),
                 "untranslated appearance_desc for {:?}",
+                lang
+            );
+            assert_ne!(
+                lang.batch_drop_ignored(),
+                Language::En.batch_drop_ignored(),
+                "untranslated batch_drop_ignored for {:?}",
                 lang
             );
         }

@@ -28,6 +28,63 @@ export const DEFAULT_PREFS: NuframePrefs = {
   defaultImageFormat: 'jpeg',
 };
 
+const VALID_THEMES: ReadonlySet<AppTheme> = new Set(['light', 'dark']);
+const VALID_ARCHIVE_FORMATS: ReadonlySet<ArchiveFormat> = new Set(['cbz', 'cbr', 'cb7', 'cbt']);
+const VALID_OUTPUT_FORMATS: ReadonlySet<OutputFormat> = new Set(['jpeg', 'webp', 'png']);
+
+export function sanitizePrefs(
+  raw: unknown,
+  validLanguages?: ReadonlyArray<string>,
+): NuframePrefs {
+  if (!raw || typeof raw !== 'object') {
+    return DEFAULT_PREFS;
+  }
+  const obj = raw as Record<string, unknown>;
+  const maxWidth =
+    typeof obj.maxWidth === 'number' &&
+    Number.isInteger(obj.maxWidth) &&
+    obj.maxWidth >= MIN_WIDTH &&
+    obj.maxWidth <= MAX_WIDTH
+      ? obj.maxWidth
+      : DEFAULT_PREFS.maxWidth;
+  const maxHeight =
+    typeof obj.maxHeight === 'number' &&
+    Number.isInteger(obj.maxHeight) &&
+    obj.maxHeight >= MIN_HEIGHT &&
+    obj.maxHeight <= MAX_HEIGHT
+      ? obj.maxHeight
+      : DEFAULT_PREFS.maxHeight;
+  const theme =
+    typeof obj.theme === 'string' && VALID_THEMES.has(obj.theme as AppTheme)
+      ? (obj.theme as AppTheme)
+      : DEFAULT_PREFS.theme;
+  const defaultArchiveFormat =
+    typeof obj.defaultArchiveFormat === 'string' &&
+    VALID_ARCHIVE_FORMATS.has(obj.defaultArchiveFormat as ArchiveFormat)
+      ? (obj.defaultArchiveFormat as ArchiveFormat)
+      : DEFAULT_PREFS.defaultArchiveFormat;
+  const defaultImageFormat =
+    typeof obj.defaultImageFormat === 'string' &&
+    VALID_OUTPUT_FORMATS.has(obj.defaultImageFormat as OutputFormat)
+      ? (obj.defaultImageFormat as OutputFormat)
+      : DEFAULT_PREFS.defaultImageFormat;
+  const language =
+    typeof obj.language === 'string' &&
+    obj.language.trim().length > 0 &&
+    (!validLanguages || validLanguages.includes(obj.language))
+      ? obj.language
+      : DEFAULT_PREFS.language;
+
+  return {
+    maxWidth,
+    maxHeight,
+    language,
+    theme,
+    defaultArchiveFormat,
+    defaultImageFormat,
+  };
+}
+
 export interface MockArchiveEntry {
   path: string;
   bytes: number;

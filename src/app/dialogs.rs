@@ -143,8 +143,7 @@ impl NuframeApp {
                 ui.set_min_width(360.0);
                 ui.horizontal(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.image_resizer), 17.0);
-                    let dims_heading_id = ui.heading(tr.label_max_dimensions).id;
-                    let _ = dims_heading_id;
+                    ui.heading(tr.label_max_dimensions);
                 });
                 ui.horizontal(|ui| {
                     let w_label = ui.label("W").id;

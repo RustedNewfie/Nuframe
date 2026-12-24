@@ -15,7 +15,7 @@ import {
 import { AboutModal } from './AboutModal';
 import { SettingsModal } from './SettingsModal';
 import { SourceExplorerView } from './SourceExplorerView';
-import { getTranslations } from './i18n';
+import { LANGUAGES, getTranslations } from './i18n';
 import {
   type ArchiveFormat,
   type ComicQueueItem,
@@ -27,8 +27,12 @@ import {
   type OutputFormat,
   formatBatchSummaryLine,
   formatCompactLogLine,
+  isComicInfoEntry,
+  isConvertibleImage,
+  isOsJunkEntry,
   isSupportedComic,
   quantizeEInkGrayscale,
+  sanitizePrefs,
   simulateArchiveConversion,
   validateDimensions,
 } from './nuframeEngine';
@@ -42,11 +46,10 @@ function loadStoredPrefs(): NuframePrefs {
     const raw =
       localStorage.getItem(PREFS_STORAGE_KEY) ?? localStorage.getItem(LEGACY_PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_PREFS;
-    const parsed = JSON.parse(raw) as Partial<NuframePrefs>;
-    return {
-      ...DEFAULT_PREFS,
-      ...parsed,
-    };
+    return sanitizePrefs(
+      JSON.parse(raw),
+      LANGUAGES.map((l) => l.code),
+    );
   } catch {
     return DEFAULT_PREFS;
   }
@@ -73,9 +76,15 @@ export function NuframePreview() {
   const [showAbout, setShowAbout] = useState(false);
   const [existingOutputs, setExistingOutputs] = useState<Set<string>>(() => new Set());
   const [notice, setNotice] = useState<string | null>(null);
+  const [consolePulse, setConsolePulse] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dragDepthRef = useRef(0);
+  const copyTimerRef = useRef<number | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+  const removeBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const restoreBtnRef = useRef<HTMLButtonElement | null>(null);
   const isDark = prefs.theme === 'dark';
   const t = getEInkTokens(isDark);
   const tr = getTranslations(prefs.language);
@@ -83,6 +92,13 @@ export function NuframePreview() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
 
   // Draw a crisp live 4-level E-Ink quantization comparison strip when grayscale is toggled
   useEffect(() => {
@@ -177,12 +193,18 @@ export function NuframePreview() {
           : archiveFormat === 'cbt'
             ? 'tar'
             : 'CBR — system rar CLI or ZIP fallback';
+    const stamp = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
     nextLines.push({
       id: `hdr-${Date.now()}`,
       kind: 'info',
       text: dryRun
-        ? `Dry-run preview (temporary storage — no files written to ${outputDir})`
-        : `Saving non-destructive archives to ${outputDir} (${containerLabel})`,
+        ? `[${stamp}] Dry-run preview (temporary storage — no files written to ${outputDir})`
+        : `[${stamp}] Saving non-destructive archives to ${outputDir} (${containerLabel})`,
     });
 
     for (const item of queue) {
@@ -215,10 +237,16 @@ export function NuframePreview() {
     if (!dryRun) {
       setExistingOutputs(outputs);
     }
+    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    setConsolePulse(true);
+    pulseTimerRef.current = window.setTimeout(() => {
+      setConsolePulse(false);
+      pulseTimerRef.current = null;
+    }, 120);
     setNotice(
       dryRun
         ? 'Dry-run preview complete in temporary storage.'
-        : `Saved ${okCount} non-destructive archive(s) to ${outputDir}.`,
+        : `Simulated saving ${okCount} non-destructive archive(s) to ${outputDir}.`,
     );
   };
 
@@ -228,8 +256,12 @@ export function NuframePreview() {
     if (!consoleText) return;
     try {
       await navigator.clipboard.writeText(consoleText);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       setConsoleCopied(true);
-      setTimeout(() => setConsoleCopied(false), 1500);
+      copyTimerRef.current = window.setTimeout(() => {
+        setConsoleCopied(false);
+        copyTimerRef.current = null;
+      }, 1500);
     } catch {
       // ignore restricted clipboard
     }
@@ -259,36 +291,42 @@ export function NuframePreview() {
           </div>
 
           <nav className="flex items-center gap-5 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => setActiveTab('optimizer')}
-              className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 transition-colors ${
-                activeTab === 'optimizer'
-                  ? isDark
-                    ? 'border-white text-white'
-                    : 'border-black text-black'
-                  : `border-transparent ${t.mutedClass} hover:opacity-100`
-              }`}
-            >
-              {tr.tab_optimizer}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('source')}
-              className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 transition-colors ${
-                activeTab === 'source'
-                  ? isDark
-                    ? 'border-white text-white'
-                    : 'border-black text-black'
-                  : `border-transparent ${t.mutedClass} hover:opacity-100`
-              }`}
-            >
-              {tr.tab_source}
-            </button>
+            <div className="flex items-center gap-5" role="tablist" aria-label="Workspace views">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'optimizer'}
+                onClick={() => setActiveTab('optimizer')}
+                className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 transition-colors eink-focus ${
+                  activeTab === 'optimizer'
+                    ? isDark
+                      ? 'border-white text-white'
+                      : 'border-black text-black'
+                    : `border-transparent ${t.mutedClass} hover:opacity-100`
+                }`}
+              >
+                {tr.tab_optimizer}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'source'}
+                onClick={() => setActiveTab('source')}
+                className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 transition-colors eink-focus ${
+                  activeTab === 'source'
+                    ? isDark
+                      ? 'border-white text-white'
+                      : 'border-black text-black'
+                    : `border-transparent ${t.mutedClass} hover:opacity-100`
+                }`}
+              >
+                {tr.tab_source}
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setShowSettings(true)}
-              className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 border-transparent hover:underline inline-flex items-center gap-1.5 ${t.mutedClass}`}
+              className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 border-transparent hover:underline inline-flex items-center gap-1.5 eink-focus ${t.mutedClass}`}
             >
               <Settings className="w-3.5 h-3.5" />
               <span>{tr.btn_settings}</span>
@@ -296,7 +334,7 @@ export function NuframePreview() {
             <button
               type="button"
               onClick={() => setShowAbout(true)}
-              className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 border-transparent hover:underline inline-flex items-center gap-1.5 ${t.mutedClass}`}
+              className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 border-transparent hover:underline inline-flex items-center gap-1.5 eink-focus ${t.mutedClass}`}
             >
               <Info className="w-3.5 h-3.5" />
               <span>{tr.btn_about}</span>
@@ -318,14 +356,18 @@ export function NuframePreview() {
             </p>
           </div>
           {notice && (
-            <p className={`text-xs font-mono ${isDark ? 'text-neutral-200' : 'text-neutral-700'}`}>
+            <p
+              role="status"
+              aria-live="polite"
+              className={`text-xs font-mono ${isDark ? 'text-neutral-200' : 'text-neutral-700'}`}
+            >
               {notice}
             </p>
           )}
         </div>
 
         {activeTab === 'source' ? (
-          <SourceExplorerView isDark={isDark} />
+          <SourceExplorerView isDark={isDark} lang={prefs.language} />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start">
             {/* LEFT: Queue & Copyable Console */}
@@ -334,13 +376,23 @@ export function NuframePreview() {
               <section
                 aria-label={tr.heading_queue}
                 className={`border rounded-none p-4 space-y-4 ${t.panelBorder}`}
-                onDragOver={(e) => {
+                onDragEnter={(e) => {
                   e.preventDefault();
+                  dragDepthRef.current += 1;
                   setIsDragging(true);
                 }}
-                onDragLeave={() => setIsDragging(false)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                }}
+                onDragLeave={() => {
+                  dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+                  if (dragDepthRef.current === 0) {
+                    setIsDragging(false);
+                  }
+                }}
                 onDrop={(e) => {
                   e.preventDefault();
+                  dragDepthRef.current = 0;
                   setIsDragging(false);
                   if (e.dataTransfer.files.length > 0) {
                     addFiles(e.dataTransfer.files);
@@ -380,13 +432,14 @@ export function NuframePreview() {
                     <button
                       type="button"
                       title={tr.tooltip_output_folder}
-                      onClick={() =>
-                        setOutputDir((prev) =>
-                          prev === '~/Comics/Optimized'
+                      onClick={() => {
+                        const next =
+                          outputDir === '~/Comics/Optimized'
                             ? '~/E-Reader/Comics'
-                            : '~/Comics/Optimized',
-                        )
-                      }
+                            : '~/Comics/Optimized';
+                        setOutputDir(next);
+                        setNotice(`Demo output folder switched to ${next} (web preview only).`);
+                      }}
                       className={`px-3 py-1.5 text-xs border rounded-none inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${t.secondaryBtn}`}
                     >
                       <FolderOpen className="w-3.5 h-3.5" />
@@ -410,13 +463,13 @@ export function NuframePreview() {
 
                 {/* Output folder path line */}
                 <div className={`text-xs flex flex-wrap items-center gap-2 pb-2 border-b ${t.dividerClass}`}>
-                  <span className={`font-bold ${t.mutedClass}`}>Output:</span>
+                  <span className={`font-bold ${t.mutedClass}`}>{tr.label_output}:</span>
                   <span className="font-mono break-all">{outputDir}</span>
                 </div>
 
                 {/* Scrollable Drop Queue */}
                 <div
-                  className={`border border-dashed p-3 max-h-[220px] overflow-y-auto transition-colors ${
+                  className={`border border-dashed p-3 max-h-[220px] overflow-y-auto overflow-x-auto transition-colors ${
                     isDragging
                       ? isDark
                         ? 'border-white bg-neutral-900'
@@ -428,41 +481,58 @@ export function NuframePreview() {
                     <div className={`py-8 text-center text-xs ${t.mutedClass}`}>
                       <p>{tr.drop_prompt}</p>
                       <button
+                        ref={restoreBtnRef}
                         type="button"
                         onClick={() => setQueue(DEMO_COMICS)}
                         className={`mt-3 px-3 py-1.5 text-xs border rounded-none cursor-pointer ${t.secondaryBtn}`}
                       >
-                        Restore sample comics
+                        {tr.btn_restore_samples}
                       </button>
                     </div>
                   ) : (
                     <table className="w-full text-xs border-collapse">
                       <thead>
                         <tr className={`border-b text-left ${t.dividerClass}`}>
-                          <th className="py-1.5 pr-3 font-bold">Archive</th>
-                          <th className="py-1.5 px-2 font-bold text-right">Pages</th>
-                          <th className="py-1.5 px-2 font-bold text-right">Size</th>
-                          <th className="py-1.5 pl-2 font-bold text-right">Action</th>
+                          <th className="py-1.5 pr-3 font-bold">{tr.col_archive}</th>
+                          <th className="py-1.5 px-2 font-bold text-right">{tr.col_pages}</th>
+                          <th className="py-1.5 px-2 font-bold text-right">{tr.col_size}</th>
+                          <th className="py-1.5 pl-2 font-bold text-right">{tr.col_action}</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {queue.map((item) => {
+                        {queue.map((item, idx) => {
                           const pageCount = item.entries.filter(
-                            (e) => !e.path.startsWith('__MACOSX') && /\.(jpe?g|png|webp|gif|bmp|tiff?)$/i.test(e.path),
+                            (e) => !isOsJunkEntry(e.path) && isConvertibleImage(e.path),
                           ).length;
-                          const junkCount = item.entries.length - pageCount;
+                          const junkCount = item.entries.filter(
+                            (e) =>
+                              isOsJunkEntry(e.path) ||
+                              (!isConvertibleImage(e.path) && !isComicInfoEntry(e.path)),
+                          ).length;
                           return (
                             <tr
                               key={item.id}
                               className={`border-b last:border-b-0 ${t.dividerClass} ${t.hoverRow}`}
                             >
                               <td className="py-2 pr-3 font-mono">
-                                <div className="font-bold truncate max-w-[260px]">{item.name}</div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-bold truncate max-w-[240px]">{item.name}</span>
+                                  {item.isRealFile && (
+                                    <span
+                                      className={`px-1.5 py-0.5 text-[10px] font-sans border rounded-none shrink-0 ${t.dividerClass} ${t.mutedClass}`}
+                                    >
+                                      {tr.label_simulated}
+                                    </span>
+                                  )}
+                                </div>
                                 <div className={`text-[11px] ${t.mutedClass}`}>
-                                  {junkCount > 0 ? `${junkCount} non-image/junk` : 'clean archive'} ·{' '}
-                                  {item.entries.some((e) => e.path.includes('/'))
-                                    ? 'nested subfolders'
-                                    : 'root layout'}
+                                  {item.isRealFile
+                                    ? 'Browser demo estimate (archive bytes are not decoded)'
+                                    : `${junkCount > 0 ? `${junkCount} non-image/junk` : 'clean archive'} · ${
+                                        item.entries.some((e) => e.path.includes('/'))
+                                          ? 'nested subfolders'
+                                          : 'root layout'
+                                      }`}
                                 </div>
                               </td>
                               <td className="py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap">
@@ -473,14 +543,28 @@ export function NuframePreview() {
                               </td>
                               <td className="py-2 pl-2 text-right whitespace-nowrap">
                                 <button
+                                  ref={(el) => {
+                                    removeBtnRefs.current[idx] = el;
+                                  }}
                                   type="button"
-                                  aria-label={`Remove ${item.name}`}
+                                  aria-label={`${tr.btn_remove} ${item.name}`}
                                   onClick={() =>
-                                    setQueue((prev) => prev.filter((q) => q.id !== item.id))
+                                    setQueue((prev) => {
+                                      const next = prev.filter((q) => q.id !== item.id);
+                                      window.requestAnimationFrame(() => {
+                                        if (next.length === 0) {
+                                          restoreBtnRef.current?.focus();
+                                        } else {
+                                          const targetIdx = Math.min(idx, next.length - 1);
+                                          removeBtnRefs.current[targetIdx]?.focus();
+                                        }
+                                      });
+                                      return next;
+                                    })
                                   }
-                                  className={`px-2 py-1 text-[11px] border rounded-none cursor-pointer ${t.secondaryBtn}`}
+                                  className={`px-2.5 py-1.5 min-h-[28px] text-[11px] border rounded-none cursor-pointer ${t.secondaryBtn}`}
                                 >
-                                  Remove
+                                  {tr.btn_remove}
                                 </button>
                               </td>
                             </tr>
@@ -524,7 +608,9 @@ export function NuframePreview() {
               {/* Compact Selectable Copyable Console */}
               <section
                 aria-label={tr.heading_console}
-                className={`border rounded-none p-4 space-y-3 ${t.panelBorder}`}
+                className={`border rounded-none p-4 space-y-3 transition-shadow duration-100 ${t.panelBorder} ${
+                  consolePulse ? 'ring-1 ring-current' : ''
+                }`}
               >
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-sm font-bold" title={tr.tooltip_console}>
@@ -534,10 +620,10 @@ export function NuframePreview() {
                     type="button"
                     disabled={consoleLines.length === 0}
                     onClick={handleCopyConsole}
-                    className={`px-2.5 py-1 text-xs border rounded-none inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap ${t.secondaryBtn}`}
+                    className={`px-2.5 py-1.5 text-xs border rounded-none inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap ${t.secondaryBtn}`}
                   >
                     {consoleCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{consoleCopied ? 'Copied' : 'Copy log'}</span>
+                    <span>{consoleCopied ? tr.btn_copied : tr.btn_copy_log}</span>
                   </button>
                 </div>
 
@@ -546,7 +632,7 @@ export function NuframePreview() {
                   aria-label="Conversion console log"
                   title={tr.tooltip_console}
                   value={consoleText}
-                  placeholder="Click Preview for a safe dry-run report, or Convert to save optimized archives. Selectable with mouse or Cmd+A / Cmd+C."
+                  placeholder="Click Preview for a safe dry-run report, or Convert to simulate optimized archives. Selectable with mouse or Cmd+A / Cmd+C."
                   rows={8}
                   className={`w-full p-3 text-xs font-mono tabular-nums leading-relaxed border rounded-none resize-y select-text ${t.inputClass}`}
                 />
@@ -593,6 +679,7 @@ export function NuframePreview() {
                         <button
                           key={fmt}
                           type="button"
+                          aria-pressed={active}
                           title={tr.tooltip_image_format}
                           onClick={() => setImageFormat(fmt)}
                           className={`py-1.5 px-2 text-xs font-bold border rounded-none cursor-pointer transition-colors whitespace-nowrap ${
@@ -614,7 +701,7 @@ export function NuframePreview() {
                     </label>
                     <span className="font-mono tabular-nums font-bold">
                       {imageFormat === 'png'
-                        ? 'Lossless RGBA'
+                        ? 'Lossless'
                         : imageFormat === 'webp' && lossless
                           ? 'Lossless WebP'
                           : quality}
@@ -629,7 +716,7 @@ export function NuframePreview() {
                     disabled={imageFormat === 'png' || (imageFormat === 'webp' && lossless)}
                     value={quality}
                     onChange={(e) => setQuality(Number(e.target.value))}
-                    className={`w-full eink-slider disabled:opacity-40 cursor-pointer ${isDark ? 'bg-[#484848]' : 'bg-[#D8D8D8]'}`}
+                    className={`w-full eink-slider disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed ${isDark ? 'bg-[#484848]' : 'bg-[#D8D8D8]'}`}
                   />
                   {imageFormat === 'webp' && (
                     <label className="flex items-center gap-2 text-xs cursor-pointer pt-0.5">
@@ -637,7 +724,7 @@ export function NuframePreview() {
                         type="checkbox"
                         checked={lossless}
                         onChange={(e) => setLossless(e.target.checked)}
-                        className="accent-current w-4 h-4 rounded-none"
+                        className="accent-current w-4 h-4 rounded-none eink-focus"
                       />
                       <span>{tr.chk_lossless}</span>
                     </label>
@@ -646,7 +733,7 @@ export function NuframePreview() {
                     {imageFormat === 'jpeg'
                       ? 'image/jpeg · alpha composited over white'
                       : imageFormat === 'webp'
-                        ? 'image/webp · lossy quality 80 or lossless'
+                        ? `image/webp · ${lossless ? 'lossless' : `lossy quality ${quality}`}`
                         : 'image/png · lossless gray8/LA8/RGB8/RGBA8 encoding'}
                   </p>
                 </div>
@@ -664,6 +751,7 @@ export function NuframePreview() {
                       <button
                         key={af}
                         type="button"
+                        aria-pressed={active}
                         title={tr.tooltip_archive_format}
                         onClick={() => setArchiveFormat(af)}
                         className={`py-1.5 px-2 text-xs font-bold border rounded-none cursor-pointer transition-colors whitespace-nowrap ${
@@ -695,10 +783,14 @@ export function NuframePreview() {
                     id="opt-max-width"
                     type="text"
                     inputMode="numeric"
+                    aria-invalid={!validation.ok}
+                    aria-describedby={!validation.ok ? 'opt-dims-error' : undefined}
                     value={maxWidth}
                     onChange={(e) => setMaxWidth(e.target.value)}
                     title={tr.tooltip_dimensions}
-                    className={`w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${t.inputClass}`}
+                    className={`w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
+                      !validation.ok ? 'border-red-600 dark:border-red-400 ' : ''
+                    }${t.inputClass}`}
                   />
                   <span className="text-xs" aria-hidden="true">
                     ×
@@ -710,15 +802,20 @@ export function NuframePreview() {
                     id="opt-max-height"
                     type="text"
                     inputMode="numeric"
+                    aria-invalid={!validation.ok}
+                    aria-describedby={!validation.ok ? 'opt-dims-error' : undefined}
                     value={maxHeight}
                     onChange={(e) => setMaxHeight(e.target.value)}
                     title={tr.tooltip_dimensions}
-                    className={`w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${t.inputClass}`}
+                    className={`w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
+                      !validation.ok ? 'border-red-600 dark:border-red-400 ' : ''
+                    }${t.inputClass}`}
                   />
                   <span className={`text-xs font-mono ${t.mutedClass}`}>px</span>
                 </div>
                 {!validation.ok ? (
                   <p
+                    id="opt-dims-error"
                     role="alert"
                     className={`text-xs font-bold ${isDark ? 'text-red-400' : 'text-red-600'}`}
                   >
@@ -738,7 +835,7 @@ export function NuframePreview() {
                     type="checkbox"
                     checked={removeOsJunk}
                     onChange={(e) => setRemoveOsJunk(e.target.checked)}
-                    className="mt-0.5 accent-current w-4 h-4 shrink-0"
+                    className="mt-0.5 accent-current w-4 h-4 shrink-0 eink-focus"
                   />
                   <span>{tr.chk_remove_os_junk}</span>
                 </label>
@@ -748,7 +845,7 @@ export function NuframePreview() {
                     type="checkbox"
                     checked={flattenToRoot}
                     onChange={(e) => setFlattenToRoot(e.target.checked)}
-                    className="mt-0.5 accent-current w-4 h-4 shrink-0"
+                    className="mt-0.5 accent-current w-4 h-4 shrink-0 eink-focus"
                   />
                   <span>{tr.chk_flatten_root}</span>
                 </label>
@@ -758,7 +855,7 @@ export function NuframePreview() {
                     type="checkbox"
                     checked={grayscale}
                     onChange={(e) => setGrayscale(e.target.checked)}
-                    className="mt-0.5 accent-current w-4 h-4 shrink-0"
+                    className="mt-0.5 accent-current w-4 h-4 shrink-0 eink-focus"
                   />
                   <span>
                     <span className="block">{tr.chk_grayscale}</span>

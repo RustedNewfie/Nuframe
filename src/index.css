@@ -59,6 +59,16 @@ input[type="range"].eink-slider::-moz-range-thumb {
   cursor: pointer;
 }
 
+input[type="range"].eink-slider:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+input[type="range"].eink-slider:disabled::-webkit-slider-thumb,
+input[type="range"].eink-slider:disabled::-moz-range-thumb {
+  cursor: not-allowed;
+}
+
 /* Zero-rounding focus ring matching Nuflow */
 .eink-focus:focus-visible {
   outline: 2px solid currentColor;

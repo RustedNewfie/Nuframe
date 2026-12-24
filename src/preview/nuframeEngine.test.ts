@@ -1,14 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_PREFS,
   DEMO_COMICS,
   formatBatchSummaryLine,
   formatCompactLogLine,
+  isComicInfoEntry,
+  isConvertibleImage,
   isOsJunkEntry,
   isSupportedComic,
   naturalCmp,
   nonDestructiveOutputName,
   quantizeEInkGrayscale,
+  sanitizePrefs,
   simulateArchiveConversion,
   uniqueRootName,
   validateDimensions,
@@ -206,4 +210,53 @@ test('cross-extension filename collisions stay unique after format conversion', 
     new Set(),
   );
   assert.deepEqual(nestedRes.flattenedPreview, ['ch1/001.jpg', 'ch1/001_1.jpg']);
+});
+
+test('sanitizePrefs rejects out-of-range dimensions and unknown enums/languages', () => {
+  assert.deepEqual(sanitizePrefs(null, ['en', 'fr']), DEFAULT_PREFS);
+  assert.deepEqual(
+    sanitizePrefs(
+      {
+        maxWidth: 99999,
+        maxHeight: 120.5,
+        theme: 'sepia',
+        language: 'xx',
+        defaultArchiveFormat: 'rar',
+        defaultImageFormat: 'avif',
+      },
+      ['en', 'fr'],
+    ),
+    DEFAULT_PREFS,
+  );
+  assert.deepEqual(
+    sanitizePrefs(
+      {
+        maxWidth: 1024,
+        maxHeight: 1440,
+        theme: 'dark',
+        language: 'fr',
+        defaultArchiveFormat: 'cb7',
+        defaultImageFormat: 'webp',
+      },
+      ['en', 'fr'],
+    ),
+    {
+      maxWidth: 1024,
+      maxHeight: 1440,
+      theme: 'dark',
+      language: 'fr',
+      defaultArchiveFormat: 'cb7',
+      defaultImageFormat: 'webp',
+    },
+  );
+});
+
+test('queue page classification excludes OS junk and preserves ComicInfo.xml classification', () => {
+  const entries = DEMO_COMICS[0].entries;
+  const pages = entries.filter((e) => !isOsJunkEntry(e.path) && isConvertibleImage(e.path));
+  const junk = entries.filter(
+    (e) => isOsJunkEntry(e.path) || (!isConvertibleImage(e.path) && !isComicInfoEntry(e.path)),
+  );
+  assert.equal(pages.length, 7);
+  assert.equal(junk.length, 2);
 });

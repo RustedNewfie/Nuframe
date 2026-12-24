@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Image as ImageIcon, Languages, Moon, Sun, X } from 'lucide-react';
 import { FlagIcon } from './FlagIcon';
 import { LANGUAGES, getTranslations } from './i18n';
@@ -19,6 +19,77 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
   const [draftTheme, setDraftTheme] = useState(prefs.theme);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const langBtnRef = useRef<HTMLButtonElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  const closeModal = () => {
+    setLangMenuOpen(false);
+    onClose();
+  };
+
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      setDraftWidth(String(prefs.maxWidth));
+      setDraftHeight(String(prefs.maxHeight));
+      setDraftLang(prefs.language);
+      setDraftTheme(prefs.theme);
+      setLangMenuOpen(false);
+      setStatusMsg(null);
+      prevFocusRef.current = document.activeElement as HTMLElement | null;
+      window.requestAnimationFrame(() => closeBtnRef.current?.focus());
+    } else if (!open && wasOpenRef.current) {
+      prevFocusRef.current?.focus();
+      prevFocusRef.current = null;
+    }
+    wasOpenRef.current = open;
+  }, [open, prefs]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (langMenuOpen) {
+          setLangMenuOpen(false);
+          langBtnRef.current?.focus();
+        } else {
+          setLangMenuOpen(false);
+          onClose();
+        }
+        return;
+      }
+      if (e.key === 'Tab' && panelRef.current) {
+        const focusable = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, langMenuOpen, onClose]);
+
+  useEffect(() => {
+    if (!langMenuOpen || !listboxRef.current) return;
+    const selectedEl = listboxRef.current.querySelector<HTMLElement>('[aria-selected="true"]');
+    selectedEl?.scrollIntoView({ block: 'nearest' });
+  }, [langMenuOpen]);
 
   if (!open) return null;
 
@@ -47,7 +118,30 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
     setDraftHeight(String(DEFAULT_PREFS.maxHeight));
     setDraftLang(DEFAULT_PREFS.language);
     setDraftTheme(DEFAULT_PREFS.theme);
-    setStatusMsg(tr.status_settings_reset);
+    setStatusMsg(getTranslations(DEFAULT_PREFS.language).status_settings_reset);
+  };
+
+  const handleListboxKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      e.key !== 'ArrowDown' &&
+      e.key !== 'ArrowUp' &&
+      e.key !== 'Home' &&
+      e.key !== 'End'
+    ) {
+      return;
+    }
+    e.preventDefault();
+    const currentIndex = LANGUAGES.findIndex((l) => l.code === draftLang);
+    let nextIndex = currentIndex >= 0 ? currentIndex : 0;
+    if (e.key === 'ArrowDown') nextIndex = (nextIndex + 1) % LANGUAGES.length;
+    else if (e.key === 'ArrowUp') nextIndex = (nextIndex - 1 + LANGUAGES.length) % LANGUAGES.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = LANGUAGES.length - 1;
+    const nextLang = LANGUAGES[nextIndex];
+    setDraftLang(nextLang.code);
+    setStatusMsg(null);
+    const opts = listboxRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]');
+    opts?.[nextIndex]?.focus();
   };
 
   return (
@@ -56,12 +150,10 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
       role="dialog"
       aria-modal="true"
       aria-labelledby="nuframe-settings-title"
-      onClick={() => {
-        setLangMenuOpen(false);
-        onClose();
-      }}
+      onClick={closeModal}
     >
       <div
+        ref={panelRef}
         className={`border-[1.5px] max-w-lg w-full rounded-none font-eink ${t.frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -70,13 +162,11 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
             {tr.settings_title}
           </h2>
           <button
+            ref={closeBtnRef}
             type="button"
-            onClick={() => {
-              setLangMenuOpen(false);
-              onClose();
-            }}
+            onClick={closeModal}
             aria-label={tr.btn_close}
-            className={`p-1 border rounded-none cursor-pointer transition-colors ${t.secondaryBtn}`}
+            className={`p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center border rounded-none cursor-pointer transition-colors ${t.secondaryBtn}`}
           >
             <X className="w-4 h-4" />
           </button>
@@ -98,13 +188,17 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                 id="settings-max-width"
                 type="text"
                 inputMode="numeric"
+                aria-invalid={!validation.ok}
+                aria-describedby={!validation.ok ? 'settings-dims-error' : undefined}
                 value={draftWidth}
                 onChange={(e) => {
                   setDraftWidth(e.target.value);
                   setStatusMsg(null);
                 }}
                 title={tr.tooltip_dimensions}
-                className={`w-24 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${t.inputClass}`}
+                className={`w-24 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
+                  !validation.ok ? 'border-red-600 dark:border-red-400 ' : ''
+                }${t.inputClass}`}
               />
               <span className="text-xs" aria-hidden="true">
                 ×
@@ -116,18 +210,23 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                 id="settings-max-height"
                 type="text"
                 inputMode="numeric"
+                aria-invalid={!validation.ok}
+                aria-describedby={!validation.ok ? 'settings-dims-error' : undefined}
                 value={draftHeight}
                 onChange={(e) => {
                   setDraftHeight(e.target.value);
                   setStatusMsg(null);
                 }}
                 title={tr.tooltip_dimensions}
-                className={`w-24 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${t.inputClass}`}
+                className={`w-24 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
+                  !validation.ok ? 'border-red-600 dark:border-red-400 ' : ''
+                }${t.inputClass}`}
               />
               <span className={`text-xs font-mono ${t.mutedClass}`}>px</span>
             </div>
             {!validation.ok && (
               <p
+                id="settings-dims-error"
                 role="alert"
                 className={`text-xs font-bold ${isDark ? 'text-red-400' : 'text-red-600'}`}
               >
@@ -147,7 +246,11 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
               <span className="text-xs font-bold whitespace-nowrap">{tr.label_app_language}</span>
               <div className="relative">
                 <button
+                  ref={langBtnRef}
                   type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={langMenuOpen}
+                  aria-controls="nuframe-lang-listbox"
                   title={tr.tooltip_app_language}
                   onClick={() => setLangMenuOpen((v) => !v)}
                   className={`min-w-[230px] px-3 py-1.5 text-xs border rounded-none flex items-center justify-between gap-2 cursor-pointer transition-colors ${t.secondaryBtn}`}
@@ -156,12 +259,19 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                     <FlagIcon code={currentLang.code} />
                     <span>{currentLang.nativeName}</span>
                   </span>
-                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-100 ${
+                      langMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
                 {langMenuOpen && (
                   <div
+                    ref={listboxRef}
+                    id="nuframe-lang-listbox"
                     role="listbox"
                     aria-label={tr.label_app_language}
+                    onKeyDown={handleListboxKeyDown}
                     className={`absolute left-0 top-full mt-1 w-[250px] max-h-[240px] overflow-y-auto border-[1.5px] z-20 ${t.frameClass}`}
                   >
                     {LANGUAGES.map((lang) => {
@@ -176,8 +286,9 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                             setDraftLang(lang.code);
                             setLangMenuOpen(false);
                             setStatusMsg(null);
+                            langBtnRef.current?.focus();
                           }}
-                          className={`w-full px-3 py-1.5 text-xs text-left flex items-center gap-2 cursor-pointer transition-colors ${
+                          className={`w-full px-3 py-1.5 text-xs text-left flex items-center gap-2 cursor-pointer transition-colors eink-focus ${
                             selected
                               ? isDark
                                 ? 'bg-white text-black font-bold'
@@ -209,6 +320,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <button
                 type="button"
+                aria-pressed={draftTheme === 'light'}
                 onClick={() => {
                   setDraftTheme('light');
                   setStatusMsg(null);
@@ -222,6 +334,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
               </button>
               <button
                 type="button"
+                aria-pressed={draftTheme === 'dark'}
                 onClick={() => {
                   setDraftTheme('dark');
                   setStatusMsg(null);
@@ -237,7 +350,11 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
           </div>
 
           {statusMsg && (
-            <p className={`text-xs font-bold ${isDark ? 'text-green-400' : 'text-green-700'}`}>
+            <p
+              role="status"
+              aria-live="polite"
+              className={`text-xs font-bold ${isDark ? 'text-green-400' : 'text-green-700'}`}
+            >
               {statusMsg}
             </p>
           )}
@@ -262,10 +379,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
             </div>
             <button
               type="button"
-              onClick={() => {
-                setLangMenuOpen(false);
-                onClose();
-              }}
+              onClick={closeModal}
               className={`px-4 py-1.5 text-xs border rounded-none cursor-pointer transition-colors whitespace-nowrap ${t.secondaryBtn}`}
             >
               {tr.btn_close}
