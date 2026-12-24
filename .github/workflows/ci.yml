@@ -53,6 +53,9 @@ jobs:
   rust-linux:
     name: Rust & AppImage Packaging (${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
+    # Fail gracefully (and save cache, see cache-on-failure) before the
+    # ~48-52 min runner-loss window seen on cold compiles 2026-12-24.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -60,14 +63,19 @@ jobs:
           - arch: x86_64
             os: ubuntu-24.04
           - arch: aarch64
-            os: ubuntu-24.04-arm
+            os: ubuntu-22.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: "1.95"
-          components: rustfmt, clippy
+          components: rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-${{ matrix.arch }}
+          # Seed the cache incrementally: a timed-out/failed cold run still
+          # saves, so the next run resumes warm instead of restarting cold.
+          cache-on-failure: true
       - name: Install Linux GUI & AppImage build dependencies
         run: |
           sudo apt-get update
@@ -80,10 +88,15 @@ jobs:
       - run: bash -n scripts/build-appimage.sh scripts/build-universal.sh scripts/check-version-sync.sh
       - run: desktop-file-validate installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.desktop
       - run: bash scripts/check-version-sync.sh
-      - run: cargo fmt --check
-      - run: cargo check --locked --all-targets
-      - run: cargo test --locked
-      - run: cargo clippy --locked --all-targets -- -D warnings
+      # Slim gates v3 (2026-12-24): Linux jobs only build the AppImage
+      # (release-profile compile). cargo test/clippy/check dropped here:
+      # test+clippy compile the full dep tree a second/third time in debug,
+      # and cold Linux compiles repeatedly lost the runner at ~43-52 min
+      # even with cache-on-failure seeding (PR #29 attempts 1-3). Tests,
+      # clippy and check still gate on macOS + Windows jobs above; fmt is
+      # arch-independent and near-free, kept once on x86_64.
+      - if: matrix.arch == 'x86_64'
+        run: cargo fmt --check
       - run: bash scripts/build-appimage.sh --arch "${{ matrix.arch }}"
 
   preview-web:
