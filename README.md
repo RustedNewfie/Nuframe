@@ -12,7 +12,7 @@
   <a href="https://github.com/RustedNewfie/Nuframe/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RustedNewfie/Nuframe/ci.yml?style=flat-square&label=CI&color=black" alt="CI"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black?style=flat-square" alt="License: MIT"></a> <img src="https://img.shields.io/badge/Rust-1.95%2B-black?style=flat-square" alt="Rust"> <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-grey?style=flat-square" alt="macOS, Windows, Linux">
 </p>
 
-A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbr` and `.cbz` comic book archives for e-readers: queue comics via button or drag-and-drop, re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)) or `.cbr` — all non-destructively, with a safe dry-run **Preview** before you convert.
+A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbz`, `.cbr`, `.cb7`, and `.cbt` comic book archives for e-readers: queue comics via button or drag-and-drop, re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)), `.cbr`, `.cb7` (7z), or `.cbt` (tar) — all non-destructively, with a safe dry-run **Preview** before you convert.
 
 > **v0.0.3:** Adds a responsive background batch worker with progress bar and Cancel button, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, cross-extension filename collision resolution, localized macOS native menu bar, styled read-only `LayoutJob` console, atomic `save_prefs` with real error reporting, complete 44-language UI/tooltip localization, and expanded tests (65 Rust + 8 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
@@ -23,7 +23,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
   - **Inverted (Dark)**: `#000000` canvas, `#FFFFFF` ink, zero corner rounding, 1px hairline borders, inverted solid CTAs.
   - Persisted in `settings.cfg` alongside default dimensions and language.
 - **Batch Queue & Selectable Output Format:**
-  - Add one or many `.cbz`/`.cbr` archives via button or drag-and-drop into a scrollable queue.
+  - Add one or many `.cbz`/`.cbr`/`.cb7`/`.cbt` archives via button or drag-and-drop into a scrollable queue.
   - **JPEG** *(default)* — quality `80`, alpha composited over white.
   - **WebP** — lossy quality `80` or optional lossless encoding.
   - **PNG** — lossless RGBA encoding.
@@ -36,7 +36,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
   - Moves page images out of nested sub-folder(s) directly to the root of the archive with case-insensitive collision-free naming.
   - Toggleable removal of OS junk (`.DS_Store`, `__MACOSX/`, `._*`, `Thumbs.db`, `desktop.ini`) and non-image trash files.
 - **Selectable Archive Container:**
-  - Export as **`.cbz`** (ZIP (Stored pages, DEFLATE-9 text/XML)) or **`.cbr`** (uses the system `rar` CLI when installed; otherwise writes ZIP with the `.cbr` extension, which modern comic readers open transparently).
+  - Export as **`.cbz`** (ZIP (Stored pages, DEFLATE-9 text/XML)), **`.cbr`** (uses the system `rar` CLI when installed; otherwise writes ZIP with the `.cbr` extension, which modern comic readers open transparently), **`.cb7`** (real 7z via pure-Rust `sevenz-rust2`), or **`.cbt`** (real tar). Input containers are detected by magic bytes, so a misnamed archive still opens.
   - Non-destructive output: saves into the user-selected output folder without overwriting existing files (auto-suffixing `-1`, `-2`, ... on collisions).
 - **Safe Dry-Run Preview & Copyable Console:**
   - Runs the full pipeline in `tempfile` temporary storage without writing output files, reporting compact filename-only changes (`orig→new MB (% saved)`), non-zero cleanup counts, and a bold batch efficiency summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`).
@@ -52,10 +52,10 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
 
 The optimizer rewrites each comic archive page by page:
 
-1. Pages are decoded from the source `.cbz`/`.cbr`, proportionally resized with Lanczos3 to fit the configured maximum dimensions (smaller images are left untouched), and re-encoded as JPEG (alpha composited over white), WebP (lossy or lossless), or PNG; optional 4-level E-Ink grayscale quantizes luminance to `0, 85, 170, 255` before encoding.
+1. Pages are decoded from the source `.cbz`/`.cbr`/`.cb7`/`.cbt` (container detected by magic bytes), proportionally resized with Lanczos3 to fit the configured maximum dimensions (smaller images are left untouched), and re-encoded as JPEG (alpha composited over white), WebP (lossy or lossless), or PNG; optional 4-level E-Ink grayscale quantizes luminance to `0, 85, 170, 255` before encoding.
 2. Nested sub-folders are flattened to the archive root with case-insensitive collision-free renaming, so duplicate page names from different folders never overwrite each other.
 3. OS junk (`.DS_Store`, `__MACOSX/`, `._*`, `Thumbs.db`, `desktop.ini`) and non-image files are scrubbed when the cleanup toggles are on.
-4. The output archive is written as `.cbz` with ZIP (Stored pages, DEFLATE-9 text/XML), or as `.cbr` via the system `rar` CLI when available (otherwise ZIP with the `.cbr` extension).
+4. The output archive is written as `.cbz` with ZIP (Stored pages, DEFLATE-9 text/XML), as `.cbr` via the system `rar` CLI when available (otherwise ZIP with the `.cbr` extension), as `.cb7` (7z/LZMA2), or as `.cbt` (tar, zeroed mtimes).
 5. Corrupt pages are skipped and reported in the log (localized) instead of aborting the archive; the archive fails only when zero pages convert. EXIF orientation is applied so pages appear as authored; animated GIF/PNG/WebP and multi-page TIFF pages convert from the first frame/page with a warning. **Color handling:** embedded ICC profiles are not preserved — pixels are treated as sRGB, CMYK JPEGs are converted to RGB by the decoder, and output carries no ICC profile; a warning is logged when an ICC profile is dropped.
 6. Output is non-destructive: results land in the chosen output folder with `-1`, `-2`, ... suffixes instead of overwriting existing files, and **Preview** runs the identical pipeline in temporary storage first.
 
@@ -116,7 +116,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **65 standalone integration tests** across 9 per-module files in `tests/`, plus a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
+The codebase includes **75 standalone integration tests** across 10 per-module files in `tests/`, plus a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
 
 - `tests/archive_tests.rs` (14 tests): OS junk detection, junk scrubbing + nested-folder flattening without collisions, case-insensitive unique root naming, non-destructive output paths, `persist_noclobber` refusal & sequential suffixes, `copy_file_noclobber` error cleanup & existing-file preservation, trailing separator helper, isolated `bsdtar` fallback on `unrar` failure (Unix), path traversal & ZIP decompression size limits, and Unix symlink rejection.
 - `tests/imaging_tests.rs` (4 tests): 4-level E-Ink grayscale quantization preserving alpha, resize leaving smaller images untouched, and JPEG compositing transparency onto white.
@@ -126,6 +126,7 @@ The codebase includes **65 standalone integration tests** across 9 per-module fi
 - `tests/i18n_tests.rs` (2 tests): all 44 Nuflow languages verified with unique codes, non-empty localized UI/tooltip/extra strings & batch summaries, and locale alias resolution.
 - `tests/audit_wave2_tests.rs` (14 tests): RAR listing parsers + pre-extraction caps, bomb-listing rejection, hanging-extractor timeout kill, hard-link rejection, corrupt-page skip/report, EXIF orientation, animated/multi-page detection, per-page cancel/progress, typed errors in all 44 languages, `proptest` path/natural-sort properties, and generated RAR4/RAR5 fixtures.
 - `tests/audit_wave3_tests.rs` (6 tests): NR-06 name pre-filter memory ceiling, NR-10 worker bounds + parallel determinism, NR-17 preview language/dimension parity and log cap.
+- `tests/cb7_cbt_tests.rs` (10 tests): CB7/CBT write+read round-trips, noclobber suffixes, in-code 7z/tar fixtures with junk filtering, magic-over-extension routing, per-entry/total caps, unsafe-path and tar symlink rejection, format key/prefs round-trips, and pipeline CB7→CBZ / CBT→CB7 conversion.
 - `tests/corpus_tests.rs` (5 tests): corpus inventory and license docs, nested-junk flattening/collision/scrubbing, alpha + E-Ink grayscale level preservation with PNG and lossless WebP plus JPEG white-compositing, mixed-format `.webp` decoding/flat/small/empty/dry-run and `.cbr` fixtures, and an optional ignored external corpus dry-run (`NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --ignored --nocapture`, read-only).
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
@@ -146,6 +147,7 @@ bash scripts/check-version-sync.sh
 - `.cbr` output uses the system `rar` CLI when installed; without it, Nuframe writes ZIP data with the `.cbr` extension, which modern comic readers open transparently but strict RAR-only tools may reject.
 - Re-encoding pages as JPEG or lossy WebP is lossy; choose **PNG** or **Lossless WebP** to preserve exact pixels (including exact 4-level E-Ink grayscale values).
 - DRM-protected comics are unsupported.
+- Encrypted (password-protected) `.cb7` archives are rejected with a clean error; generic `.zip`/`.rar`/`.7z`/`.tar` files are not accepted — rename comic archives to `.cbz`/`.cbr`/`.cb7`/`.cbt` (contents are detected by magic bytes).
 - RAR (`.cbr`) reading lists the archive first and enforces entry-count/size/path/link caps before extraction, with timeouts on the external `unrar`/`bsdtar` tools; archives whose listing declares oversized or link entries are rejected without extracting.
 
 ## Repository structure
