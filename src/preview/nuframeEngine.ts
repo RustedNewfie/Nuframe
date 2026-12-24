@@ -1,6 +1,6 @@
 export type AppTheme = 'light' | 'dark';
 export type OutputFormat = 'jpeg' | 'webp' | 'png';
-export type ArchiveFormat = 'cbz' | 'cbr';
+export type ArchiveFormat = 'cbz' | 'cbr' | 'cb7' | 'cbt';
 
 export const DEFAULT_MAX_WIDTH = 800;
 export const DEFAULT_MAX_HEIGHT = 1280;
@@ -106,7 +106,7 @@ export function validateDimensions(widthRaw: string, heightRaw: string): Dimensi
 
 export function isSupportedComic(fileName: string): boolean {
   const lower = fileName.toLowerCase();
-  return lower.endsWith('.cbz') || lower.endsWith('.cbr');
+  return ['.cbz', '.cbr', '.cb7', '.cbt'].some((ext) => lower.endsWith(ext));
 }
 
 export function isConvertibleImage(path: string): boolean {
