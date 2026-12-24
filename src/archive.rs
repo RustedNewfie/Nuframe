@@ -223,7 +223,39 @@ pub fn is_zip_magic(path: &Path) -> bool {
     matches!(&sig, b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08")
 }
 
-/// Read entries from a `.cbz` (ZIP) or `.cbr` (RAR or ZIP-disguised-as-CBR) comic archive.
+/// Return true if the file header begins with a 7z magic signature.
+pub fn is_sevenz_magic(path: &Path) -> bool {
+    let Ok(mut f) = File::open(path) else {
+        return false;
+    };
+    let mut sig = [0u8; 6];
+    if f.read_exact(&mut sig).is_err() {
+        return false;
+    }
+    sig == [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]
+}
+
+/// Return true if the file carries a tar `ustar` magic at offset 257
+/// (POSIX ustar and GNU tar). Ancient v7 tars have no magic and are
+/// routed by their `.cbt` extension instead.
+pub fn is_tar_magic(path: &Path) -> bool {
+    use std::io::Seek;
+    let Ok(mut f) = File::open(path) else {
+        return false;
+    };
+    if f.seek(io::SeekFrom::Start(257)).is_err() {
+        return false;
+    }
+    let mut sig = [0u8; 6];
+    if f.read_exact(&mut sig).is_err() {
+        return false;
+    }
+    &sig[..5] == b"ustar" && matches!(sig[5], 0 | b' ')
+}
+
+/// Read entries from a comic archive: `.cbz` (ZIP), `.cbr` (RAR or
+/// ZIP-disguised), `.cb7` (7z), or `.cbt` (tar). The container is
+/// detected by magic bytes first, then by extension.
 pub fn read_comic_entries(path: &Path) -> Result<Vec<Entry>> {
     read_comic_entries_filtered(path, false)
 }
@@ -237,15 +269,24 @@ pub fn read_comic_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec
     if is_zip_magic(path) {
         return read_zip_entries_filtered(path, filter_junk);
     }
+    if is_sevenz_magic(path) {
+        return read_sevenz_entries_filtered(path, filter_junk);
+    }
+    if is_tar_magic(path) {
+        return read_tar_entries_filtered(path, filter_junk);
+    }
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if ext == "cbr" {
-        return read_rar_entries_filtered(path, filter_junk);
+    match ext.as_str() {
+        "cbr" => read_rar_entries_filtered(path, filter_junk),
+        "cb7" => read_sevenz_entries_filtered(path, filter_junk),
+        // Extension fallback also covers v7 tars without ustar magic.
+        "cbt" => read_tar_entries_filtered(path, filter_junk),
+        _ => read_zip_entries_filtered(path, filter_junk),
     }
-    read_zip_entries_filtered(path, filter_junk)
 }
 
 /// True when an entry would be scrubbed by name alone (NR-06 pre-read filter).
@@ -297,6 +338,249 @@ pub fn read_zip_entries_with_limits_filtered(
         let mut bytes = Vec::new();
         if !(is_dir || filter_junk && is_name_filtered_entry(&raw_name)) {
             entry
+                .take(max_entry_bytes.saturating_add(1))
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > max_entry_bytes {
+                return Err(NuframeError::EntryTooLarge {
+                    name: raw_name,
+                    limit: max_entry_bytes,
+                }
+                .into());
+            }
+            total_bytes = total_bytes
+                .checked_add(bytes.len() as u64)
+                .context("Archive size overflow")?;
+            if total_bytes > max_total_bytes {
+                return Err(NuframeError::ArchiveTooLarge {
+                    limit: max_total_bytes,
+                }
+                .into());
+            }
+        }
+        entries.push((raw_name, bytes, is_dir));
+    }
+    Ok(entries)
+}
+
+fn read_sevenz_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
+    read_sevenz_entries_with_limits_filtered(path, MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES, filter_junk)
+}
+
+/// Read 7z (`.cb7`) archive entries while enforcing per-entry, total, and
+/// entry-count caps. Header metadata is validated before any entry is
+/// decoded; encrypted archives fail cleanly (no password support).
+pub fn read_sevenz_entries_with_limits(
+    path: &Path,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+) -> Result<Vec<Entry>> {
+    read_sevenz_entries_with_limits_filtered(path, max_entry_bytes, max_total_bytes, false)
+}
+
+/// [`read_sevenz_entries_with_limits`] with optional NR-06 name pre-filter:
+/// filtered entries keep an empty placeholder and skip both the read and
+/// the size caps (the decoder still drains their solid-block data).
+pub fn read_sevenz_entries_with_limits_filtered(
+    path: &Path,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    filter_junk: bool,
+) -> Result<Vec<Entry>> {
+    let file = File::open(path).with_context(|| format!("Open {}", path.display()))?;
+    let mut reader = sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty())
+        .map_err(|err| sevenz_read_error(path, err))?;
+
+    // Validate the header listing before decoding anything, mirroring the
+    // RAR pre-listing enforcement (NR-01).
+    let listed = &reader.archive().files;
+    if listed.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(NuframeError::TooManyEntries {
+            count: listed.len(),
+            limit: MAX_ARCHIVE_ENTRIES,
+        }
+        .into());
+    }
+    let mut declared_total = 0u64;
+    for entry in listed {
+        if entry.is_anti_item {
+            continue;
+        }
+        if !is_safe_archive_path(&entry.name) {
+            return Err(NuframeError::UnsafePath {
+                name: entry.name.clone(),
+            }
+            .into());
+        }
+        // Unix symlink stored 7-Zip style: st_mode in the high 16 bits of
+        // the Windows attributes, flagged by 0x8000.
+        if entry.has_windows_attributes
+            && entry.windows_attributes & 0x8000 != 0
+            && (entry.windows_attributes >> 16) & 0o170_000 == 0o120_000
+        {
+            return Err(NuframeError::UnsafeLink {
+                name: entry.name.clone(),
+            }
+            .into());
+        }
+        if entry.is_directory || filter_junk && is_name_filtered_entry(&entry.name) {
+            continue;
+        }
+        if entry.size > max_entry_bytes {
+            return Err(NuframeError::EntryTooLarge {
+                name: entry.name.clone(),
+                limit: max_entry_bytes,
+            }
+            .into());
+        }
+        declared_total = declared_total
+            .checked_add(entry.size)
+            .context("Archive size overflow")?;
+        if declared_total > max_total_bytes {
+            return Err(NuframeError::ArchiveTooLarge {
+                limit: max_total_bytes,
+            }
+            .into());
+        }
+    }
+
+    let mut entries: Vec<Entry> = Vec::with_capacity(listed.len().min(4096));
+    let mut total_bytes = 0u64;
+    let mut failure: Option<anyhow::Error> = None;
+    let decode_result = reader.for_each_entries_with_decision(|entry, data| {
+        if entry.is_anti_item {
+            return Ok(sevenz_rust2::EntryDecision::Continue);
+        }
+        let name = entry.name.clone();
+        if entry.is_directory {
+            entries.push((name, Vec::new(), true));
+            return Ok(sevenz_rust2::EntryDecision::Continue);
+        }
+        if filter_junk && is_name_filtered_entry(&name) {
+            entries.push((name, Vec::new(), false));
+            return Ok(sevenz_rust2::EntryDecision::Continue);
+        }
+        let mut bytes = Vec::new();
+        if let Err(err) = data
+            .take(max_entry_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)
+        {
+            failure = Some(err.into());
+            return Ok(sevenz_rust2::EntryDecision::Stop);
+        }
+        if bytes.len() as u64 > max_entry_bytes {
+            failure = Some(
+                NuframeError::EntryTooLarge {
+                    name,
+                    limit: max_entry_bytes,
+                }
+                .into(),
+            );
+            return Ok(sevenz_rust2::EntryDecision::Stop);
+        }
+        total_bytes = total_bytes.saturating_add(bytes.len() as u64);
+        if total_bytes > max_total_bytes {
+            failure = Some(
+                NuframeError::ArchiveTooLarge {
+                    limit: max_total_bytes,
+                }
+                .into(),
+            );
+            return Ok(sevenz_rust2::EntryDecision::Stop);
+        }
+        entries.push((name, bytes, false));
+        Ok(sevenz_rust2::EntryDecision::Continue)
+    });
+    if let Some(err) = failure {
+        return Err(err);
+    }
+    decode_result.map_err(|err| sevenz_read_error(path, err))?;
+    Ok(entries)
+}
+
+fn sevenz_read_error(path: &Path, err: sevenz_rust2::Error) -> anyhow::Error {
+    match err {
+        sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) => {
+            NuframeError::Generic {
+                detail: format!(
+                    "{} is an encrypted 7z archive; password-protected comics are not supported",
+                    path.display()
+                ),
+            }
+            .into()
+        }
+        other => anyhow::Error::new(other).context(format!("Read 7z {}", path.display())),
+    }
+}
+
+fn read_tar_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
+    read_tar_entries_with_limits_filtered(path, MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES, filter_junk)
+}
+
+/// Read tar (`.cbt`) archive entries while enforcing per-entry, total,
+/// and entry-count caps. Link and device entries are rejected.
+pub fn read_tar_entries_with_limits(
+    path: &Path,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+) -> Result<Vec<Entry>> {
+    read_tar_entries_with_limits_filtered(path, max_entry_bytes, max_total_bytes, false)
+}
+
+/// [`read_tar_entries_with_limits`] with optional NR-06 name pre-filter:
+/// filtered entries keep an empty placeholder and skip both the read and
+/// the size caps (their payload is skipped by the tar iterator).
+pub fn read_tar_entries_with_limits_filtered(
+    path: &Path,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    filter_junk: bool,
+) -> Result<Vec<Entry>> {
+    let file = File::open(path).with_context(|| format!("Open {}", path.display()))?;
+    let mut archive = tar::Archive::new(file);
+    let mut entries = Vec::new();
+    let mut total_bytes = 0u64;
+    for item in archive
+        .entries()
+        .with_context(|| format!("Read tar {}", path.display()))?
+    {
+        let mut entry = item.with_context(|| format!("Read tar {}", path.display()))?;
+        if entries.len() >= MAX_ARCHIVE_ENTRIES {
+            return Err(NuframeError::TooManyEntries {
+                count: entries.len() + 1,
+                limit: MAX_ARCHIVE_ENTRIES,
+            }
+            .into());
+        }
+        let raw_name = entry
+            .path()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        // GNU tar marks directories with a trailing slash; normalize for
+        // the path-safety check the same way ZIP entries are checked.
+        let is_dir = entry.header().entry_type().is_dir() || raw_name.ends_with('/');
+        if !is_safe_archive_path(&raw_name) {
+            return Err(NuframeError::UnsafePath { name: raw_name }.into());
+        }
+        let kind = entry.header().entry_type();
+        if kind.is_symlink()
+            || kind.is_hard_link()
+            || kind.is_character_special()
+            || kind.is_block_special()
+            || kind.is_fifo()
+        {
+            return Err(NuframeError::UnsafeLink { name: raw_name }.into());
+        }
+        let mut bytes = Vec::new();
+        if !(is_dir || filter_junk && is_name_filtered_entry(&raw_name)) {
+            if entry.header().size().unwrap_or(0) > max_entry_bytes {
+                return Err(NuframeError::EntryTooLarge {
+                    name: raw_name,
+                    limit: max_entry_bytes,
+                }
+                .into());
+            }
+            entry
+                .by_ref()
                 .take(max_entry_bytes.saturating_add(1))
                 .read_to_end(&mut bytes)?;
             if bytes.len() as u64 > max_entry_bytes {
@@ -859,7 +1143,8 @@ pub fn collect_dir_entries_with_limits_filtered(
 /// Write comic archive (Stored for already-compressed pages, DEFLATE-9 for the rest).
 /// When `.cbr` is requested and the system `rar` binary is available, builds a native RAR archive;
 /// otherwise writes a ZIP archive with the `.cbr` extension and
-/// returns `used_zip_fallback = true`.
+/// returns `used_zip_fallback = true`. `.cb7` writes a real 7z archive and
+/// `.cbt` a real tar archive; neither has a fallback.
 pub fn write_comic_archive(dest: &Path, entries: &[Entry], format: ArchiveFormat) -> Result<bool> {
     if format == ArchiveFormat::Cbr {
         let abs_dest = absolutize_path(dest)?;
@@ -872,9 +1157,18 @@ pub fn write_comic_archive(dest: &Path, entries: &[Entry], format: ArchiveFormat
             persist_exact_noclobber(staged.path(), &abs_dest)?;
             return Ok(false);
         }
+        write_zip_max_compression(dest, entries)?;
+        return Ok(true);
     }
-    write_zip_max_compression(dest, entries)?;
-    Ok(format == ArchiveFormat::Cbr)
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let tmp = build_archive_tempfile(parent, entries, format)?;
+    tmp.persist_noclobber(dest)
+        .map_err(|e| anyhow::anyhow!("Persist archive {}: {}", dest.display(), e.error))?;
+    Ok(false)
 }
 
 /// Atomically write a comic archive into `output_dir` without ever overwriting an existing file.
@@ -894,7 +1188,7 @@ pub fn write_comic_archive_noclobber(
             return Ok((final_path, false));
         }
     }
-    let tmp = build_zip_tempfile(&abs_out_dir, entries)?;
+    let tmp = build_archive_tempfile(&abs_out_dir, entries, format)?;
     let final_path = persist_tempfile_noclobber(tmp, &abs_out_dir, source_path, format)?;
     Ok((final_path, format == ArchiveFormat::Cbr))
 }
@@ -911,21 +1205,90 @@ pub fn write_zip_max_compression(dest: &Path, entries: &[Entry]) -> Result<()> {
     Ok(())
 }
 
+/// File entries validated for writing: unsafe paths and case-insensitive
+/// duplicates are rejected identically for every output container.
+fn validated_file_entries(entries: &[Entry]) -> Result<Vec<(&str, &[u8])>> {
+    let mut seen_lower = HashSet::new();
+    let mut files = Vec::new();
+    for (name, bytes, is_dir) in entries {
+        if *is_dir {
+            continue;
+        }
+        if !is_safe_archive_path(name) {
+            return Err(NuframeError::UnsafePath { name: name.clone() }.into());
+        }
+        if !seen_lower.insert(name.replace('\\', "/").to_ascii_lowercase()) {
+            return Err(NuframeError::DuplicateEntry { name: name.clone() }.into());
+        }
+        files.push((name.as_str(), bytes.as_slice()));
+    }
+    Ok(files)
+}
+
+fn build_archive_tempfile(
+    parent: &Path,
+    entries: &[Entry],
+    format: ArchiveFormat,
+) -> Result<NamedTempFile> {
+    match format {
+        ArchiveFormat::Cb7 => build_sevenz_tempfile(parent, entries),
+        ArchiveFormat::Cbt => build_tar_tempfile(parent, entries),
+        // Cbr without system rar falls back to ZIP bytes (see callers).
+        ArchiveFormat::Cbz | ArchiveFormat::Cbr => build_zip_tempfile(parent, entries),
+    }
+}
+
+fn build_sevenz_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile> {
+    let files = validated_file_entries(entries)?;
+    let tmp = NamedTempFile::new_in(parent).context("Create temporary output file")?;
+    {
+        let mut writer = sevenz_rust2::ArchiveWriter::new(tmp.as_file())
+            .map_err(|err| anyhow::Error::new(err).context("Create 7z archive"))?;
+        for (name, bytes) in files {
+            let entry = sevenz_rust2::ArchiveEntry::new_file(&name.replace('\\', "/"));
+            writer
+                .push_archive_entry(entry, Some(io::Cursor::new(bytes)))
+                .map_err(|err| anyhow::Error::new(err).context(format!("Write 7z entry {name}")))?;
+        }
+        writer
+            .finish()
+            .map_err(|err| anyhow::Error::new(err).context("Finish 7z archive"))?;
+    }
+    tmp.as_file()
+        .sync_all()
+        .context("Sync temporary archive file")?;
+    Ok(tmp)
+}
+
+fn build_tar_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile> {
+    let files = validated_file_entries(entries)?;
+    let tmp = NamedTempFile::new_in(parent).context("Create temporary output file")?;
+    {
+        let mut builder = tar::Builder::new(tmp.as_file());
+        for (name, bytes) in files {
+            let mut header = tar::Header::new_ustar();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(0o644);
+            header.set_mtime(0);
+            header.set_entry_type(tar::EntryType::Regular);
+            builder
+                .append_data(&mut header, name.replace('\\', "/"), io::Cursor::new(bytes))
+                .with_context(|| format!("Write tar entry {name}"))?;
+        }
+        builder.finish().context("Finish tar archive")?;
+    }
+    tmp.as_file()
+        .sync_all()
+        .context("Sync temporary archive file")?;
+    Ok(tmp)
+}
+
 fn build_zip_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile> {
+    let files = validated_file_entries(entries)?;
     let tmp = NamedTempFile::new_in(parent).context("Create temporary output file")?;
     {
         let mut writer = ZipWriter::new(tmp.as_file());
-        let mut seen_lower = HashSet::new();
-        for (name, bytes, is_dir) in entries {
-            if *is_dir {
-                continue;
-            }
-            if !is_safe_archive_path(name) {
-                return Err(NuframeError::UnsafePath { name: name.clone() }.into());
-            }
-            if !seen_lower.insert(name.replace('\\', "/").to_ascii_lowercase()) {
-                return Err(NuframeError::DuplicateEntry { name: name.clone() }.into());
-            }
+        for (name, bytes) in files {
             // Already-compressed pages are Stored; text/XML still gets DEFLATE-9.
             let ext = Path::new(name)
                 .extension()
