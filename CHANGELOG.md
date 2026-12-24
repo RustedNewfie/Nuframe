@@ -4,6 +4,11 @@ All notable changes to **Nuframe - CBR/CBZ Comic Optimizer** are documented in t
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Linux CI jobs run a slim test suite again: `cargo test --locked --release` after the AppImage build (reusing the warm shared-key cache instead of a cold debug compile), covering 8 of 10 integration-test files (57 of 76 tests: types, i18n, archive, imaging, pipeline, app, audit Wave 3, CB7/CBT). The heaviest files — `corpus_tests` (bundled-archive end-to-end) and `audit_wave2_tests` (proptest dev-dependency tree, RAR fixtures) — remain macOS/Windows-only, as do clippy/check.
+
 ## [0.0.3] - Unreleased
 
 ### Added
