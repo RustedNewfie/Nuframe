@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.3] - Unreleased
 
+### Added
+- CB7 (7z) and CBT (tar) as input and output formats alongside CBZ/CBR: magic-byte container detection (ZIP → 7z → tar ustar, extension fallback incl. v7 tar), pure-Rust `sevenz-rust2` and `tar` readers/writers with the same entry/total/count caps, NR-06 name pre-filter, unsafe-path and link-entry rejection, and atomic noclobber writes as ZIP/RAR. Encrypted 7z archives fail with a clean error. GUI file filter and format selector, 44-language strings, and the web preview cover all four formats; 10 new integration tests in `tests/cb7_cbt_tests.rs`.
+
+
 ### Changed
 - Audit Wave 3 (NR-06/10/17): OS-junk and non-image entries are filtered by name before their bytes are read (ZIP and extracted RAR alike), so junk payloads never enter RAM or count against archive caps while scrub statistics still count them; grayscale/JPEG/WebP encoding avoids forced RGBA copies for already-RGB/RGBA/luma pages. Page conversion runs on a bounded worker pool (≤4 workers, steered down for very large pages by a 256 MiB in-flight budget) with deterministic output — target names, warnings, and statistics are applied in original page order regardless of completion order. Rust↔preview parity tests pin the 44 language codes and default dimensions across `src/i18n` and `src/preview`, and the console log is capped at 2,000 lines.
 
