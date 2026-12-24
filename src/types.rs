@@ -111,15 +111,19 @@ pub enum ArchiveFormat {
     #[default]
     Cbz,
     Cbr,
+    Cb7,
+    Cbt,
 }
 
 impl ArchiveFormat {
-    pub const ALL: [Self; 2] = [Self::Cbz, Self::Cbr];
+    pub const ALL: [Self; 4] = [Self::Cbz, Self::Cbr, Self::Cb7, Self::Cbt];
 
     pub const fn key(self) -> &'static str {
         match self {
             Self::Cbz => "cbz",
             Self::Cbr => "cbr",
+            Self::Cb7 => "cb7",
+            Self::Cbt => "cbt",
         }
     }
 
@@ -127,6 +131,8 @@ impl ArchiveFormat {
         match self {
             Self::Cbz => ".cbz (ZIP)",
             Self::Cbr => ".cbr",
+            Self::Cb7 => ".cb7 (7z)",
+            Self::Cbt => ".cbt (tar)",
         }
     }
 
@@ -134,6 +140,8 @@ impl ArchiveFormat {
         match self {
             Self::Cbz => "cbz",
             Self::Cbr => "cbr",
+            Self::Cb7 => "cb7",
+            Self::Cbt => "cbt",
         }
     }
 
@@ -141,6 +149,8 @@ impl ArchiveFormat {
         match raw.trim().to_ascii_lowercase().as_str() {
             "cbz" | "zip" => Some(Self::Cbz),
             "cbr" | "rar" => Some(Self::Cbr),
+            "cb7" | "7z" => Some(Self::Cb7),
+            "cbt" | "tar" => Some(Self::Cbt),
             _ => None,
         }
     }
@@ -262,7 +272,7 @@ pub fn is_supported_comic(path: &Path) -> bool {
             .unwrap_or("")
             .to_ascii_lowercase()
             .as_str(),
-        "cbz" | "cbr"
+        "cbz" | "cbr" | "cb7" | "cbt"
     )
 }
 
