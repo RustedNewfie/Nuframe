@@ -1,4 +1,4 @@
-//! Nuframe — CBR/CBZ Comic Optimizer library crate.
+//! Nuframe — Comic Optimizer library crate.
 
 pub mod app;
 pub mod archive;

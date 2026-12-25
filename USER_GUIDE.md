@@ -1,6 +1,6 @@
 # Nuframe User Guide (`v0.0.4`)
 
-Welcome to **Nuframe - CBR/CBZ Comic Optimizer**, a batch comic book optimizer designed for e-readers and compact comic libraries, styled with the monochrome E-Ink interface shared by [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Nuframe never modifies your source archives: optimized comics are written to a folder you choose, and a safe dry-run **Preview** shows exactly what will change before you convert.
+Welcome to **Nuframe - Comic Optimizer**, a batch comic book optimizer designed for e-readers and compact comic libraries, styled with the monochrome E-Ink interface shared by [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Nuframe never modifies your source archives: optimized comics are written to a folder you choose, and a safe dry-run **Preview** shows exactly what will change before you convert.
 
 ## 1. Installation & Launching (macOS, Windows & Linux)
 

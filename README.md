@@ -1,7 +1,7 @@
-# Nuframe - CBR/CBZ Comic Optimizer
+# Nuframe - Comic Optimizer
 
 <p align="center">
-  <img src="assets/banner.png" alt="Nuframe - CBR/CBZ Comic Optimizer banner" width="100%">
+  <img src="assets/banner.png" alt="Nuframe - Comic Optimizer banner" width="100%">
 </p>
 
 <p align="center">
@@ -170,7 +170,7 @@ Nuframe/
 ├── LICENSE
 ├── README.md
 ├── SKILL.md
-├── USER_GUIDE.md             # End-user guide for batch-optimizing CBR/CBZ comics, formats, and themes
+├── USER_GUIDE.md             # End-user guide for batch-optimizing CBZ/CBR/CB7/CBT comics, formats, and themes
 ├── assets/
 │   ├── icons/                      # Monochrome Lucide E-Ink PNG icons
 │   ├── LUCIDE-LICENSE.txt          # Lucide Icons ISC attribution & notice
@@ -221,13 +221,13 @@ Nuframe/
 
 ## Documentation
 
-- [USER_GUIDE.md](USER_GUIDE.md) — End-user guide for batch-optimizing CBR/CBZ comics, formats, and themes.
+- [USER_GUIDE.md](USER_GUIDE.md) — End-user guide for batch-optimizing CBZ/CBR/CB7/CBT comics, formats, and themes.
 - [CHANGELOG.md](CHANGELOG.md) — Version history and release notes.
 - [SKILL.md](SKILL.md) — Architecture, conventions, and contributor/agent reference.
 
 ## License
 
-**Nuframe - CBR/CBZ Comic Optimizer** is licensed under the [MIT License](LICENSE) — © RustedNewfie (`RustedNewfie@iCloud.com`).
+**Nuframe - Comic Optimizer** is licensed under the [MIT License](LICENSE) — © RustedNewfie (`RustedNewfie@iCloud.com`).
 
 The bundled `assets/BitterPro-Regular.ttf` and `assets/BitterPro-Bold.ttf` fonts are licensed under the **SIL Open Font License, Version 1.1**, and `assets/DejaVuSans.ttf` is distributed under the permissive Bitstream Vera / DejaVu Fonts license; see [`assets/FONT-LICENSE.txt`](assets/FONT-LICENSE.txt).
 

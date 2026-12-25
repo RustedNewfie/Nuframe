@@ -4,7 +4,7 @@
 
 [Setup]
 AppId={{B7D2F5E1-8C12-4F8B-9B0D-7D6A52F9A001}
-AppName=Nuframe - CBR/CBZ Comic Optimizer
+AppName=Nuframe - Comic Optimizer
 AppVersion={#AppVersion}
 AppPublisher=RustedNewfie
 AppPublisherURL=https://RustedNewfie.github.io

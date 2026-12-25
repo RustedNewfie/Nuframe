@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.rustednewfie.nuframe-comic-optimizer</id>
   <name>Nuframe</name>
-  <summary>CBR/CBZ/CB7/CBT Comic Optimizer with E-Ink GUI</summary>
+  <summary>Comic optimizer for CBZ/CBR/CB7/CBT archives with E-Ink GUI</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <description>
