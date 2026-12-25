@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Changed
+- Banner and DMG background renamed to “Nuframe - Comic Optimizer” (footer now lists CBZ/CBR/CB7/CBT).
 - Renamed to **Nuframe - Comic Optimizer** (was "CBR/CBZ Comic Optimizer") now that CB7/CBT are supported alongside CBZ/CBR: window/app titles in all 44 languages, installer metadata, docs and web preview. Format list stays in descriptions.
 
 ### Removed
