@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_PREFS,
   DEMO_COMICS,
+  filterNewComicFiles,
   formatBatchSummaryLine,
   formatCompactLogLine,
   isComicInfoEntry,
@@ -259,4 +260,34 @@ test('queue page classification excludes OS junk and preserves ComicInfo.xml cla
   );
   assert.equal(pages.length, 7);
   assert.equal(junk.length, 2);
+});
+
+test('isConvertibleImage requires a basename dot and non-empty stem', () => {
+  assert.equal(isConvertibleImage('page.png'), true);
+  assert.equal(isConvertibleImage('ch1/001.WEBP'), true);
+  assert.equal(isConvertibleImage('png'), false);
+  assert.equal(isConvertibleImage('.png'), false);
+  assert.equal(isConvertibleImage('dir/jpg'), false);
+  assert.equal(isConvertibleImage('dir/.jpg'), false);
+  assert.equal(isConvertibleImage('page.'), false);
+});
+
+test('filterNewComicFiles deduplicates within the same batch and against existing queue', () => {
+  const accepted = filterNewComicFiles(
+    ['Existing.cbz'],
+    [
+      { name: 'existing.CBZ', size: 100 },
+      { name: 'new.cbz', size: 0 },
+      { name: 'NEW.cbz', size: 500 },
+      { name: 'readme.txt', size: 10 },
+      { name: 'issue.cb7', size: 2048 },
+    ],
+  );
+  assert.deepEqual(
+    accepted.map((f) => [f.name, f.size]),
+    [
+      ['new.cbz', 0],
+      ['issue.cb7', 2048],
+    ],
+  );
 });

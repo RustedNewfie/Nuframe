@@ -215,3 +215,31 @@ fn text_colors_meet_wcag_aa_contrast() {
         }
     }
 }
+
+#[test]
+fn is_cancelled_error_matches_only_cancelled_variant() {
+    // AUD-04
+    use nuframe_comic_optimizer::{app::is_cancelled_error, error::NuframeError};
+    let cancelled: anyhow::Error = NuframeError::Cancelled.into();
+    let other: anyhow::Error = NuframeError::Generic {
+        detail: "boom".into(),
+    }
+    .into();
+    assert!(is_cancelled_error(&cancelled));
+    assert!(!is_cancelled_error(&other));
+}
+
+#[test]
+fn add_paths_counted_reports_unsupported_files() {
+    // AUD-16
+    use nuframe_comic_optimizer::app::NuframeApp;
+    let dir = tempfile::TempDir::new().unwrap();
+    let valid = dir.path().join("ok.cbz");
+    let unsupported = dir.path().join("notes.txt");
+    std::fs::write(&valid, b"x").unwrap();
+    std::fs::write(&unsupported, b"x").unwrap();
+    let mut app = NuframeApp::default();
+    let skipped = app.add_paths_counted(vec![valid, unsupported]);
+    assert_eq!(skipped, 1);
+    assert_eq!(app.queue.len(), 1);
+}

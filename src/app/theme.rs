@@ -136,13 +136,15 @@ pub fn load_window_icon() -> Arc<egui::IconData> {
     })
 }
 
-pub fn load_app_icon_texture(ctx: &egui::Context) -> egui::TextureHandle {
-    let decoded = image::load_from_memory(include_bytes!("../../assets/icon.png"))
-        .expect("bundled icon.png must decode")
-        .to_rgba8();
-    let size = [decoded.width() as usize, decoded.height() as usize];
-    let img = egui::ColorImage::from_rgba_unmultiplied(size, decoded.as_raw());
+pub fn icon_texture_from_data(ctx: &egui::Context, icon: &egui::IconData) -> egui::TextureHandle {
+    let size = [icon.width as usize, icon.height as usize];
+    let img = egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
     ctx.load_texture("nuframe_app_icon", img, egui::TextureOptions::LINEAR)
+}
+
+pub fn load_app_icon_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    let icon = load_window_icon();
+    icon_texture_from_data(ctx, &icon)
 }
 
 pub fn icon_widget(

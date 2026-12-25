@@ -206,8 +206,31 @@ export function naturalCmp(a: string, b: string): number {
 }
 
 export function isConvertibleImage(path: string): boolean {
-  const ext = path.split('.').pop()?.toLowerCase() ?? '';
+  const base = entryFileName(path);
+  const dotIdx = base.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === base.length - 1) return false;
+  const ext = base.slice(dotIdx + 1).toLowerCase();
   return ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'tif', 'tiff', 'webp'].includes(ext);
+}
+
+/** Filter supported comic files deduplicating against existing queue names and within the same batch (case-insensitive). */
+export function filterNewComicFiles<T extends { name: string }>(
+  existingNames: Iterable<string>,
+  files: ReadonlyArray<T>,
+): T[] {
+  const seen = new Set<string>();
+  for (const name of existingNames) {
+    seen.add(name.toLowerCase());
+  }
+  const accepted: T[] = [];
+  for (const file of files) {
+    if (!isSupportedComic(file.name)) continue;
+    const key = file.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    accepted.push(file);
+  }
+  return accepted;
 }
 
 export function isOsJunkEntry(path: string): boolean {

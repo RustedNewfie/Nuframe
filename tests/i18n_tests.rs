@@ -32,6 +32,22 @@ fn forty_four_unique_languages_match_nuflow_set() {
         assert!(!lang.batch_cancelled().is_empty());
         assert!(!lang.batch_worker_stopped().is_empty());
         assert!(!lang.batch_drop_ignored().is_empty());
+        assert!(!lang.batch_unsupported_drop().is_empty());
+        assert!(
+            lang.batch_unsupported_drop().contains("{count}"),
+            "missing {{count}} placeholder for {:?}",
+            lang
+        );
+        assert!(
+            !tr.tooltip_image_format.contains("PNG (RGBA)"),
+            "stale PNG (RGBA) tooltip for {:?}",
+            lang
+        );
+        assert!(
+            !tr.tooltip_archive_format.contains("DEFLATE-9"),
+            "stale DEFLATE-9 archive tooltip for {:?}",
+            lang
+        );
 
         for (field, val) in [
             ("btn_add_comics", tr.btn_add_comics),
@@ -101,6 +117,12 @@ fn forty_four_unique_languages_match_nuflow_set() {
                 lang.batch_drop_ignored(),
                 Language::En.batch_drop_ignored(),
                 "untranslated batch_drop_ignored for {:?}",
+                lang
+            );
+            assert_ne!(
+                lang.batch_unsupported_drop(),
+                Language::En.batch_unsupported_drop(),
+                "untranslated batch_unsupported_drop for {:?}",
                 lang
             );
         }

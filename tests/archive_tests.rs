@@ -4,10 +4,11 @@ use nuframe_comic_optimizer::archive::{
 };
 use nuframe_comic_optimizer::{
     archive::{
-        copy_file_noclobber, ensure_trailing_separator, is_os_junk_entry,
-        non_destructive_output_path, read_comic_entries, read_zip_entries_with_limits,
+        copy_file_noclobber, enforce_listing_limits, enforce_listing_limits_filtered,
+        ensure_trailing_separator, is_os_junk_entry, non_destructive_output_path,
+        prepare_rar_staging_entries, read_comic_entries, read_zip_entries_with_limits,
         scrub_and_flatten_entries, unique_root_name, write_comic_archive_noclobber,
-        write_zip_max_compression,
+        write_zip_max_compression, ListedEntry, MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES,
     },
     types::ArchiveFormat,
 };
@@ -207,7 +208,7 @@ fn unrar_failure_falls_back_to_fresh_tempdir_for_bsdtar() {
 
     // Fake bsdtar: lists one page, extracts it into the -C directory.
     let fake_bsdtar = dir.path().join("fake-bsdtar.sh");
-    let bsdtar_script = "#!/bin/sh\nif [ \"$1\" = \"-tvf\" ]; then\n  printf -- '-rw-r--r--  0 user  group         4 Jan  1  2020 001.jpg\\n'\n  exit 0\nfi\ndest=\"\"\nprev=\"\"\nfor arg in \"$@\"; do\n  if [ \"$prev\" = \"-C\" ]; then dest=\"$arg\"; fi\n  prev=\"$arg\"\ndone\nprintf 'good' > \"$dest/001.jpg\"\nexit 0\n";
+    let bsdtar_script = "#!/bin/sh\nif [ \"$1\" = \"-t\" ]; then\n  printf -- '-rw-r--r--  0 user  group         4 Jan  1  2020 001.jpg\\n'\n  exit 0\nfi\ndest=\"\"\nprev=\"\"\nfor arg in \"$@\"; do\n  if [ \"$prev\" = \"-C\" ]; then dest=\"$arg\"; fi\n  prev=\"$arg\"\ndone\nprintf 'good' > \"$dest/001.jpg\"\nexit 0\n";
     std::fs::write(&fake_bsdtar, bsdtar_script).unwrap();
     std::fs::set_permissions(&fake_bsdtar, std::fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -301,4 +302,119 @@ fn zip_stores_compressed_pages_and_deflates_text() {
         };
         assert_eq!(e.compression(), expected, "{name}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn collect_dir_entries_rejects_excessive_nesting() {
+    // AUD-03
+    let root = TempDir::new().unwrap();
+    let mut nested = root.path().to_path_buf();
+    for i in 0..66 {
+        nested = nested.join(format!("d{i}"));
+    }
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join("001.jpg"), b"x").unwrap();
+
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    assert!(collect_dir_entries_with_limits(
+        root.path(),
+        root.path(),
+        &mut out,
+        &mut total,
+        1024,
+        4096
+    )
+    .is_err());
+}
+
+#[test]
+fn enforce_listing_limits_rejects_empty_non_dir_overflow_and_honors_filter_junk() {
+    // AUD-09
+    let empty_file = vec![ListedEntry {
+        name: String::new(),
+        size: Some(1),
+        is_dir: false,
+        is_link: false,
+    }];
+    assert!(enforce_listing_limits(&empty_file).is_err());
+
+    let overflow = vec![
+        ListedEntry {
+            name: "a.jpg".into(),
+            size: Some(MAX_ENTRY_BYTES),
+            is_dir: false,
+            is_link: false,
+        },
+        ListedEntry {
+            name: "b.jpg".into(),
+            size: Some(u64::MAX),
+            is_dir: false,
+            is_link: false,
+        },
+    ];
+    assert!(enforce_listing_limits(&overflow).is_err());
+
+    let junk_heavy = vec![
+        ListedEntry {
+            name: "001.jpg".into(),
+            size: Some(1024),
+            is_dir: false,
+            is_link: false,
+        },
+        ListedEntry {
+            name: "notes.txt".into(),
+            size: Some(MAX_ARCHIVE_BYTES + 1),
+            is_dir: false,
+            is_link: false,
+        },
+    ];
+    assert!(enforce_listing_limits_filtered(&junk_heavy, false).is_err());
+    assert!(enforce_listing_limits_filtered(&junk_heavy, true).is_ok());
+}
+
+#[test]
+fn prepare_rar_staging_entries_validates_switches_listfiles_and_normalizes() {
+    // AUD-10
+    assert!(prepare_rar_staging_entries(&[]).unwrap().is_empty());
+
+    let norm = prepare_rar_staging_entries(&[("ch1\\001.jpg".into(), vec![1, 2], false)]).unwrap();
+    assert_eq!(norm.len(), 1);
+    assert_eq!(norm[0].0, "ch1/001.jpg");
+
+    for bad in ["-switch.jpg", "@list.jpg", "a\nb.jpg", "a\rb.jpg", "../x.jpg"] {
+        let err = prepare_rar_staging_entries(&[(bad.into(), vec![1], false)]);
+        assert!(err.is_err(), "expected rejection for {bad:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn truncated_rar_listing_is_rejected_without_extracting() {
+    // AUD-02
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new().unwrap();
+    let fake_archive = dir.path().join("bomb.cbr");
+    std::fs::write(&fake_archive, b"fake").unwrap();
+    let extracted_flag = dir.path().join("extracted");
+
+    let fake_unrar = dir.path().join("huge-list-unrar.sh");
+    let unrar_script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"lt\" ]; then\n  head -c 33554433 /dev/zero | tr '\\0' 'A'\n  exit 0\nfi\ntouch \"{}\"\nexit 0\n",
+        extracted_flag.display()
+    );
+    std::fs::write(&fake_unrar, unrar_script).unwrap();
+    std::fs::set_permissions(&fake_unrar, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let fake_bsdtar = dir.path().join("unused-bsdtar.sh");
+    std::fs::write(&fake_bsdtar, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&fake_bsdtar, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(read_rar_entries_with_bins(&fake_archive, &fake_unrar, &fake_bsdtar).is_err());
+    assert!(
+        !extracted_flag.exists(),
+        "truncated listing must never proceed to extraction"
+    );
 }

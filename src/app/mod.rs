@@ -9,7 +9,7 @@ use crate::{
             build_console_layout_job, format_compact_log_lines, format_summary_log_line, LogLine,
         },
         theme::{
-            draw_icon, eink_visuals, load_app_fonts, load_app_icon_texture, load_window_icon,
+            draw_icon, eink_visuals, icon_texture_from_data, load_app_fonts, load_window_icon,
             primary_icon_button, secondary_icon_button, AppIcons,
         },
     },
@@ -96,6 +96,8 @@ pub struct NuframeApp {
     native_menu: Option<NativeMenu>,
     menu_rx: Option<mpsc::Receiver<MenuAction>>,
     menu_lang: Language,
+    cached_log_text: String,
+    cached_log_sig: (usize, usize, usize, usize),
 }
 
 impl Default for NuframeApp {
@@ -128,12 +130,14 @@ impl Default for NuframeApp {
             native_menu: None,
             menu_rx: None,
             menu_lang: Language::En,
+            cached_log_text: String::new(),
+            cached_log_sig: (0, 0, 0, 0),
         }
     }
 }
 
 impl NuframeApp {
-    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, window_icon: Arc<egui::IconData>) -> Self {
         load_app_fonts(&cc.egui_ctx);
         let prefs = resolve_settings_path()
             .map(|p| load_prefs(&p))
@@ -147,7 +151,7 @@ impl NuframeApp {
         });
         Self {
             icons: Some(AppIcons::load(&cc.egui_ctx)),
-            app_icon_texture: Some(load_app_icon_texture(&cc.egui_ctx)),
+            app_icon_texture: Some(icon_texture_from_data(&cc.egui_ctx, &window_icon)),
             format: prefs.default_image_format,
             archive_format: prefs.default_archive_format,
             max_width: prefs.max_width.to_string(),
@@ -166,6 +170,12 @@ impl NuframeApp {
     }
 
     pub fn add_paths(&mut self, paths: Vec<PathBuf>) {
+        let _ = self.add_paths_counted(paths);
+    }
+
+    /// Add supported comic paths with canonical deduplication and return
+    /// the count of unsupported paths that were skipped.
+    pub fn add_paths_counted(&mut self, paths: Vec<PathBuf>) -> usize {
         // Canonical dedup: the same file via relative/absolute/symlink paths
         // is queued once (NR-12).
         let canonical = |p: &Path| {
@@ -180,8 +190,10 @@ impl NuframeApp {
             })
         };
         let mut seen: HashSet<PathBuf> = self.queue.iter().map(|p| canonical(p)).collect();
+        let mut unsupported = 0usize;
         for p in paths {
             if !is_supported_comic(&p) {
+                unsupported += 1;
                 continue;
             }
             let key = canonical(&p);
@@ -189,6 +201,7 @@ impl NuframeApp {
                 self.queue.push(p);
             }
         }
+        unsupported
     }
 
     /// Remove one queued comic by index (NR-12); out-of-range is a no-op.
@@ -391,20 +404,27 @@ impl NuframeApp {
                     });
                     progress_ctx.request_repaint();
                 };
-                let result = process_comic_with_progress(
+                let raw_result = process_comic_with_progress(
                     &path,
                     output_dir.as_deref(),
                     settings,
                     dry_run,
                     Some(&cancel_worker),
                     Some(&report),
-                )
-                .map_err(|err| localize_error(&err, lang));
-                if let Ok(res) = &result {
-                    ok_count += 1;
-                    total_orig += res.orig_bytes;
-                    total_new += res.new_bytes;
-                }
+                );
+                let result = match raw_result {
+                    Ok(res) => {
+                        ok_count += 1;
+                        total_orig = total_orig.saturating_add(res.orig_bytes);
+                        total_new = total_new.saturating_add(res.new_bytes);
+                        Ok(res)
+                    }
+                    Err(err) if is_cancelled_error(&err) => {
+                        cancelled = true;
+                        break;
+                    }
+                    Err(err) => Err(localize_error(&err, lang)),
+                };
                 if tx
                     .send(BatchEvent::ItemDone {
                         path,
@@ -541,8 +561,8 @@ impl NuframeApp {
                 self.lang,
             ) {
                 ok_count += 1;
-                total_orig += orig;
-                total_new += new;
+                total_orig = total_orig.saturating_add(orig);
+                total_new = total_new.saturating_add(new);
             }
         }
         if !self.queue.is_empty() {
@@ -579,7 +599,19 @@ impl eframe::App for NuframeApp {
                     bold_range: None,
                 });
             } else {
-                self.add_paths(dropped);
+                let unsupported = self.add_paths_counted(dropped);
+                if unsupported > 0 {
+                    self.log_lines.push(LogLine {
+                        kind: console::LogKind::Warning,
+                        text: format!(
+                            "⚠ {}",
+                            self.lang
+                                .batch_unsupported_drop()
+                                .replace("{count}", &unsupported.to_string())
+                        ),
+                        bold_range: None,
+                    });
+                }
             }
         }
 
@@ -758,13 +790,21 @@ impl eframe::App for NuframeApp {
                 });
                 ui.horizontal(|ui| {
                     ui.label(tr.label_max_dimensions);
-                    let w_label = ui.label("W").id;
+                    let w_label = ui
+                        .label("W")
+                        .on_hover_text(format!("{} (W)", tr.label_max_dimensions))
+                        .id;
                     ui.add(egui::TextEdit::singleline(&mut self.max_width).desired_width(60.0))
-                        .labelled_by(w_label);
+                        .labelled_by(w_label)
+                        .on_hover_text(format!("{} (W)", tr.label_max_dimensions));
                     ui.label("×");
-                    let h_label = ui.label("H").id;
+                    let h_label = ui
+                        .label("H")
+                        .on_hover_text(format!("{} (H)", tr.label_max_dimensions))
+                        .id;
                     ui.add(egui::TextEdit::singleline(&mut self.max_height).desired_width(60.0))
-                        .labelled_by(h_label);
+                        .labelled_by(h_label)
+                        .on_hover_text(format!("{} (H)", tr.label_max_dimensions));
                     ui.label("px");
                 });
                 if let Err(err) = validate_dimensions(&self.max_width, &self.max_height) {
@@ -856,12 +896,23 @@ impl eframe::App for NuframeApp {
             ui.label(tr.heading_console)
                 .on_hover_text(tr.tooltip_console);
             console::trim_log_lines(&mut self.log_lines);
-            let log_text = self
-                .log_lines
-                .iter()
-                .map(|l| l.text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
+            let total_bytes: usize = self.log_lines.iter().map(|l| l.text.len()).sum();
+            let sig = (
+                self.log_lines.len(),
+                self.log_lines.first().map(|l| l.text.len()).unwrap_or(0),
+                self.log_lines.last().map(|l| l.text.len()).unwrap_or(0),
+                total_bytes,
+            );
+            if sig != self.cached_log_sig {
+                self.cached_log_text = self
+                    .log_lines
+                    .iter()
+                    .map(|l| l.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                self.cached_log_sig = sig;
+            }
+            let log_text = self.cached_log_text.as_str();
             let lines = &self.log_lines;
             let is_dark = self.theme.is_dark();
             let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
@@ -909,13 +960,20 @@ impl eframe::App for NuframeApp {
     }
 }
 
+/// Return true when `err` represents cooperative batch cancellation.
+pub fn is_cancelled_error(err: &anyhow::Error) -> bool {
+    matches!(err.downcast_ref::<NuframeError>(), Some(NuframeError::Cancelled))
+}
+
 pub fn run() -> eframe::Result<()> {
+    let window_icon = load_window_icon();
+    let app_icon = Arc::clone(&window_icon);
     let viewport = egui::ViewportBuilder::default()
         .with_app_id("io.github.rustednewfie.nuframe-comic-optimizer")
         .with_title("Nuframe - CBR/CBZ Comic Optimizer")
         .with_inner_size([840.0, 660.0])
         .with_min_inner_size([640.0, 520.0])
-        .with_icon(load_window_icon());
+        .with_icon(window_icon);
     let options = eframe::NativeOptions {
         viewport,
         ..Default::default()
@@ -923,6 +981,6 @@ pub fn run() -> eframe::Result<()> {
     eframe::run_native(
         "Nuframe",
         options,
-        Box::new(|cc| Ok(Box::new(NuframeApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(NuframeApp::new(cc, app_icon)))),
     )
 }

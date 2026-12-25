@@ -25,12 +25,12 @@ import {
   DEMO_COMICS,
   type NuframePrefs,
   type OutputFormat,
+  filterNewComicFiles,
   formatBatchSummaryLine,
   formatCompactLogLine,
   isComicInfoEntry,
   isConvertibleImage,
   isOsJunkEntry,
-  isSupportedComic,
   quantizeEInkGrayscale,
   sanitizePrefs,
   simulateArchiveConversion,
@@ -59,7 +59,7 @@ export function NuframePreview() {
   const [prefs, setPrefs] = useState<NuframePrefs>(() => loadStoredPrefs());
   const [activeTab, setActiveTab] = useState<'optimizer' | 'source'>('optimizer');
   const [queue, setQueue] = useState<ComicQueueItem[]>(DEMO_COMICS);
-  const [outputDir, setOutputDir] = useState('~/Comics/Optimized');
+  const [outputDir, setOutputDir] = useState<string | null>('~/Comics/Optimized');
   const [imageFormat, setImageFormat] = useState<OutputFormat>(() => prefs.defaultImageFormat);
   const [archiveFormat, setArchiveFormat] = useState<ArchiveFormat>(() => prefs.defaultArchiveFormat);
   const [quality, setQuality] = useState(DEFAULT_QUALITY);
@@ -138,30 +138,32 @@ export function NuframePreview() {
   };
 
   const addFiles = (files: FileList | File[]) => {
-    const added: ComicQueueItem[] = [];
-    for (const file of Array.from(files)) {
-      if (!isSupportedComic(file.name)) continue;
-      if (queue.some((q) => q.name.toLowerCase() === file.name.toLowerCase())) continue;
+    const accepted = filterNewComicFiles(
+      queue.map((q) => q.name),
+      Array.from(files),
+    );
+    const added: ComicQueueItem[] = accepted.map((file) => {
       const ext = (file.name.toLowerCase().split('.').pop() ?? 'cbz') as ArchiveFormat;
-      added.push({
+      const actualBytes = Math.max(0, file.size);
+      return {
         id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: file.name,
         sourcePath: `~/Downloads/${file.name}`,
-        origBytes: Math.max(file.size, 240_000),
+        origBytes: actualBytes,
         format: ext,
         isRealFile: true,
         entries: [
-          { path: 'chapter/001.png', bytes: Math.round(Math.max(file.size, 240_000) * 0.45), width: 1400, height: 2100 },
-          { path: 'chapter/002.jpg', bytes: Math.round(Math.max(file.size, 240_000) * 0.45), width: 1400, height: 2100 },
-          { path: '__MACOSX/._001.png', bytes: 4096 },
+          { path: 'chapter/001.png', bytes: Math.round(actualBytes * 0.45), width: 1400, height: 2100 },
+          { path: 'chapter/002.jpg', bytes: Math.round(actualBytes * 0.45), width: 1400, height: 2100 },
+          { path: '__MACOSX/._001.png', bytes: Math.min(4096, Math.round(actualBytes * 0.1)) },
         ],
-      });
-    }
+      };
+    });
     if (added.length > 0) {
       setQueue((prev) => [...prev, ...added]);
-      setNotice(`Added ${added.length} comic archive${added.length > 1 ? 's' : ''} to queue.`);
+      setNotice(tr.notice_added_files.replace('{count}', String(added.length)));
     } else {
-      setNotice('Only .cbz, .cbr, .cb7 and .cbt comic book archives are accepted.');
+      setNotice(tr.notice_unsupported_files);
     }
   };
 
@@ -199,12 +201,13 @@ export function NuframePreview() {
       second: '2-digit',
       hour12: false,
     });
+    const displayOutputDir = outputDir ?? tr.label_output_next_to_source;
     nextLines.push({
       id: `hdr-${Date.now()}`,
       kind: 'info',
       text: dryRun
-        ? `[${stamp}] Dry-run preview (temporary storage — no files written to ${outputDir})`
-        : `[${stamp}] Saving non-destructive archives to ${outputDir} (${containerLabel})`,
+        ? `[${stamp}] Dry-run preview (temporary storage — no files written to ${displayOutputDir})`
+        : `[${stamp}] Saving non-destructive archives to ${displayOutputDir} (${containerLabel})`,
     });
 
     for (const item of queue) {
@@ -245,8 +248,10 @@ export function NuframePreview() {
     }, 120);
     setNotice(
       dryRun
-        ? 'Dry-run preview complete in temporary storage.'
-        : `Simulated saving ${okCount} non-destructive archive(s) to ${outputDir}.`,
+        ? tr.notice_preview_done
+        : tr.notice_convert_done
+            .replace('{count}', String(okCount))
+            .replace('{dir}', displayOutputDir),
     );
   };
 
@@ -263,7 +268,8 @@ export function NuframePreview() {
         copyTimerRef.current = null;
       }, 1500);
     } catch {
-      // ignore restricted clipboard
+      setConsoleCopied(false);
+      setNotice(tr.notice_copy_failed);
     }
   };
 
@@ -281,7 +287,7 @@ export function NuframePreview() {
           <div className="flex items-center gap-3 shrink-0">
             <img
               src="/icon.png"
-              alt="Nuframe icon"
+              alt={tr.app_title}
               referrerPolicy="no-referrer"
               className={`w-8 h-8 border object-contain bg-white shrink-0 ${t.panelBorder}`}
             />
@@ -291,7 +297,7 @@ export function NuframePreview() {
           </div>
 
           <nav className="flex items-center gap-5 text-xs font-bold">
-            <div className="flex items-center gap-5" role="tablist" aria-label="Workspace views">
+            <div className="flex items-center gap-5" role="tablist" aria-label={tr.aria_workspace_views}>
               <button
                 type="button"
                 role="tab"
@@ -348,10 +354,10 @@ export function NuframePreview() {
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
-              Nuframe — CBR/CBZ Comic Optimizer
+              {tr.hero_title}
             </h1>
             <p className={`text-xs mt-1 ${t.mutedClass}`}>
-              Web preview of the native Rust (eframe/egui) desktop application · v0.0.4 · MIT License ·{' '}
+              {tr.label_web_preview} · v0.0.4 · MIT License ·{' '}
               {prefs.theme === 'dark' ? tr.theme_dark_label : tr.theme_light_label}
             </p>
           </div>
@@ -377,20 +383,24 @@ export function NuframePreview() {
                 aria-label={tr.heading_queue}
                 className={`border rounded-none p-4 space-y-4 ${t.panelBorder}`}
                 onDragEnter={(e) => {
+                  if (!Array.from(e.dataTransfer.types).includes('Files')) return;
                   e.preventDefault();
                   dragDepthRef.current += 1;
                   setIsDragging(true);
                 }}
                 onDragOver={(e) => {
+                  if (!Array.from(e.dataTransfer.types).includes('Files')) return;
                   e.preventDefault();
                 }}
                 onDragLeave={() => {
+                  if (dragDepthRef.current === 0) return;
                   dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
                   if (dragDepthRef.current === 0) {
                     setIsDragging(false);
                   }
                 }}
                 onDrop={(e) => {
+                  if (!Array.from(e.dataTransfer.types).includes('Files')) return;
                   e.preventDefault();
                   dragDepthRef.current = 0;
                   setIsDragging(false);
@@ -438,7 +448,7 @@ export function NuframePreview() {
                             ? '~/E-Reader/Comics'
                             : '~/Comics/Optimized';
                         setOutputDir(next);
-                        setNotice(`Demo output folder switched to ${next} (web preview only).`);
+                        setNotice(tr.notice_output_switched.replace('{dir}', next));
                       }}
                       className={`px-3 py-1.5 text-xs border rounded-none inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${t.secondaryBtn}`}
                     >
@@ -451,7 +461,7 @@ export function NuframePreview() {
                       disabled={queue.length === 0}
                       onClick={() => {
                         setQueue([]);
-                        setNotice('Queue cleared.');
+                        setNotice(tr.notice_queue_cleared);
                       }}
                       className={`px-3 py-1.5 text-xs border rounded-none inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap disabled:cursor-not-allowed ${t.secondaryBtn}`}
                     >
@@ -461,10 +471,25 @@ export function NuframePreview() {
                   </div>
                 </div>
 
-                {/* Output folder path line */}
-                <div className={`text-xs flex flex-wrap items-center gap-2 pb-2 border-b ${t.dividerClass}`}>
-                  <span className={`font-bold ${t.mutedClass}`}>{tr.label_output}:</span>
-                  <span className="font-mono break-all">{outputDir}</span>
+                {/* Output folder path line + reset to next-to-source */}
+                <div className={`text-xs flex flex-wrap items-center justify-between gap-2 pb-2 border-b ${t.dividerClass}`}>
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className={`font-bold ${t.mutedClass}`}>{tr.label_output}:</span>
+                    <span className="font-mono break-all">
+                      {outputDir ?? tr.label_output_next_to_source}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={outputDir === null}
+                    onClick={() => {
+                      setOutputDir(null);
+                      setNotice(tr.notice_output_reset);
+                    }}
+                    className={`px-2 py-1 text-[11px] border rounded-none cursor-pointer whitespace-nowrap disabled:cursor-not-allowed ${t.secondaryBtn}`}
+                  >
+                    {tr.btn_reset_output_folder}
+                  </button>
                 </div>
 
                 {/* Scrollable Drop Queue */}
@@ -527,7 +552,7 @@ export function NuframePreview() {
                                 </div>
                                 <div className={`text-[11px] ${t.mutedClass}`}>
                                   {item.isRealFile
-                                    ? 'Browser demo estimate (archive bytes are not decoded)'
+                                    ? tr.label_demo_estimate
                                     : `${junkCount > 0 ? `${junkCount} non-image/junk` : 'clean archive'} · ${
                                         item.entries.some((e) => e.path.includes('/'))
                                           ? 'nested subfolders'
@@ -551,6 +576,7 @@ export function NuframePreview() {
                                   onClick={() =>
                                     setQueue((prev) => {
                                       const next = prev.filter((q) => q.id !== item.id);
+                                      removeBtnRefs.current.length = next.length;
                                       window.requestAnimationFrame(() => {
                                         if (next.length === 0) {
                                           restoreBtnRef.current?.focus();
@@ -578,7 +604,7 @@ export function NuframePreview() {
                 {/* Primary Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <span className={`text-xs ${t.mutedClass}`}>
-                    Non-destructive output · Stored images / DEFLATE-9 text in .cbz, pure-Rust .cb7/.cbt
+                    {tr.label_output_summary}
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -627,31 +653,47 @@ export function NuframePreview() {
                   </button>
                 </div>
 
-                <textarea
-                  readOnly
-                  aria-label="Conversion console log"
+                <pre
+                  tabIndex={0}
+                  aria-label={tr.aria_console_log}
                   title={tr.tooltip_console}
-                  value={consoleText}
-                  placeholder="Click Preview for a safe dry-run report, or Convert to simulate optimized archives. Selectable with mouse or Cmd+A / Cmd+C."
-                  rows={8}
-                  className={`w-full p-3 text-xs font-mono tabular-nums leading-relaxed border rounded-none resize-y select-text ${t.inputClass}`}
-                />
-                {consoleLines.length > 0 && (() => {
-                  const last = consoleLines[consoleLines.length - 1];
-                  const cls =
-                    last.kind === 'error'
-                      ? isDark
-                        ? 'text-red-400'
-                        : 'text-red-600'
-                      : last.kind === 'warning'
-                        ? isDark
-                          ? 'text-amber-400'
-                          : 'text-amber-800'
-                        : isDark
-                          ? 'text-green-400'
-                          : 'text-green-700';
-                  return <p className={`text-xs font-mono tabular-nums ${cls}`}>{last.text}</p>;
-                })()}
+                  className={`w-full min-h-[156px] max-h-[260px] overflow-auto p-3 text-xs font-mono tabular-nums leading-relaxed border rounded-none whitespace-pre-wrap break-words select-text ${t.inputClass}`}
+                >
+                  {consoleLines.length === 0 ? (
+                    <span className={t.mutedClass}>{tr.console_placeholder}</span>
+                  ) : (
+                    consoleLines.map((line) => {
+                      const cls =
+                        line.kind === 'error'
+                          ? isDark
+                            ? 'text-red-400'
+                            : 'text-red-600'
+                          : line.kind === 'warning'
+                            ? isDark
+                              ? 'text-amber-400'
+                              : 'text-amber-800'
+                            : line.kind === 'success'
+                              ? isDark
+                                ? 'text-green-400'
+                                : 'text-green-700'
+                              : '';
+                      const spanIdx = line.boldSpan ? line.text.indexOf(line.boldSpan) : -1;
+                      return (
+                        <div key={line.id} className={cls}>
+                          {spanIdx >= 0 && line.boldSpan ? (
+                            <>
+                              {line.text.slice(0, spanIdx)}
+                              <strong className="font-bold">{line.boldSpan}</strong>
+                              {line.text.slice(spanIdx + line.boldSpan.length)}
+                            </>
+                          ) : (
+                            line.text
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </pre>
               </section>
             </div>
 
@@ -731,10 +773,12 @@ export function NuframePreview() {
                   )}
                   <p className={`text-[11px] ${t.mutedClass}`}>
                     {imageFormat === 'jpeg'
-                      ? 'image/jpeg · alpha composited over white'
+                      ? tr.caption_jpeg
                       : imageFormat === 'webp'
-                        ? `image/webp · ${lossless ? 'lossless' : `lossy quality ${quality}`}`
-                        : 'image/png · lossless gray8/LA8/RGB8/RGBA8 encoding'}
+                        ? lossless
+                          ? tr.caption_webp_lossless
+                          : tr.caption_webp_lossy.replace('{quality}', String(quality))
+                        : tr.caption_png}
                   </p>
                 </div>
               </div>
@@ -765,7 +809,7 @@ export function NuframePreview() {
                 </div>
                 {archiveFormat === 'cbr' && (
                   <p className={`text-[11px] ${t.mutedClass}`}>
-                    Uses system rar CLI when installed; otherwise writes ZIP (Stored pages, DEFLATE-9 text/XML) with .cbr extension.
+                    {tr.label_cbr_note}
                   </p>
                 )}
               </div>
@@ -777,7 +821,7 @@ export function NuframePreview() {
                 </span>
                 <div className="flex items-center gap-2">
                   <label htmlFor="opt-max-width" className="sr-only">
-                    Max width
+                    {tr.aria_max_width}
                   </label>
                   <input
                     id="opt-max-width"
@@ -796,7 +840,7 @@ export function NuframePreview() {
                     ×
                   </span>
                   <label htmlFor="opt-max-height" className="sr-only">
-                    Max height
+                    {tr.aria_max_height}
                   </label>
                   <input
                     id="opt-max-height"
@@ -823,7 +867,7 @@ export function NuframePreview() {
                   </p>
                 ) : (
                   <p className={`text-[11px] ${t.mutedClass}`}>
-                    Bounds: 240–4,320 W × 320–7,680 H. Smaller images stay untouched.
+                    {tr.label_dims_bounds}
                   </p>
                 )}
               </div>
@@ -860,7 +904,7 @@ export function NuframePreview() {
                   <span>
                     <span className="block">{tr.chk_grayscale}</span>
                     <span className={`block text-[11px] mt-0.5 ${t.mutedClass}`}>
-                      Quantizes luminance to 0, 85, 170, 255 preserving alpha.
+                      {tr.label_grayscale_hint}
                     </span>
                   </span>
                 </label>
@@ -869,7 +913,7 @@ export function NuframePreview() {
                 <div className="pt-1 space-y-1">
                   <div className={`flex items-center justify-between text-[11px] ${t.mutedClass}`}>
                     <span>{tr.heading_preview_sample}</span>
-                    <span className="font-mono">{grayscale ? '4 levels' : '256 levels'}</span>
+                    <span className="font-mono">{grayscale ? tr.label_4_levels : tr.label_256_levels}</span>
                   </div>
                   <canvas
                     ref={canvasRef}

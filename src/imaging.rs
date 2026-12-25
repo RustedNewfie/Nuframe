@@ -133,7 +133,7 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             Ok(if settings.lossless {
                 encoder.encode_lossless()
             } else {
-                encoder.encode(settings.quality)
+                encoder.encode(settings.quality.clamp(0.0, 100.0))
             }
             .to_vec())
         }
@@ -430,6 +430,21 @@ pub fn page_worker_count(pages: usize, total_input_bytes: u64) -> usize {
     cores.min(MAX_PAGE_WORKERS).min(pages).min(by_budget).max(1)
 }
 
+fn estimate_decoded_bytes(bytes: &[u8]) -> u64 {
+    let reader = match ImageReader::new(Cursor::new(bytes)).with_guessed_format() {
+        Ok(r) => r,
+        Err(_) => return bytes.len() as u64,
+    };
+    match reader.into_dimensions() {
+        Ok((w, h)) => (w as u64)
+            .saturating_mul(h as u64)
+            .saturating_mul(4)
+            .min(MAX_IMAGE_ALLOC_BYTES)
+            .max(bytes.len() as u64),
+        Err(_) => bytes.len() as u64,
+    }
+}
+
 struct PageOutcome {
     warnings: Vec<NuframeError>,
     resized: bool,
@@ -520,10 +535,14 @@ pub fn convert_image_entries_with_progress(
         });
     }
 
+    let page_names: Vec<String> = page_indices
+        .iter()
+        .map(|&i| entries[i].0.clone())
+        .collect();
     let total_input: u64 = page_indices
         .iter()
-        .map(|&i| entries[i].1.len() as u64)
-        .sum();
+        .map(|&i| estimate_decoded_bytes(&entries[i].1))
+        .fold(0u64, u64::saturating_add);
     let workers = page_worker_count(total_pages, total_input);
     let done = std::sync::atomic::AtomicUsize::new(0);
     let progress_lock = std::sync::Mutex::new(progress);
@@ -538,13 +557,20 @@ pub fn convert_image_entries_with_progress(
         }
     };
 
+    // Move each page's compressed buffer out of `entries` so workers drop
+    // source bytes immediately after encoding instead of holding 2-3x RAM.
+    let source_slots: Vec<std::sync::Mutex<Option<Vec<u8>>>> = page_indices
+        .iter()
+        .map(|&i| std::sync::Mutex::new(Some(std::mem::take(&mut entries[i].1))))
+        .collect();
+
     // Dynamic work-stealing index across bounded workers so skewed page
     // sizes balance evenly; each worker tags outcomes with their original
     // page ordinal so application order remains deterministic.
     let next_ordinal = std::sync::atomic::AtomicUsize::new(0);
     let aborted = AtomicBool::new(false);
-    let page_indices_ref = &page_indices;
-    let entries_ref = &*entries;
+    let page_names_ref = &page_names;
+    let source_slots_ref = &source_slots;
     let mut worker_panicked = false;
     let outcomes: Vec<(usize, PageOutcome)> = std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(workers);
@@ -565,9 +591,14 @@ pub fn convert_image_entries_with_progress(
                     if ordinal >= total_pages {
                         break;
                     }
-                    let index = page_indices_ref[ordinal];
-                    let (name, bytes, _) = &entries_ref[index];
-                    out.push((ordinal, convert_one_page(name, bytes, settings)));
+                    let bytes = source_slots_ref[ordinal]
+                        .lock()
+                        .ok()
+                        .and_then(|mut g| g.take())
+                        .unwrap_or_default();
+                    let outcome = convert_one_page(&page_names_ref[ordinal], &bytes, settings);
+                    drop(bytes);
+                    out.push((ordinal, outcome));
                     report(done);
                 }
                 out
@@ -601,10 +632,10 @@ pub fn convert_image_entries_with_progress(
     let mut remove: HashSet<usize> = HashSet::new();
     for (ordinal, outcome) in outcomes {
         let index = page_indices[ordinal];
-        stats.issues += outcome.warnings.len();
-        stats.warnings.extend(outcome.warnings);
         match outcome.result {
             Ok(new_bytes) => {
+                stats.issues += outcome.warnings.len();
+                stats.warnings.extend(outcome.warnings);
                 if outcome.resized {
                     stats.resized += 1;
                 }
@@ -618,7 +649,7 @@ pub fn convert_image_entries_with_progress(
             Err(_) => {
                 stats.issues += 1;
                 stats.warnings.push(NuframeError::PageSkipped {
-                    name: entries[index].0.clone(),
+                    name: page_names[ordinal].clone(),
                 });
                 remove.insert(index);
             }

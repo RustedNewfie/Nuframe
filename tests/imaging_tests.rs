@@ -1,7 +1,8 @@
 use image::{DynamicImage, Rgba, RgbaImage};
 use nuframe_comic_optimizer::{
-    imaging::{apply_eink_grayscale, encode_image, resize_if_needed},
-    types::{OutputFormat, Settings},
+    error::NuframeError,
+    imaging::{apply_eink_grayscale, convert_image_entries, encode_image, resize_if_needed},
+    types::{OutputFormat, Settings, Stats},
 };
 
 #[test]
@@ -89,4 +90,45 @@ fn png_best_drops_alpha_and_uses_gray8_for_grayscale() {
     let bytes = encode_image(&DynamicImage::ImageRgba8(alpha_color), settings).unwrap();
     assert_eq!(bytes[25], 6, "color+alpha stays RGBA8");
     assert!(image::load_from_memory(&bytes).is_ok());
+}
+
+#[test]
+fn corrupt_animated_gif_does_not_emit_animated_warning() {
+    // AUD-05: a truncated two-frame GIF must report only PageSkipped.
+    let mut bad_gif = Vec::new();
+    bad_gif.extend_from_slice(b"GIF89a");
+    bad_gif.extend_from_slice(&[1, 0, 1, 0, 0x00, 0, 0]);
+    // Frame 1 descriptor (truncated payload)
+    bad_gif.extend_from_slice(&[0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 1, 0, 0]);
+    // Frame 2 descriptor (truncated)
+    bad_gif.extend_from_slice(&[0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
+    let mut entries = vec![("bad.gif".to_string(), bad_gif, false)];
+    let mut stats = Stats::default();
+    convert_image_entries(&mut entries, Settings::default(), &mut stats).unwrap();
+    assert!(entries.is_empty());
+    assert_eq!(stats.issues, 1);
+    assert_eq!(stats.warnings.len(), 1);
+    assert!(matches!(
+        &stats.warnings[0],
+        NuframeError::PageSkipped { name } if name == "bad.gif"
+    ));
+}
+
+#[test]
+fn webp_quality_clamps_out_of_range_values() {
+    // AUD-18
+    let img = DynamicImage::ImageRgba8(RgbaImage::new(4, 4));
+    for quality in [-5.0_f32, 0.0, 100.0, 150.0] {
+        let bytes = encode_image(
+            &img,
+            Settings {
+                format: OutputFormat::Webp,
+                quality,
+                lossless: false,
+                ..Settings::default()
+            },
+        )
+        .expect("WebP encode with clamped quality must succeed");
+        assert!(image::load_from_memory(&bytes).is_ok());
+    }
 }

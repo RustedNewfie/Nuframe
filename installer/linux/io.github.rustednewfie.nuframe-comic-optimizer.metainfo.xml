@@ -2,11 +2,11 @@
 <component type="desktop-application">
   <id>io.github.rustednewfie.nuframe-comic-optimizer</id>
   <name>Nuframe</name>
-  <summary>CBR/CBZ Comic Optimizer with E-Ink GUI</summary>
+  <summary>CBR/CBZ/CB7/CBT Comic Optimizer with E-Ink GUI</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <description>
-    <p>Batch-optimize CBR/CBZ comic book archives to JPEG, WebP, or PNG with proportional resizing, archive root flattening, OS junk scrubbing, and optional 4-level E-Ink grayscale.</p>
+    <p>Batch-optimize CBR, CBZ, CB7, and CBT comic book archives to JPEG, WebP, or PNG with proportional resizing, archive root flattening, OS junk scrubbing, and optional 4-level E-Ink grayscale.</p>
   </description>
   <launchable type="desktop-id">io.github.rustednewfie.nuframe-comic-optimizer.desktop</launchable>
   <url type="homepage">https://RustedNewfie.github.io</url>

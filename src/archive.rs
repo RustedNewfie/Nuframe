@@ -30,6 +30,7 @@ pub const RAR_LIST_TIMEOUT: Duration = Duration::from_secs(60);
 pub const RAR_EXTRACT_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_LISTING_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_STDERR_BYTES: u64 = 1024 * 1024;
+const MAX_DIR_DEPTH: usize = 64;
 
 /// Detect common macOS/Windows/Linux junk files inside comic archives.
 pub fn is_os_junk_entry(path: &str) -> bool {
@@ -269,14 +270,32 @@ pub fn read_comic_entries(path: &Path) -> Result<Vec<Entry>> {
 /// their bytes are read (NR-06), so a huge junk payload never enters RAM
 /// or counts against the archive cap. Filtered entries are returned as
 /// empty placeholders so scrub statistics still count them.
-pub fn read_comic_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
-    if is_zip_magic(path) {
+fn read_magic_header(path: &Path) -> [u8; 263] {
+    let mut buf = [0u8; 263];
+    let Ok(mut f) = File::open(path) else {
+        return buf;
+    };
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        match f.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    buf
+}
+
+fn read_comic_entries_filtered_inner(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
+    let header = read_magic_header(path);
+    if matches!(&header[..4], b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08") {
         return read_zip_entries_filtered(path, filter_junk);
     }
-    if is_sevenz_magic(path) {
+    if header[..6] == [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C] {
         return read_sevenz_entries_filtered(path, filter_junk);
     }
-    if is_tar_magic(path) {
+    if &header[257..262] == b"ustar" && matches!(header[262], 0 | b' ') {
         return read_tar_entries_filtered(path, filter_junk);
     }
     let ext = path
@@ -291,6 +310,10 @@ pub fn read_comic_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec
         "cbt" => read_tar_entries_filtered(path, filter_junk),
         _ => read_zip_entries_filtered(path, filter_junk),
     }
+}
+
+pub fn read_comic_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
+    read_comic_entries_filtered_inner(path, filter_junk)
 }
 
 /// True when an entry would be scrubbed by name alone (NR-06 pre-read filter).
@@ -753,6 +776,13 @@ pub fn parse_bsdtar_listing(text: &str) -> Vec<ListedEntry> {
 /// are all rejected before a single byte is extracted, so a RAR bomb or a
 /// symlink-redirect archive never reaches the filesystem.
 pub fn enforce_listing_limits(listed: &[ListedEntry]) -> Result<()> {
+    enforce_listing_limits_filtered(listed, false)
+}
+
+/// [`enforce_listing_limits`] with optional NR-06 name pre-filter: filtered
+/// entries still undergo link and path-safety validation, while their declared
+/// sizes are skipped so junk entries never cause false bomb rejections.
+pub fn enforce_listing_limits_filtered(listed: &[ListedEntry], filter_junk: bool) -> Result<()> {
     if listed.len() > MAX_ARCHIVE_ENTRIES {
         return Err(NuframeError::TooManyEntries {
             count: listed.len(),
@@ -768,11 +798,20 @@ pub fn enforce_listing_limits(listed: &[ListedEntry]) -> Result<()> {
             }
             .into());
         }
+        if entry.name.is_empty() && !entry.is_dir {
+            return Err(NuframeError::UnsafePath {
+                name: entry.name.clone(),
+            }
+            .into());
+        }
         if !entry.name.is_empty() && !is_safe_archive_path(&entry.name) {
             return Err(NuframeError::UnsafePath {
                 name: entry.name.clone(),
             }
             .into());
+        }
+        if entry.is_dir || (filter_junk && is_name_filtered_entry(&entry.name)) {
+            continue;
         }
         if let Some(size) = entry.size {
             if size > MAX_ENTRY_BYTES {
@@ -782,7 +821,11 @@ pub fn enforce_listing_limits(listed: &[ListedEntry]) -> Result<()> {
                 }
                 .into());
             }
-            total = total.saturating_add(size);
+            total = total
+                .checked_add(size)
+                .ok_or(NuframeError::ArchiveTooLarge {
+                    limit: MAX_ARCHIVE_BYTES,
+                })?;
             if total > MAX_ARCHIVE_BYTES {
                 return Err(NuframeError::ArchiveTooLarge {
                     limit: MAX_ARCHIVE_BYTES,
@@ -798,6 +841,7 @@ struct TimedOutput {
     success: bool,
     status: String,
     stdout: Vec<u8>,
+    stdout_truncated: bool,
     stderr: Vec<u8>,
     timed_out: bool,
 }
@@ -806,6 +850,9 @@ struct TimedOutput {
 /// On expiry the child (and on Unix its own process group) is killed and
 /// reaped (NR-01).
 fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<TimedOutput> {
+    let deadline = Instant::now()
+        .checked_add(timeout)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "timeout duration overflow"))?;
     // Own process group on Unix so a timeout kill also reaches any
     // grandchildren holding the output pipes open.
     #[cfg(unix)]
@@ -826,9 +873,13 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
         let mut buf = Vec::new();
         let _ = out_pipe
             .by_ref()
-            .take(MAX_LISTING_BYTES)
+            .take(MAX_LISTING_BYTES.saturating_add(1))
             .read_to_end(&mut buf);
-        let _ = out_tx.send(buf);
+        let truncated = (buf.len() as u64) > MAX_LISTING_BYTES;
+        if truncated {
+            buf.truncate(MAX_LISTING_BYTES as usize);
+        }
+        let _ = out_tx.send((buf, truncated));
     });
     let err_handle = std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -838,7 +889,6 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
             .read_to_end(&mut buf);
         let _ = err_tx.send(buf);
     });
-    let deadline = Instant::now() + timeout;
     let (status, timed_out) = loop {
         match child.try_wait()? {
             Some(status) => break (status, false),
@@ -846,14 +896,14 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
                 #[cfg(unix)]
                 {
                     let pgid = format!("-{}", child.id());
-                    let spawned = Command::new("kill")
+                    let spawned = Command::new("/bin/kill")
                         .arg("-KILL")
                         .arg(&pgid)
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
                         .status();
                     if spawned.is_err() {
-                        let _ = Command::new("/bin/kill")
+                        let _ = Command::new("kill")
                             .arg("-KILL")
                             .arg(&pgid)
                             .stdout(Stdio::null())
@@ -870,20 +920,34 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
     // Bounded wait for pipe readers: a surviving grandchild must not
     // stall the caller after the child itself is dead. Join only once the
     // channel has delivered so the thread finishes immediately without blocking.
-    let collect = |rx: std::sync::mpsc::Receiver<Vec<u8>>, handle: std::thread::JoinHandle<()>| {
-        match rx.recv_timeout(Duration::from_secs(2)) {
-            Ok(buf) => {
-                let _ = handle.join();
-                buf
+    let collect_out =
+        |rx: std::sync::mpsc::Receiver<(Vec<u8>, bool)>, handle: std::thread::JoinHandle<()>| {
+            match rx.recv_timeout(Duration::from_secs(2)) {
+                Ok(pair) => {
+                    let _ = handle.join();
+                    pair
+                }
+                Err(_) => (Vec::new(), false),
             }
-            Err(_) => Vec::new(),
-        }
-    };
+        };
+    let collect_err =
+        |rx: std::sync::mpsc::Receiver<Vec<u8>>, handle: std::thread::JoinHandle<()>| {
+            match rx.recv_timeout(Duration::from_secs(2)) {
+                Ok(buf) => {
+                    let _ = handle.join();
+                    buf
+                }
+                Err(_) => Vec::new(),
+            }
+        };
+    let (stdout, stdout_truncated) = collect_out(out_rx, out_handle);
+    let stderr = collect_err(err_rx, err_handle);
     Ok(TimedOutput {
         success: status.success() && !timed_out,
         status: status.to_string(),
-        stdout: collect(out_rx, out_handle),
-        stderr: collect(err_rx, err_handle),
+        stdout,
+        stdout_truncated,
+        stderr,
         timed_out,
     })
 }
@@ -966,9 +1030,17 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
         if tool == "unrar" {
             list_cmd.arg("lt").arg("-p-").arg("--").arg(&abs_path);
         } else {
-            list_cmd.arg("-tvf").arg(&abs_path);
+            list_cmd.arg("-t").arg("-v").arg("-f").arg(&abs_path);
         }
         let listed = match run_with_timeout(list_cmd, list_timeout) {
+            Ok(out) if out.stdout_truncated => {
+                return Err(NuframeError::Generic {
+                    detail: format!(
+                        "{tool} archive listing exceeded {MAX_LISTING_BYTES} bytes and was rejected"
+                    ),
+                }
+                .into());
+            }
             Ok(out) if out.success => {
                 let text = String::from_utf8_lossy(&out.stdout);
                 if tool == "unrar" {
@@ -992,7 +1064,7 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
         };
         // A listing that violates caps is definitive for this archive:
         // do not fall through to the other extractor.
-        enforce_listing_limits(&listed)?;
+        enforce_listing_limits_filtered(&listed, filter_junk)?;
 
         // --- Extract into a fresh temp dir under timeout. ---
         let tmp = TempDir::new().context("Create temp extraction directory")?;
@@ -1087,9 +1159,46 @@ pub fn collect_dir_entries_with_limits_filtered(
     max_total_bytes: u64,
     filter_junk: bool,
 ) -> Result<()> {
-    // Canonical root for escape verification (NR-01): every collected
-    // path must resolve inside the extraction directory.
-    let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    // Canonical root for escape verification (NR-01): fail closed if the
+    // extraction root cannot be canonicalized.
+    let canonical_root = fs::canonicalize(root)
+        .with_context(|| format!("Canonicalize extraction root {}", root.display()))?;
+    let mut entry_count = out.len();
+    collect_dir_entries_inner(
+        root,
+        &canonical_root,
+        dir,
+        0,
+        &mut entry_count,
+        out,
+        total_bytes,
+        max_entry_bytes,
+        max_total_bytes,
+        filter_junk,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_dir_entries_inner(
+    root: &Path,
+    canonical_root: &Path,
+    dir: &Path,
+    depth: usize,
+    entry_count: &mut usize,
+    out: &mut Vec<Entry>,
+    total_bytes: &mut u64,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    filter_junk: bool,
+) -> Result<()> {
+    if depth > MAX_DIR_DEPTH {
+        let rel = dir
+            .strip_prefix(root)
+            .unwrap_or(dir)
+            .to_string_lossy()
+            .replace('\\', "/");
+        return Err(NuframeError::UnsafePath { name: rel }.into());
+    }
     for item in fs::read_dir(dir)? {
         let item = item?;
         let p = item.path();
@@ -1114,15 +1223,26 @@ pub fn collect_dir_entries_with_limits_filtered(
                 return Err(NuframeError::UnsafeLink { name: rel }.into());
             }
         }
-        if let Ok(canonical) = fs::canonicalize(&p) {
-            if !canonical.starts_with(&canonical_root) {
-                return Err(NuframeError::UnsafePath { name: rel }.into());
-            }
+        let canonical =
+            fs::canonicalize(&p).with_context(|| format!("Canonicalize extracted entry {rel}"))?;
+        if !canonical.starts_with(canonical_root) {
+            return Err(NuframeError::UnsafePath { name: rel }.into());
         }
         if meta.is_dir() {
-            collect_dir_entries_with_limits_filtered(
+            *entry_count += 1;
+            if *entry_count > MAX_ARCHIVE_ENTRIES {
+                return Err(NuframeError::TooManyEntries {
+                    count: *entry_count,
+                    limit: MAX_ARCHIVE_ENTRIES,
+                }
+                .into());
+            }
+            collect_dir_entries_inner(
                 root,
+                canonical_root,
                 &p,
+                depth + 1,
+                entry_count,
                 out,
                 total_bytes,
                 max_entry_bytes,
@@ -1130,9 +1250,10 @@ pub fn collect_dir_entries_with_limits_filtered(
                 filter_junk,
             )?;
         } else if meta.is_file() {
-            if out.len() >= MAX_ARCHIVE_ENTRIES {
+            *entry_count += 1;
+            if *entry_count > MAX_ARCHIVE_ENTRIES {
                 return Err(NuframeError::TooManyEntries {
-                    count: out.len() + 1,
+                    count: *entry_count,
                     limit: MAX_ARCHIVE_ENTRIES,
                 }
                 .into());
@@ -1443,7 +1564,34 @@ impl StagedRar {
     }
 }
 
+/// Validate and normalize entries before writing a RAR `@listfile` staging directory.
+/// Rejects unsafe paths, duplicates, newlines, and leading `-` / `@` switch/list prefixes.
+pub fn prepare_rar_staging_entries<'a>(entries: &'a [Entry]) -> Result<Vec<(String, &'a [u8])>> {
+    let files = validated_file_entries(entries)?;
+    let mut staged = Vec::with_capacity(files.len());
+    for (name, bytes) in files {
+        let normalized = name.replace('\\', "/");
+        if normalized.contains('\n')
+            || normalized.contains('\r')
+            || normalized.starts_with('-')
+            || normalized.starts_with('@')
+        {
+            return Err(NuframeError::UnsafePath {
+                name: name.to_string(),
+            }
+            .into());
+        }
+        staged.push((normalized, bytes));
+    }
+    Ok(staged)
+}
+
 fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<StagedRar>> {
+    let staged_entries = prepare_rar_staging_entries(entries)?;
+    if staged_entries.is_empty() {
+        return Ok(None);
+    }
+
     let payload_dir = TempDir::new().context("Create temporary RAR staging directory")?;
     let list_dir = TempDir::new().context("Create temporary RAR listfile directory")?;
     let stage_dir =
@@ -1451,27 +1599,14 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
     let stage_rar = stage_dir.path().join("archive.rar");
 
     let mut list_content = String::new();
-    let mut seen_lower = HashSet::new();
-    for (name, bytes, is_dir) in entries {
-        if *is_dir {
-            continue;
-        }
-        if !is_safe_archive_path(name) || name.contains('\n') || name.contains('\r') {
-            return Err(NuframeError::UnsafePath { name: name.clone() }.into());
-        }
-        if !seen_lower.insert(name.replace('\\', "/").to_ascii_lowercase()) {
-            return Err(NuframeError::DuplicateEntry { name: name.clone() }.into());
-        }
-        let target = payload_dir.path().join(name);
+    for (name, bytes) in staged_entries {
+        let target = payload_dir.path().join(&name);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
         fs::write(&target, bytes)?;
-        list_content.push_str(name);
+        list_content.push_str(&name);
         list_content.push('\n');
-    }
-    if list_content.is_empty() {
-        return Ok(None);
     }
 
     let list_path = list_dir.path().join("files.lst");

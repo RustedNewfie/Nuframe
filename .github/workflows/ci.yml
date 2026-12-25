@@ -105,7 +105,7 @@ jobs:
       # tests in src/, so --lib would run 0 tests). Heaviest files stay
       # macOS/Windows-only: corpus_tests (bundled-archive end-to-end) and
       # audit_wave2_tests (proptest dev-dependency tree + RAR fixtures,
-      # slowest runtime). The 8 files below (57 of 76 tests) cover
+      # slowest runtime). The 8 files below (66 of 89 tests) cover
       # archive, CB7/CBT, pipeline, imaging, types, i18n, app and Wave 3.
       # Measured locally (4 cores): +~8.5 min cold-cache after the release
       # build, seconds warm; test runtime itself <1 s total.
@@ -128,7 +128,7 @@ jobs:
         run: |
           test -f package-lock.json || { echo "Missing package-lock.json; commit lockfile before running CI." >&2; exit 1; }
           npm ci
-      - run: npm audit --audit-level=high
+      - run: npm audit --audit-level=moderate
       - run: npx --no-install tsx --test src/preview/nuframeEngine.test.ts src/preview/i18n.test.ts
       - run: npm run lint
       - run: npm run build

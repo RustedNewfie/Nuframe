@@ -74,6 +74,8 @@ export interface UITranslations {
   btn_copied: string;
   btn_save_default: string;
   btn_reset_defaults: string;
+  btn_reset_output_folder: string;
+  label_output_next_to_source: string;
   drop_prompt: string;
   label_image_format: string;
   label_quality: string;
@@ -126,6 +128,32 @@ export interface UITranslations {
   tooltip_app_language: string;
   status_settings_saved: string;
   status_settings_reset: string;
+  hero_title: string;
+  label_web_preview: string;
+  aria_workspace_views: string;
+  aria_console_log: string;
+  aria_max_width: string;
+  aria_max_height: string;
+  console_placeholder: string;
+  notice_added_files: string;
+  notice_unsupported_files: string;
+  notice_preview_done: string;
+  notice_convert_done: string;
+  notice_output_switched: string;
+  notice_output_reset: string;
+  notice_queue_cleared: string;
+  notice_copy_failed: string;
+  label_demo_estimate: string;
+  label_dims_bounds: string;
+  label_grayscale_hint: string;
+  label_4_levels: string;
+  label_256_levels: string;
+  label_output_summary: string;
+  label_cbr_note: string;
+  caption_jpeg: string;
+  caption_webp_lossless: string;
+  caption_webp_lossy: string;
+  caption_png: string;
 }
 
 const EN: UITranslations = {
@@ -147,6 +175,8 @@ const EN: UITranslations = {
   btn_copied: 'Copied',
   btn_save_default: 'Save defaults',
   btn_reset_defaults: 'Reset defaults',
+  btn_reset_output_folder: 'Reset output folder',
+  label_output_next_to_source: 'Next to source',
   drop_prompt: 'Drop .cbz or .cbr/.cb7/.cbt comic archives here, or click Add comics',
   label_image_format: 'Output format',
   label_quality: 'Quality',
@@ -186,7 +216,7 @@ const EN: UITranslations = {
   tooltip_add_comics: 'Add one or many .cbz / .cbr/.cb7/.cbt comic book archives to the queue',
   tooltip_output_folder: 'Select destination folder for non-destructive output archives',
   tooltip_clear: 'Clear all queued comic archives',
-  tooltip_image_format: 'JPEG (default, alpha composited on white), WebP (lossy/lossless), or PNG (lossless RGBA)',
+  tooltip_image_format: 'JPEG (default, alpha composited on white), WebP (lossy/lossless), or PNG (lossless gray8/LA8/RGB8/RGBA8)',
   tooltip_quality: 'Compression quality for JPEG or lossy WebP (default 80)',
   tooltip_archive_format: 'Save as .cbz (ZIP: Stored pages, DEFLATE-9 text/XML), .cbr (system rar CLI if available, else ZIP), .cb7 (7z), or .cbt (tar)',
   tooltip_dimensions: 'Enforces 240–4,320 px max width and 320–7,680 px max height; defaults to 800 × 1280 px',
@@ -199,6 +229,32 @@ const EN: UITranslations = {
   tooltip_app_language: 'Switch UI language across all 44 supported languages',
   status_settings_saved: 'Default settings saved persistently.',
   status_settings_reset: 'Defaults restored. Click Save defaults to persist.',
+  hero_title: 'Nuframe — CBR/CBZ/CB7/CBT Comic Optimizer',
+  label_web_preview: 'Web preview of the native Rust (eframe/egui) desktop application',
+  aria_workspace_views: 'Workspace views',
+  aria_console_log: 'Conversion console log',
+  aria_max_width: 'Max width',
+  aria_max_height: 'Max height',
+  console_placeholder: 'Click Preview for a safe dry-run report, or Convert to simulate optimized archives. Selectable with mouse or Cmd+A / Cmd+C.',
+  notice_added_files: 'Added {count} comic archive(s) to queue.',
+  notice_unsupported_files: 'Only .cbz, .cbr, .cb7, and .cbt comic book archives are accepted.',
+  notice_preview_done: 'Dry-run preview complete in temporary storage.',
+  notice_convert_done: 'Simulated saving {count} non-destructive archive(s) to {dir}.',
+  notice_output_switched: 'Demo output folder switched to {dir} (web preview only).',
+  notice_output_reset: 'Output folder reset to next to source.',
+  notice_queue_cleared: 'Queue cleared.',
+  notice_copy_failed: 'Could not copy to clipboard — select text manually and press Ctrl/Cmd+C.',
+  label_demo_estimate: 'Browser demo estimate (archive bytes are not decoded)',
+  label_dims_bounds: 'Bounds: 240–4,320 W × 320–7,680 H. Smaller images stay untouched.',
+  label_grayscale_hint: 'Quantizes luminance to 0, 85, 170, 255 preserving alpha.',
+  label_4_levels: '4 levels',
+  label_256_levels: '256 levels',
+  label_output_summary: 'Non-destructive output · Stored images / DEFLATE-9 text in .cbz, pure-Rust .cb7/.cbt',
+  label_cbr_note: 'Uses system rar CLI when installed; otherwise writes ZIP (Stored pages, DEFLATE-9 text/XML) with .cbr extension.',
+  caption_jpeg: 'image/jpeg · alpha composited over white',
+  caption_webp_lossless: 'image/webp · lossless',
+  caption_webp_lossy: 'image/webp · lossy quality {quality}',
+  caption_png: 'image/png · lossless gray8/LA8/RGB8/RGBA8 encoding',
 };
 
 const OVERRIDES: Record<string, Partial<UITranslations>> = {

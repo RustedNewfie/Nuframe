@@ -66,6 +66,7 @@ pub struct LocaleExtras {
     pub batch_cancelled: &'static str,
     pub batch_worker_stopped: &'static str,
     pub batch_drop_ignored: &'static str,
+    pub batch_unsupported_drop: &'static str,
     pub summary_mid: &'static str,
     pub summary_tail: &'static str,
     pub err_width_number: &'static str,
@@ -108,6 +109,8 @@ impl LocaleExtras {
             batch_cancelled: "Batch cancelled.",
             batch_worker_stopped: "Batch worker stopped unexpectedly.",
             batch_drop_ignored: "⚠ Dropped files ignored while a batch is running.",
+            batch_unsupported_drop:
+                "Skipped {count} unsupported file(s). Only .cbz, .cbr, .cb7, and .cbt are accepted.",
             summary_mid: " out of ",
             summary_tail: " successfully converted - ",
             err_width_number: "Width must be a whole number ({min}–{max} px).",
@@ -357,6 +360,10 @@ impl Language {
         self.extras().batch_drop_ignored
     }
 
+    pub fn batch_unsupported_drop(self) -> &'static str {
+        self.extras().batch_unsupported_drop
+    }
+
     pub fn tr(self) -> Translations {
         if self == Self::En {
             return Translations::english();
@@ -481,10 +488,10 @@ impl Translations {
             tooltip_add_comics: "Add one or more .cbz / .cbr/.cb7/.cbt comic archives to the queue",
             tooltip_output_folder: "Choose the destination folder for optimized archives",
             tooltip_image_format:
-                "JPEG (default, white alpha), WebP (lossy/lossless), or PNG (RGBA)",
+                "JPEG (default, white alpha), WebP (lossy/lossless), or PNG (gray8/LA8/RGB8/RGBA8)",
             tooltip_quality: "Encoding quality for JPEG or lossy WebP (default 80)",
             tooltip_archive_format:
-                "Save as .cbz (ZIP) or .cbr/.cb7/.cbt (uses system rar if available)",
+                "Save as .cbz (ZIP), .cbr (system rar if available, else ZIP), .cb7 (7z), or .cbt (tar)",
             tooltip_os_junk:
                 "Scrub .DS_Store, __MACOSX, Thumbs.db, desktop.ini, and non-image trash",
             tooltip_flatten: "Move all page images from nested subfolders into the archive root",

@@ -18,12 +18,20 @@ import readmeMd from '../../README.md?raw';
 import changelogMd from '../../CHANGELOG.md?raw';
 import skillMd from '../../SKILL.md?raw';
 import userGuideMd from '../../USER_GUIDE.md?raw';
+import appTestsRs from '../../tests/app_tests.rs?raw';
+import archiveTestsRs from '../../tests/archive_tests.rs?raw';
+import i18nTestsRs from '../../tests/i18n_tests.rs?raw';
+import imagingTestsRs from '../../tests/imaging_tests.rs?raw';
+import pipelineTestsRs from '../../tests/pipeline_tests.rs?raw';
+import typesTestsRs from '../../tests/types_tests.rs?raw';
 import corpusTestsRs from '../../tests/corpus_tests.rs?raw';
 import auditWave2TestsRs from '../../tests/audit_wave2_tests.rs?raw';
 import auditWave3TestsRs from '../../tests/audit_wave3_tests.rs?raw';
 import cb7CbtTestsRs from '../../tests/cb7_cbt_tests.rs?raw';
 import corpusMd from '../../tests/corpus/CORPUS.md?raw';
 import corpusLicenseMd from '../../tests/corpus/LICENSE-CORPUS.md?raw';
+import ciYml from '../../.github/workflows/ci.yml?raw';
+import checkVersionSyncSh from '../../scripts/check-version-sync.sh?raw';
 
 export interface RepoFileEntry {
   path: string;
@@ -34,6 +42,8 @@ export interface RepoFileEntry {
 export const REPO_FILES: RepoFileEntry[] = [
   { path: 'Cargo.toml', group: 'Build', content: cargoToml },
   { path: 'build.rs', group: 'Build', content: buildRs },
+  { path: '.github/workflows/ci.yml', group: 'Build', content: ciYml },
+  { path: 'scripts/check-version-sync.sh', group: 'Build', content: checkVersionSyncSh },
   { path: 'src/lib.rs', group: 'Rust Core', content: libRs },
   { path: 'src/main.rs', group: 'Rust Core', content: mainRs },
   { path: 'src/error.rs', group: 'Rust Core', content: errorRs },
@@ -43,6 +53,12 @@ export const REPO_FILES: RepoFileEntry[] = [
   { path: 'src/pipeline.rs', group: 'Rust Core', content: pipelineRs },
   { path: 'src/menu.rs', group: 'Rust Core', content: menuRs },
   { path: 'src/i18n/mod.rs', group: 'Rust Core', content: i18nModRs },
+  { path: 'tests/app_tests.rs', group: 'Rust Core', content: appTestsRs },
+  { path: 'tests/archive_tests.rs', group: 'Rust Core', content: archiveTestsRs },
+  { path: 'tests/i18n_tests.rs', group: 'Rust Core', content: i18nTestsRs },
+  { path: 'tests/imaging_tests.rs', group: 'Rust Core', content: imagingTestsRs },
+  { path: 'tests/pipeline_tests.rs', group: 'Rust Core', content: pipelineTestsRs },
+  { path: 'tests/types_tests.rs', group: 'Rust Core', content: typesTestsRs },
   { path: 'tests/corpus_tests.rs', group: 'Rust Core', content: corpusTestsRs },
   { path: 'tests/cb7_cbt_tests.rs', group: 'Rust Core', content: cb7CbtTestsRs },
   { path: 'tests/audit_wave2_tests.rs', group: 'Rust Core', content: auditWave2TestsRs },

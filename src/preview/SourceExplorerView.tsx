@@ -7,6 +7,7 @@ import { getEInkTokens } from './themeTokens';
 export function SourceExplorerView({ isDark, lang = 'en' }: { isDark: boolean; lang?: string }) {
   const [activePath, setActivePath] = useState(REPO_FILES[0].path);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const t = getEInkTokens(isDark);
   const tr = getTranslations(lang);
@@ -23,6 +24,7 @@ export function SourceExplorerView({ isDark, lang = 'en' }: { isDark: boolean; l
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(activeFile.content);
+      setCopyError(null);
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
@@ -32,7 +34,8 @@ export function SourceExplorerView({ isDark, lang = 'en' }: { isDark: boolean; l
         copyTimerRef.current = null;
       }, 1500);
     } catch {
-      // ignore clipboard errors inside restricted frames
+      setCopied(false);
+      setCopyError(tr.notice_copy_failed);
     }
   };
 
@@ -86,6 +89,15 @@ export function SourceExplorerView({ isDark, lang = 'en' }: { isDark: boolean; l
             <span>{copied ? tr.btn_copied : tr.btn_copy}</span>
           </button>
         </div>
+        {copyError && (
+          <p
+            role="status"
+            aria-live="polite"
+            className={`px-4 py-1.5 text-xs border-b ${t.dividerClass} ${isDark ? 'text-amber-400' : 'text-amber-800'}`}
+          >
+            {copyError}
+          </p>
+        )}
         <pre
           className={`p-4 text-xs font-mono leading-relaxed overflow-auto max-h-[590px] select-text ${
             isDark ? 'bg-black text-neutral-100' : 'bg-white text-neutral-900'

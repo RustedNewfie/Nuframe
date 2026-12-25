@@ -13,6 +13,9 @@ fn main() {
     }
 
     if let Err(err) = embed_windows_resources() {
+        if env::var("NUFRAME_REQUIRE_RESOURCES").as_deref() == Ok("1") {
+            panic!("Required Windows resource embedding failed: {err}");
+        }
         println!("cargo:warning=Skipping Windows resource embedding: {err}");
     }
 }

@@ -82,6 +82,13 @@ else
   fail=1
 fi
 
+for stray_lock in "bun.lock" "bun.lockb" "yarn.lock" "pnpm-lock.yaml"; do
+  if [[ -e "$stray_lock" ]]; then
+    echo "ERROR: Stray alternate JS lockfile present: $stray_lock (use package-lock.json only)" >&2
+    fail=1
+  fi
+done
+
 if [[ "$fail" -ne 0 ]]; then
   exit 1
 fi

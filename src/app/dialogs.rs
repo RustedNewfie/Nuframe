@@ -146,17 +146,25 @@ impl NuframeApp {
                     ui.heading(tr.label_max_dimensions);
                 });
                 ui.horizontal(|ui| {
-                    let w_label = ui.label("W").id;
+                    let w_label = ui
+                        .label("W")
+                        .on_hover_text(format!("{} (W)", tr.label_max_dimensions))
+                        .id;
                     ui.add(
                         egui::TextEdit::singleline(&mut self.settings_width).desired_width(65.0),
                     )
-                    .labelled_by(w_label);
+                    .labelled_by(w_label)
+                    .on_hover_text(format!("{} (W)", tr.label_max_dimensions));
                     ui.label("×");
-                    let h_label = ui.label("H").id;
+                    let h_label = ui
+                        .label("H")
+                        .on_hover_text(format!("{} (H)", tr.label_max_dimensions))
+                        .id;
                     ui.add(
                         egui::TextEdit::singleline(&mut self.settings_height).desired_width(65.0),
                     )
-                    .labelled_by(h_label);
+                    .labelled_by(h_label)
+                    .on_hover_text(format!("{} (H)", tr.label_max_dimensions));
                     ui.label("px");
                 });
                 ui.add_space(8.0);
@@ -167,7 +175,7 @@ impl NuframeApp {
                 });
                 ui.label(tr.settings_lang_desc);
                 ui.horizontal(|ui| {
-                    ui.label(tr.label_app_language);
+                    let lang_label = ui.label(tr.label_app_language).id;
                     paint_flag_icon(ui, self.settings_lang);
                     egui::ComboBox::from_id_salt("nuframe_lang_combo")
                         .width(210.0)
@@ -188,14 +196,18 @@ impl NuframeApp {
                                     self.settings_status = None;
                                 }
                             }
-                        });
+                        })
+                        .response
+                        .labelled_by(lang_label);
                 });
                 ui.add_space(8.0);
                 ui.separator();
-                ui.horizontal(|ui| {
-                    draw_icon(ui, self.icons.as_ref().map(|i| &i.layout), 17.0);
-                    ui.heading(self.lang.appearance_heading());
-                });
+                let appearance_label = ui
+                    .horizontal(|ui| {
+                        draw_icon(ui, self.icons.as_ref().map(|i| &i.layout), 17.0);
+                        ui.heading(self.lang.appearance_heading()).id
+                    })
+                    .inner;
                 ui.label(self.lang.appearance_desc());
                 ui.horizontal(|ui| {
                     for candidate in types::AppTheme::ALL {
@@ -204,6 +216,7 @@ impl NuframeApp {
                                 self.settings_theme == candidate,
                                 candidate.label(self.lang),
                             )
+                            .labelled_by(appearance_label)
                             .clicked()
                         {
                             self.settings_theme = candidate;
