@@ -379,12 +379,20 @@ fn prepare_rar_staging_entries_validates_switches_listfiles_and_normalizes() {
     // AUD-10
     assert!(prepare_rar_staging_entries(&[]).unwrap().is_empty());
 
-    let norm = prepare_rar_staging_entries(&[("ch1\\001.jpg".into(), vec![1, 2], false)]).unwrap();
+    let entries = [("ch1\\001.jpg".into(), vec![1, 2], false)];
+    let norm = prepare_rar_staging_entries(&entries).unwrap();
     assert_eq!(norm.len(), 1);
     assert_eq!(norm[0].0, "ch1/001.jpg");
 
-    for bad in ["-switch.jpg", "@list.jpg", "a\nb.jpg", "a\rb.jpg", "../x.jpg"] {
-        let err = prepare_rar_staging_entries(&[(bad.into(), vec![1], false)]);
+    for bad in [
+        "-switch.jpg",
+        "@list.jpg",
+        "a\nb.jpg",
+        "a\rb.jpg",
+        "../x.jpg",
+    ] {
+        let entries = [(bad.into(), vec![1], false)];
+        let err = prepare_rar_staging_entries(&entries);
         assert!(err.is_err(), "expected rejection for {bad:?}");
     }
 }

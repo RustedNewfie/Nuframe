@@ -48,7 +48,10 @@ pub fn process_comic_with_progress(
     let meta = fs::metadata(source_path)?;
     if !meta.is_file() {
         return Err(NuframeError::Generic {
-            detail: format!("Source path is not a regular file: {}", source_path.display()),
+            detail: format!(
+                "Source path is not a regular file: {}",
+                source_path.display()
+            ),
         }
         .into());
     }

@@ -391,7 +391,10 @@ pub fn tiff_page_count(bytes: &[u8]) -> usize {
         let Some(entries_bytes) = (count as usize).checked_mul(12) else {
             break;
         };
-        let Some(next_pos) = ifd.checked_add(2).and_then(|p| p.checked_add(entries_bytes)) else {
+        let Some(next_pos) = ifd
+            .checked_add(2)
+            .and_then(|p| p.checked_add(entries_bytes))
+        else {
             break;
         };
         match u32_at(next_pos) {
@@ -535,10 +538,7 @@ pub fn convert_image_entries_with_progress(
         });
     }
 
-    let page_names: Vec<String> = page_indices
-        .iter()
-        .map(|&i| entries[i].0.clone())
-        .collect();
+    let page_names: Vec<String> = page_indices.iter().map(|&i| entries[i].0.clone()).collect();
     let total_input: u64 = page_indices
         .iter()
         .map(|&i| estimate_decoded_bytes(&entries[i].1))

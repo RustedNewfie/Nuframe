@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- **CI repair (2026-12-25):** synced `Cargo.lock` root version to `0.0.4`, applied `cargo fmt`, fixed redundant `log_text.as_str()` (E0658) and `trim_zeros` closure lifetime in natural sort.
+
 ## [0.0.4] - 2026-12-24
 
 ### Added
