@@ -941,7 +941,7 @@ impl eframe::App for NuframeApp {
                 };
                 ui.fonts_mut(|f| f.layout_job(job))
             };
-            let mut log_str = log_text.as_str();
+            let mut log_str = log_text;
             egui::ScrollArea::vertical()
                 .max_height(140.0)
                 .show(ui, |ui| {
@@ -962,7 +962,10 @@ impl eframe::App for NuframeApp {
 
 /// Return true when `err` represents cooperative batch cancellation.
 pub fn is_cancelled_error(err: &anyhow::Error) -> bool {
-    matches!(err.downcast_ref::<NuframeError>(), Some(NuframeError::Cancelled))
+    matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::Cancelled)
+    )
 }
 
 pub fn run() -> eframe::Result<()> {

@@ -391,6 +391,11 @@ fn cancel_and_progress_are_per_page() {
     ));
     assert_eq!(stats.images, 0);
 
+    // The cancelled call drained the page buffers out of `entries`
+    // (workers take ownership), so rebuild fresh entries for part two.
+    let mut entries: Vec<_> = (1..=3)
+        .map(|i| (format!("00{i}.jpg"), jpeg_bytes(8, 8), false))
+        .collect();
     let seen = std::sync::Mutex::new(Vec::new());
     let report = |done: usize, total: usize| seen.lock().unwrap().push((done, total));
     let mut stats = Stats::default();

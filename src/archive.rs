@@ -107,14 +107,14 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
             }
             let na = &a[si..i];
             let nb = &b[sj..j];
-            let trim_zeros = |s: &[u8]| -> &[u8] {
+            fn trim_zeros(s: &[u8]) -> &[u8] {
                 let first = s.iter().position(|&c| c != b'0').unwrap_or(s.len());
                 &s[first..]
-            };
+            }
             let ta = trim_zeros(na);
             let tb = trim_zeros(nb);
             // Compare by magnitude: more significant digits wins, then lexicographic.
-            match ta.len().cmp(&tb.len()).then_with(|| ta.cmp(&tb)) {
+            match ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb)) {
                 Ordering::Equal => {}
                 ord => return ord,
             }
@@ -920,26 +920,26 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
     // Bounded wait for pipe readers: a surviving grandchild must not
     // stall the caller after the child itself is dead. Join only once the
     // channel has delivered so the thread finishes immediately without blocking.
-    let collect_out =
-        |rx: std::sync::mpsc::Receiver<(Vec<u8>, bool)>, handle: std::thread::JoinHandle<()>| {
-            match rx.recv_timeout(Duration::from_secs(2)) {
-                Ok(pair) => {
-                    let _ = handle.join();
-                    pair
-                }
-                Err(_) => (Vec::new(), false),
+    let collect_out = |rx: std::sync::mpsc::Receiver<(Vec<u8>, bool)>,
+                       handle: std::thread::JoinHandle<()>| {
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(pair) => {
+                let _ = handle.join();
+                pair
             }
-        };
-    let collect_err =
-        |rx: std::sync::mpsc::Receiver<Vec<u8>>, handle: std::thread::JoinHandle<()>| {
-            match rx.recv_timeout(Duration::from_secs(2)) {
-                Ok(buf) => {
-                    let _ = handle.join();
-                    buf
-                }
-                Err(_) => Vec::new(),
+            Err(_) => (Vec::new(), false),
+        }
+    };
+    let collect_err = |rx: std::sync::mpsc::Receiver<Vec<u8>>,
+                       handle: std::thread::JoinHandle<()>| {
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(buf) => {
+                let _ = handle.join();
+                buf
             }
-        };
+            Err(_) => Vec::new(),
+        }
+    };
     let (stdout, stdout_truncated) = collect_out(out_rx, out_handle);
     let stderr = collect_err(err_rx, err_handle);
     Ok(TimedOutput {
@@ -1566,7 +1566,7 @@ impl StagedRar {
 
 /// Validate and normalize entries before writing a RAR `@listfile` staging directory.
 /// Rejects unsafe paths, duplicates, newlines, and leading `-` / `@` switch/list prefixes.
-pub fn prepare_rar_staging_entries<'a>(entries: &'a [Entry]) -> Result<Vec<(String, &'a [u8])>> {
+pub fn prepare_rar_staging_entries(entries: &[Entry]) -> Result<Vec<(String, &[u8])>> {
     let files = validated_file_entries(entries)?;
     let mut staged = Vec::with_capacity(files.len());
     for (name, bytes) in files {
