@@ -973,7 +973,7 @@ pub fn run() -> eframe::Result<()> {
     let app_icon = Arc::clone(&window_icon);
     let viewport = egui::ViewportBuilder::default()
         .with_app_id("io.github.rustednewfie.nuframe-comic-optimizer")
-        .with_title("Nuframe - CBR/CBZ Comic Optimizer")
+        .with_title("Nuframe - Comic Optimizer")
         .with_inner_size([840.0, 660.0])
         .with_min_inner_size([640.0, 520.0])
         .with_icon(window_icon);

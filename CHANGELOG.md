@@ -1,10 +1,13 @@
 # Changelog
 
-All notable changes to **Nuframe - CBR/CBZ Comic Optimizer** are documented in this file.
+All notable changes to **Nuframe - Comic Optimizer** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+- Renamed to **Nuframe - Comic Optimizer** (was "CBR/CBZ Comic Optimizer") now that CB7/CBT are supported alongside CBZ/CBR: window/app titles in all 44 languages, installer metadata, docs and web preview. Format list stays in descriptions.
 
 ### Removed
 - Informational coverage CI job (`cargo llvm-cov`): instrumented full-tree compile ran 37+ min per run while gating nothing; Nuflow/Nufolio never had one.

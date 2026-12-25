@@ -52,12 +52,12 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "RustedNewfie\0"
-            VALUE "FileDescription", "Nuframe - CBR/CBZ Comic Optimizer\0"
+            VALUE "FileDescription", "Nuframe - Comic Optimizer\0"
             VALUE "FileVersion", "{version}.0\0"
             VALUE "InternalName", "nuframe-comic-optimizer\0"
             VALUE "LegalCopyright", "MIT License - RustedNewfie\0"
             VALUE "OriginalFilename", "nuframe-comic-optimizer.exe\0"
-            VALUE "ProductName", "Nuframe - CBR/CBZ Comic Optimizer\0"
+            VALUE "ProductName", "Nuframe - Comic Optimizer\0"
             VALUE "ProductVersion", "{version}\0"
         END
     END

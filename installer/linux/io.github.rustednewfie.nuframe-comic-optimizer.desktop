@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Nuframe - CBR/CBZ Comic Optimizer
+Name=Nuframe - Comic Optimizer
 GenericName=Comic Archive Optimizer
 Comment=Batch-optimize CBZ/CBR/CB7/CBT comic book archives with JPEG/WebP/PNG, root flattening, OS junk scrubbing, and 4-level E-Ink grayscale
 Exec=nuframe-comic-optimizer %F

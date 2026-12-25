@@ -447,7 +447,7 @@ pub struct Translations {
 impl Translations {
     pub const fn english() -> Self {
         Self {
-            app_title: "Nuframe - CBR/CBZ Comic Optimizer",
+            app_title: "Nuframe - Comic Optimizer",
             btn_add_comics: "Add comics",
             btn_clear: "Clear",
             btn_remove: "Remove",

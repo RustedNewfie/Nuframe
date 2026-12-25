@@ -229,7 +229,7 @@ const EN: UITranslations = {
   tooltip_app_language: 'Switch UI language across all 44 supported languages',
   status_settings_saved: 'Default settings saved persistently.',
   status_settings_reset: 'Defaults restored. Click Save defaults to persist.',
-  hero_title: 'Nuframe — CBR/CBZ/CB7/CBT Comic Optimizer',
+  hero_title: 'Nuframe — Comic Optimizer',
   label_web_preview: 'Web preview of the native Rust (eframe/egui) desktop application',
   aria_workspace_views: 'Workspace views',
   aria_console_log: 'Conversion console log',

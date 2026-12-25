@@ -113,7 +113,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
               className={`w-16 h-16 border object-contain bg-white shrink-0 ${t.panelBorder}`}
             />
             <div>
-              <h3 className="text-sm font-bold">Nuframe — CBR/CBZ Comic Optimizer</h3>
+              <h3 className="text-sm font-bold">Nuframe — Comic Optimizer</h3>
               <p className={`text-xs font-mono tabular-nums mt-0.5 ${t.mutedClass}`}>
                 {tr.label_version} 0.0.4 (MIT License)
               </p>

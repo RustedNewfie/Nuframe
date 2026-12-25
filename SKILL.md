@@ -1,6 +1,6 @@
 ---
 name: "nuframe-comic-optimizer"
-description: "Architecture, conventions, CBZ/CBR archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.0.4."
+description: "Architecture, conventions, CBZ/CBR/CB7/CBT archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.0.4."
 ---
 
 # Nuframe Engineering Guide (`v0.0.4`)

@@ -836,7 +836,7 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
 pub(crate) fn translations(lang: Language) -> Option<Translations> {
     Some(match lang {
         Language::Ca => Translations {
-            app_title: "Nuframe - Optimitzador de còmics CBR/CBZ",
+            app_title: "Nuframe - Optimitzador de còmics",
             btn_add_comics: "Afegeix còmics",
             btn_clear: "Neteja",
             btn_remove: "Elimina",
@@ -888,7 +888,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Consola seleccionable — copia amb Cmd+A / Cmd+C",
         },
         Language::Eu => Translations {
-            app_title: "Nuframe - CBR/CBZ komiki-optimizatzailea",
+            app_title: "Nuframe - komiki-optimizatzailea",
             btn_add_comics: "Gehitu komikiak",
             btn_clear: "Garbitu",
             btn_remove: "Kendu",
@@ -940,7 +940,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Hautatzeko kontsola — kopiatu Cmd+A / Cmd+C-rekin",
         },
         Language::Gl => Translations {
-            app_title: "Nuframe - Optimizador de banda deseñada CBR/CBZ",
+            app_title: "Nuframe - Optimizador de banda deseñada",
             btn_add_comics: "Engadir cómics",
             btn_clear: "Limpar",
             btn_remove: "Eliminar",
@@ -992,7 +992,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Consola seleccionable — copia con Cmd+A / Cmd+C",
         },
         Language::Cy => Translations {
-            app_title: "Nuframe - Optimeiddiwr Comigau CBR/CBZ",
+            app_title: "Nuframe - Optimeiddiwr Comigau",
             btn_add_comics: "Ychwanegu comigau",
             btn_clear: "Clirio",
             btn_remove: "Tynnu",
@@ -1044,7 +1044,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Consol dewisol — copïo gyda Cmd+A / Cmd+C",
         },
         Language::Ga => Translations {
-            app_title: "Nuframe - Optamaitheoir Greannán CBR/CBZ",
+            app_title: "Nuframe - Optamaitheoir Greannán",
             btn_add_comics: "Cuir greannáin leis",
             btn_clear: "Glan",
             btn_remove: "Bain",
@@ -1096,7 +1096,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Consól roghnaithe — cóipeáil le Cmd+A / Cmd+C",
         },
         Language::Mt => Translations {
-            app_title: "Nuframe - Ottimizzatur tal-Komiks CBR/CBZ",
+            app_title: "Nuframe - Ottimizzatur tal-Komiks",
             btn_add_comics: "Żid komiks",
             btn_clear: "Naddaf",
             btn_remove: "Neħħi",
@@ -1148,7 +1148,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Konsola li tintgħażel — ikkopja b'Cmd+A / Cmd+C",
         },
         Language::Sq => Translations {
-            app_title: "Nuframe - Optimizues komikësh CBR/CBZ",
+            app_title: "Nuframe - Optimizues komikësh",
             btn_add_comics: "Shto komikë",
             btn_clear: "Pastro",
             btn_remove: "Hiq",
@@ -1200,7 +1200,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Konsolë e zgjedhshme — kopjoni me Cmd+A / Cmd+C",
         },
         Language::Vi => Translations {
-            app_title: "Nuframe - Trình tối ưu truyện tranh CBR/CBZ",
+            app_title: "Nuframe - Trình tối ưu truyện tranh",
             btn_add_comics: "Thêm truyện",
             btn_clear: "Xóa hết",
             btn_remove: "Xóa",
@@ -1252,7 +1252,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Chọn và sao chép bằng Cmd+A / Cmd+C hoặc chuột",
         },
         Language::Id => Translations {
-            app_title: "Nuframe - Pengoptimal Komik CBR/CBZ",
+            app_title: "Nuframe - Pengoptimal Komik",
             btn_add_comics: "Tambah komik",
             btn_clear: "Bersihkan",
             btn_remove: "Hapus",
@@ -1304,7 +1304,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Konsol dapat dipilih — salin dengan Cmd+A / Cmd+C",
         },
         Language::Ms => Translations {
-            app_title: "Nuframe - Pengoptimum Komik CBR/CBZ",
+            app_title: "Nuframe - Pengoptimum Komik",
             btn_add_comics: "Tambah komik",
             btn_clear: "Kosongkan",
             btn_remove: "Alih keluar",
@@ -1356,7 +1356,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Konsol boleh dipilih — salin dengan Cmd+A / Cmd+C",
         },
         Language::Fil => Translations {
-            app_title: "Nuframe - Optimizer ng Komiks CBR/CBZ",
+            app_title: "Nuframe - Optimizer ng Komiks",
             btn_add_comics: "Magdagdag ng komiks",
             btn_clear: "I-clear",
             btn_remove: "Alisin",
@@ -1408,7 +1408,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Napipiling console — kopyahin gamit Cmd+A / Cmd+C",
         },
         Language::Sw => Translations {
-            app_title: "Nuframe - Kiboreshaji Katuni CBR/CBZ",
+            app_title: "Nuframe - Kiboreshaji Katuni",
             btn_add_comics: "Ongeza katuni",
             btn_clear: "Futa",
             btn_remove: "Ondoa",
@@ -1460,7 +1460,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Konzoli inayochagulika — nakili kwa Cmd+A / Cmd+C",
         },
         Language::Uk => Translations {
-            app_title: "Nuframe - Оптимізатор коміксів CBR/CBZ",
+            app_title: "Nuframe - Оптимізатор коміксів",
             btn_add_comics: "Додати комікси",
             btn_clear: "Очистити",
             btn_remove: "Видалити",
@@ -1512,7 +1512,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Консоль з виділенням — копіюйте Cmd+A / Cmd+C",
         },
         Language::Bg => Translations {
-            app_title: "Nuframe - Оптимизатор за комикси CBR/CBZ",
+            app_title: "Nuframe - Оптимизатор за комикси",
             btn_add_comics: "Добави комикси",
             btn_clear: "Изчисти",
             btn_remove: "Премахни",
@@ -1564,7 +1564,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Маркируема конзола — копиране с Cmd+A / Cmd+C",
         },
         Language::Sr => Translations {
-            app_title: "Nuframe - Оптимизатор стрипова CBR/CBZ",
+            app_title: "Nuframe - Оптимизатор стрипова",
             btn_add_comics: "Додај стрипове",
             btn_clear: "Очисти",
             btn_remove: "Уклони",
@@ -1616,7 +1616,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Избирљива конзола — копирајте са Cmd+A / Cmd+C",
         },
         Language::Ru => Translations {
-            app_title: "Nuframe - Оптимизатор комиксов CBR/CBZ",
+            app_title: "Nuframe - Оптимизатор комиксов",
             btn_add_comics: "Добавить комиксы",
             btn_clear: "Очистить",
             btn_remove: "Удалить",
@@ -1668,7 +1668,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Выделяемая консоль — копируйте Cmd+A / Cmd+C",
         },
         Language::Be => Translations {
-            app_title: "Nuframe - Аптымізатар коміксаў CBR/CBZ",
+            app_title: "Nuframe - Аптымізатар коміксаў",
             btn_add_comics: "Дадаць коміксы",
             btn_clear: "Ачысціць",
             btn_remove: "Выдаліць",
@@ -1720,7 +1720,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Вылучаемая кансоль — капіруйце Cmd+A / Cmd+C",
         },
         Language::Mk => Translations {
-            app_title: "Nuframe - Оптимизатор за стрипови CBR/CBZ",
+            app_title: "Nuframe - Оптимизатор за стрипови",
             btn_add_comics: "Додај стрипови",
             btn_clear: "Исчисти",
             btn_remove: "Отстрани",
@@ -1772,7 +1772,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Избирлива конзола — копирајте со Cmd+A / Cmd+C",
         },
         Language::El => Translations {
-            app_title: "Nuframe - Βελτιστοποιητής κόμικ CBR/CBZ",
+            app_title: "Nuframe - Βελτιστοποιητής κόμικ",
             btn_add_comics: "Προσθήκη κόμικ",
             btn_clear: "Εκκαθάριση",
             btn_remove: "Αφαίρεση",
@@ -1824,7 +1824,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Επιλέξιμη κονσόλα — αντιγραφή με Cmd+A / Cmd+C",
         },
         Language::Hy => Translations {
-            app_title: "Nuframe - CBR/CBZ կոմիքսների օպտիմիզատոր",
+            app_title: "Nuframe - կոմիքսների օպտիմիզատոր",
             btn_add_comics: "Ավելացնել կոմիքս",
             btn_clear: "Մաքրել",
             btn_remove: "Հեռացնել",
@@ -1876,7 +1876,7 @@ pub(crate) fn translations(lang: Language) -> Option<Translations> {
             tooltip_console: "Ընտրելի կոնսոլ — պատճենեք Cmd+A / Cmd+C",
         },
         Language::Ka => Translations {
-            app_title: "Nuframe - CBR/CBZ კომიქსების ოპტიმიზატორი",
+            app_title: "Nuframe - კომიქსების ოპტიმიზატორი",
             btn_add_comics: "კომიქსების დამატება",
             btn_clear: "გასუფთავება",
             btn_remove: "წაშლა",
