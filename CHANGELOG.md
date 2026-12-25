@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- **Cancelled conversion destroyed page data:** `convert_image_entries_with_progress` took every page buffer out of `entries` via `std::mem::take` before workers started and never restored them on cancellation/worker panic, so a retry converted empty buffers and skipped every page. Workers now borrow page bytes until outcomes are applied, leaving `entries` intact on cancel; the regression test retries on the same entries.
 - **CI repair (2026-12-25):** synced `Cargo.lock` root version to `0.0.4`, applied `cargo fmt`, fixed redundant `log_text.as_str()` (E0658) and `trim_zeros` closure lifetime in natural sort.
 
 ## [0.0.4] - 2026-12-24
