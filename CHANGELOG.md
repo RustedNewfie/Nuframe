@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.5] - Unreleased
 
+### Added
+- README release and downloads shields.io badges, matching Nuflow/Nufolio (after CI, before license).
+- README i18n badge (`i18n | 44 languages`, shields.io flat-square), matching the companion apps.
+
 ### Changed
 - Bumped version to 0.0.5 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
 - Banner and DMG background renamed to “Nuframe - Comic Optimizer” (footer now lists CBZ/CBR/CB7/CBT).
