@@ -308,10 +308,10 @@ fn run_batch_logs_mixed_results_and_summary() {
     let bad = dir.path().join("bad.cbz");
     std::fs::write(&bad, b"not-a-zip").unwrap();
 
-    let mut app = NuframeApp {
-        theme: AppTheme::Light,
-        ..NuframeApp::default()
-    };
+    // No `..NuframeApp::default()`: struct-update moves fields out of a
+    // `Drop` type (E0509) and would need the private fields to be visible.
+    let mut app = NuframeApp::default();
+    app.theme = AppTheme::Light;
     app.add_paths(vec![good, bad]);
     app.run_batch(true);
 
@@ -322,4 +322,3 @@ fn run_batch_logs_mixed_results_and_summary() {
     assert!(app.log_lines[1].text.contains("bad.cbz"));
     assert!(app.log_lines[2].text.contains("1 out of 2"));
 }
-

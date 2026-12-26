@@ -383,11 +383,7 @@ pub fn is_animated_image(bytes: &[u8]) -> bool {
             if kind == b"ANIM" || kind == b"ANMF" {
                 return true;
             }
-            if kind == b"VP8X"
-                && len >= 10
-                && pos + 8 < bytes.len()
-                && bytes[pos + 8] & 0x02 != 0
-            {
+            if kind == b"VP8X" && len >= 10 && pos + 8 < bytes.len() && bytes[pos + 8] & 0x02 != 0 {
                 return true;
             }
             let Some(advance) = len.checked_add(len % 2).and_then(|n| n.checked_add(8)) else {

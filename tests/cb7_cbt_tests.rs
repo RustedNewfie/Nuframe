@@ -418,4 +418,3 @@ fn cb7_filter_junk_caps_declared_skipped_bytes() {
     let ok = read_sevenz_entries_with_limits_filtered(&cb7, 1024, 1024, true).unwrap();
     assert_eq!(ok.len(), 2);
 }
-

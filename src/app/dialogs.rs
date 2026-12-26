@@ -142,7 +142,9 @@ impl NuframeApp {
         let tr = self.lang.tr();
         let mut open = self.show_settings;
         let mut close_clicked = false;
-        let popup_open = ctx.memory(|m| m.any_popup_open());
+        // `Memory::any_popup_open` is crate-private in egui 0.38 (E0624);
+        // `Popup::is_any_open` is the public equivalent.
+        let popup_open = egui::Popup::is_any_open(ctx);
         let escape_pressed = !popup_open && ctx.input(|i| i.key_pressed(egui::Key::Escape));
         egui::Window::new(tr.btn_settings)
             .collapsible(false)
@@ -202,7 +204,7 @@ impl NuframeApp {
                                     || ui
                                         .interact(
                                             row.response.rect,
-                                            ui.id().with(("lang_row", candidate.code())),
+                                            ui.scope_id().with(("lang_row", candidate.code())),
                                             egui::Sense::click(),
                                         )
                                         .clicked();
@@ -257,12 +259,7 @@ impl NuframeApp {
                     if ui
                         .add_enabled(
                             live_check.is_ok(),
-                            primary_icon_button(
-                                None,
-                                tr.btn_save_default,
-                                ui,
-                                live_check.is_ok(),
-                            ),
+                            primary_icon_button(None, tr.btn_save_default, ui, live_check.is_ok()),
                         )
                         .clicked()
                     {
