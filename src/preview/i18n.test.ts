@@ -40,5 +40,15 @@ test('all 44 preview languages have unique codes, native names, and full localiz
       assert.notEqual(tr.theme_light_label, en.theme_light_label, `untranslated theme_light_label: ${lang.code}`);
       assert.notEqual(tr.appearance_desc, en.appearance_desc, `untranslated appearance_desc: ${lang.code}`);
     }
+
+    for (const key of [
+      'err_width_number',
+      'err_height_number',
+      'err_width_range',
+      'err_height_range',
+    ] as const) {
+      assert.ok(tr[key].includes('{min}'), `missing {min} in ${key} for ${lang.code}`);
+      assert.ok(tr[key].includes('{max}'), `missing {max} in ${key} for ${lang.code}`);
+    }
   }
 });

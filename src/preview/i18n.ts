@@ -162,6 +162,19 @@ export interface UITranslations {
   queue_meta_root: string;
   label_lossless: string;
   label_lossless_webp: string;
+  err_width_number: string;
+  err_height_number: string;
+  err_width_range: string;
+  err_height_range: string;
+  summary_mid: string;
+  summary_tail: string;
+  summary_saved: string;
+  log_images: string;
+  log_resized: string;
+  log_flattened: string;
+  log_junk_removed: string;
+  log_grayscale: string;
+  log_issues: string;
 }
 
 const EN: UITranslations = {
@@ -271,6 +284,19 @@ const EN: UITranslations = {
   queue_meta_root: 'root layout',
   label_lossless: 'Lossless',
   label_lossless_webp: 'Lossless WebP',
+  err_width_number: 'Width must be a whole number ({min}–{max} px).',
+  err_height_number: 'Height must be a whole number ({min}–{max} px).',
+  err_width_range: 'Width must be between {min} and {max} px.',
+  err_height_range: 'Height must be between {min} and {max} px.',
+  summary_mid: ' out of ',
+  summary_tail: ' successfully converted - ',
+  summary_saved: 'Saved',
+  log_images: 'images',
+  log_resized: 'resized',
+  log_flattened: 'flattened',
+  log_junk_removed: 'junk scrubbed',
+  log_grayscale: 'grayscale',
+  log_issues: 'issues',
 };
 
 const OVERRIDES: Record<string, Partial<UITranslations>> = {

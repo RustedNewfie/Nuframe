@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_PREFS,
   DEMO_COMICS,
+  classifyIncomingComicFiles,
   filterNewComicFiles,
   formatBatchSummaryLine,
   formatCompactLogLine,
+  formatDimensionError,
   isComicInfoEntry,
   isConvertibleImage,
   isOsJunkEntry,
@@ -318,5 +320,79 @@ test('stored/tar formats do not apply DEFLATE-9 container gain in preview estima
   assert.equal(cbz.newBytes, cbr.newBytes);
   assert.equal(cbz.newBytes, cbt.newBytes);
   assert.ok(cb7.newBytes < cbz.newBytes);
+});
+
+test('validateDimensions isolates invalid width vs height flags and formats localized errors', () => {
+  const badW = validateDimensions('100', '1280');
+  assert.equal(badW.ok, false);
+  assert.equal(badW.errorCode, 'width_range');
+  assert.equal(badW.widthInvalid, true);
+  assert.equal(badW.heightInvalid, false);
+
+  const badH = validateDimensions('800', 'abc');
+  assert.equal(badH.ok, false);
+  assert.equal(badH.errorCode, 'height_number');
+  assert.equal(badH.widthInvalid, false);
+  assert.equal(badH.heightInvalid, true);
+
+  const formatted = formatDimensionError(badW, {
+    err_width_number: 'WNUM {min}-{max}',
+    err_height_number: 'HNUM {min}-{max}',
+    err_width_range: 'WRNG {min}-{max}',
+    err_height_range: 'HRNG {min}-{max}',
+  });
+  assert.equal(formatted, 'WRNG 240-4320');
+});
+
+test('classifyIncomingComicFiles distinguishes accepted, duplicate, and unsupported files', () => {
+  const classified = classifyIncomingComicFiles(
+    ['Existing.cbz'],
+    [
+      { name: 'existing.cbz', size: 10 },
+      { name: 'fresh.cb7', size: 20 },
+      { name: 'FRESH.cb7', size: 30 },
+      { name: 'readme.pdf', size: 40 },
+    ],
+  );
+  assert.deepEqual(
+    classified.accepted.map((f) => f.name),
+    ['fresh.cb7'],
+  );
+  assert.equal(classified.skippedDuplicate, 2);
+  assert.equal(classified.skippedUnsupported, 1);
+});
+
+test('localized log/summary formatting uses provided templates and produces unique IDs', () => {
+  const stats = {
+    images: 3,
+    resized: 2,
+    flattened: 1,
+    osJunkRemoved: 1,
+    nonImagesRemoved: 1,
+    grayscale: 1,
+    issues: 0,
+    cbrZipFallback: false,
+    details: [],
+  };
+  const a = formatCompactLogLine('a.cbz', 2_000_000, 1_000_000, stats, 'jpeg', {
+    log_images: 'images',
+    log_resized: 'redimensionnées',
+    log_flattened: 'aplaties',
+    log_junk_removed: 'supprimés',
+    log_grayscale: 'niveaux de gris',
+    log_issues: 'problèmes',
+  });
+  const b = formatCompactLogLine('a.cbz', 2_000_000, 1_000_000, stats, 'jpeg');
+  assert.notEqual(a.id, b.id);
+  assert.ok(a.text.includes('redimensionnées'));
+  assert.ok(a.text.includes('aplaties'));
+  assert.ok(a.text.includes('niveaux de gris'));
+
+  const sum = formatBatchSummaryLine(2, 2, 10_000_000, 4_000_000, {
+    summary_mid: ' sur ',
+    summary_tail: ' converties avec succès - ',
+    summary_saved: 'Économisé',
+  });
+  assert.equal(sum.text, '2 sur 2 converties avec succès - Économisé 6.00 MB (60.0%)');
 });
 

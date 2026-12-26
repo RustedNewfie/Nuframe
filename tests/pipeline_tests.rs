@@ -210,3 +210,10 @@ fn natural_page_order_and_comicinfo_preserved_by_default() {
     );
     assert!(written[4].1.windows(6).any(|w| w == b"Series"));
 }
+
+#[test]
+fn process_comic_rejects_directory_and_missing_paths() {
+    let tmp = TempDir::new().unwrap();
+    assert!(process_comic(tmp.path(), None, Settings::default(), true).is_err());
+    assert!(process_comic(&tmp.path().join("missing.cbz"), None, Settings::default(), false).is_err());
+}

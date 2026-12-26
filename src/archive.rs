@@ -774,6 +774,7 @@ pub fn parse_bsdtar_listing(text: &str) -> Vec<ListedEntry> {
         };
         let raw_name = line[name_start..].trim_end();
         let mode_is_link = mode.starts_with('l') || mode.starts_with('h');
+        let mode_is_special = mode.starts_with(['b', 'c', 'p', 's']);
         let name = if mode_is_link {
             match raw_name.split_once(" -> ") {
                 Some((n, _)) => n,
@@ -789,7 +790,7 @@ pub fn parse_bsdtar_listing(text: &str) -> Vec<ListedEntry> {
             name: name.to_string(),
             size,
             is_dir: mode.starts_with('d') || name.ends_with('/'),
-            is_link: mode_is_link,
+            is_link: mode_is_link || mode_is_special,
         });
     }
     out
@@ -1322,6 +1323,8 @@ fn collect_dir_entries_inner(
                 .into());
             }
             out.push((rel, bytes, false));
+        } else {
+            return Err(NuframeError::UnsafeLink { name: rel }.into());
         }
     }
     Ok(())
@@ -1476,8 +1479,9 @@ fn build_zip_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile>
     {
         let mut writer = ZipWriter::new(tmp.as_file());
         for (name, bytes) in files {
+            let normalized = name.replace('\\', "/");
             // Already-compressed pages are Stored; text/XML still gets DEFLATE-9.
-            let ext = Path::new(name)
+            let ext = Path::new(&normalized)
                 .extension()
                 .and_then(|e| e.to_str())
                 .unwrap_or("")
@@ -1489,7 +1493,7 @@ fn build_zip_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile>
                     .compression_method(CompressionMethod::Deflated)
                     .compression_level(Some(9))
             };
-            writer.start_file(name, opts)?;
+            writer.start_file(normalized, opts)?;
             writer.write_all(bytes)?;
         }
         writer.finish()?;
@@ -1550,11 +1554,24 @@ pub fn copy_file_noclobber(src_path: &Path, dest: &Path) -> io::Result<()> {
 fn persist_exact_noclobber(staged_path: &Path, candidate: &Path) -> Result<()> {
     match fs::hard_link(staged_path, candidate) {
         Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Err(err.into()),
-        Err(_) => {
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::AlreadyExists | io::ErrorKind::NotFound
+            ) =>
+        {
+            Err(err.into())
+        }
+        Err(link_err) => {
             // Fallback for filesystems without hard-link support (e.g., exFAT/FAT32).
-            copy_file_noclobber(staged_path, candidate)?;
-            Ok(())
+            match copy_file_noclobber(staged_path, candidate) {
+                Ok(()) => Ok(()),
+                Err(copy_err) if copy_err.kind() == io::ErrorKind::AlreadyExists => {
+                    Err(copy_err.into())
+                }
+                Err(copy_err) => Err(anyhow::Error::new(copy_err)
+                    .context(format!("hard link fallback after: {link_err}"))),
+            }
         }
     }
 }
@@ -1641,10 +1658,8 @@ pub fn prepare_rar_staging_entries(entries: &[Entry]) -> Result<Vec<(String, &[u
     Ok(staged)
 }
 
-fn rar_cli_available() -> bool {
-    let Some(paths) = std::env::var_os("PATH") else {
-        return false;
-    };
+fn resolve_rar_cli() -> Option<PathBuf> {
+    let paths = std::env::var_os("PATH")?;
     let names: &[&str] = if cfg!(windows) {
         &["rar.exe", "rar.cmd", "rar.bat", "rar"]
     } else {
@@ -1666,17 +1681,33 @@ fn rar_cli_available() -> bool {
                     continue;
                 }
             }
-            return true;
+            return Some(candidate);
         }
     }
-    false
+    None
 }
 
 fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<StagedRar>> {
     let staged_entries = prepare_rar_staging_entries(entries)?;
-    if staged_entries.is_empty() || !rar_cli_available() {
+    if staged_entries.is_empty() {
         return Ok(None);
     }
+    let Some(rar_bin) = resolve_rar_cli() else {
+        return Ok(None);
+    };
+
+    let all_compressed = staged_entries.iter().all(|(name, _)| {
+        matches!(
+            Path::new(name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .as_str(),
+            "jpg" | "jpeg" | "webp" | "png"
+        )
+    });
+    let compression_flag = if all_compressed { "-m0" } else { "-m5" };
 
     let payload_dir = TempDir::new().context("Create temporary RAR staging directory")?;
     let list_dir = TempDir::new().context("Create temporary RAR listfile directory")?;
@@ -1699,11 +1730,11 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
     fs::write(&list_path, list_content).context("Write RAR listfile")?;
     let list_arg = format!("@{}", list_path.display());
 
-    let mut rar_cmd = Command::new("rar");
+    let mut rar_cmd = Command::new(&rar_bin);
     rar_cmd
         .arg("a")
         .arg("-ep1")
-        .arg("-m5")
+        .arg(compression_flag)
         .arg("-o-")
         .arg("--")
         .arg(&stage_rar)

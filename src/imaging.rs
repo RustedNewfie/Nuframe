@@ -50,6 +50,12 @@ pub fn apply_eink_grayscale(img: DynamicImage) -> DynamicImage {
             }
             DynamicImage::ImageLuma8(gray)
         }
+        DynamicImage::ImageLumaA8(mut la) => {
+            for px in la.pixels_mut() {
+                px[0] = level(px[0], px[0], px[0]);
+            }
+            DynamicImage::ImageLumaA8(la)
+        }
         other => {
             let mut rgba = other.to_rgba8();
             for pixel in rgba.pixels_mut() {
@@ -84,18 +90,24 @@ fn sanitize_quality(quality: f32) -> f32 {
 pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
     match settings.format {
         OutputFormat::Jpeg => {
-            // NR-06: opaque RGB pages encode directly, no RGBA round-trip.
-            if let DynamicImage::ImageRgb8(rgb) = img {
-                let (w, h) = rgb.dimensions();
-                let mut out = Vec::new();
-                let quality = sanitize_quality(settings.quality).round().clamp(1.0, 100.0) as u8;
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).write_image(
-                    rgb.as_raw(),
-                    w,
-                    h,
-                    ExtendedColorType::Rgb8,
-                )?;
-                return Ok(out);
+            // NR-06: opaque RGB and Luma8 pages encode directly, no RGBA round-trip.
+            let quality = sanitize_quality(settings.quality).round().clamp(1.0, 100.0) as u8;
+            match img {
+                DynamicImage::ImageRgb8(rgb) => {
+                    let (w, h) = rgb.dimensions();
+                    let mut out = Vec::new();
+                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
+                        .write_image(rgb.as_raw(), w, h, ExtendedColorType::Rgb8)?;
+                    return Ok(out);
+                }
+                DynamicImage::ImageLuma8(luma) => {
+                    let (w, h) = luma.dimensions();
+                    let mut out = Vec::new();
+                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
+                        .write_image(luma.as_raw(), w, h, ExtendedColorType::L8)?;
+                    return Ok(out);
+                }
+                _ => {}
             }
             // Composite alpha onto pure white so transparent comic pages never turn black in JPEG.
             let rgba = img.to_rgba8();
@@ -162,6 +174,15 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
                         luma.height(),
                         ExtendedColorType::L8,
                     )?;
+                }
+                DynamicImage::ImageLumaA8(la) => {
+                    let (w, h) = la.dimensions();
+                    if la.pixels().all(|p| p[1] == 255) {
+                        let luma: Vec<u8> = la.pixels().map(|p| p[0]).collect();
+                        encoder.write_image(&luma, w, h, ExtendedColorType::L8)?;
+                    } else {
+                        encoder.write_image(la.as_raw(), w, h, ExtendedColorType::La8)?;
+                    }
                 }
                 DynamicImage::ImageRgb8(rgb) => {
                     let (w, h) = rgb.dimensions();
@@ -324,8 +345,11 @@ pub fn gif_frame_count(bytes: &[u8]) -> usize {
     frames
 }
 
-/// True for animated PNG (acTL) / WebP (ANIM chunk or VP8X animation flag).
+/// True for multi-frame GIF, animated PNG (acTL), or animated WebP (ANIM/ANMF/VP8X).
 pub fn is_animated_image(bytes: &[u8]) -> bool {
+    if gif_frame_count(bytes) > 1 {
+        return true;
+    }
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         let mut pos = 8usize;
         while pos + 8 <= bytes.len() {
@@ -481,7 +505,7 @@ fn estimate_decoded_bytes(bytes: &[u8]) -> u64 {
             .saturating_mul(h as u64)
             .saturating_mul(4)
             .min(MAX_IMAGE_ALLOC_BYTES)
-            .max(bytes.len() as u64),
+            .saturating_add(bytes.len() as u64),
         Err(_) => bytes.len() as u64,
     }
 }
@@ -495,7 +519,7 @@ struct PageOutcome {
 
 fn convert_one_page(name: &str, bytes: &[u8], settings: Settings) -> PageOutcome {
     let mut warnings = Vec::new();
-    if gif_frame_count(bytes) > 1 || is_animated_image(bytes) {
+    if is_animated_image(bytes) {
         warnings.push(NuframeError::AnimatedFirstFrame {
             name: name.to_string(),
         });

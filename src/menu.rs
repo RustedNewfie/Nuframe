@@ -59,6 +59,13 @@ impl NativeMenu {
 }
 
 #[cfg(target_os = "macos")]
+impl Drop for NativeMenu {
+    fn drop(&mut self) {
+        muda::MenuEvent::set_event_handler(None);
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn install_native_menu_localized(
     lang: Language,
     on_action: impl Fn(MenuAction) + Send + Sync + 'static,

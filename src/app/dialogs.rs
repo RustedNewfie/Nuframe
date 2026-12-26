@@ -75,6 +75,7 @@ impl NuframeApp {
         let tr = self.lang.tr();
         let mut open = self.show_about;
         let mut close_clicked = false;
+        let escape_pressed = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         egui::Window::new(tr.btn_about)
             .collapsible(false)
             .resizable(false)
@@ -108,6 +109,12 @@ impl NuframeApp {
                     ui.small(tr.label_icons_credit);
                     ui.hyperlink_to("Lucide Icons (ISC)", "https://lucide.dev");
                 });
+                ui.horizontal(|ui| {
+                    ui.small("Companion apps:");
+                    ui.hyperlink_to("Nuflow", "https://github.com/RustedNewfie/Nuflow");
+                    ui.small("·");
+                    ui.hyperlink_to("Nufolio", "https://github.com/RustedNewfie/Nufolio");
+                });
                 ui.add_space(4.0);
                 let body_font = ui
                     .style()
@@ -125,7 +132,7 @@ impl NuframeApp {
                     close_clicked = true;
                 }
             });
-        self.show_about = open && !close_clicked;
+        self.show_about = open && !close_clicked && !escape_pressed;
     }
 
     pub fn show_settings_dialog(&mut self, ctx: &egui::Context) {
@@ -135,6 +142,8 @@ impl NuframeApp {
         let tr = self.lang.tr();
         let mut open = self.show_settings;
         let mut close_clicked = false;
+        let popup_open = ctx.memory(|m| m.any_popup_open());
+        let escape_pressed = !popup_open && ctx.input(|i| i.key_pressed(egui::Key::Escape));
         egui::Window::new(tr.btn_settings)
             .collapsible(false)
             .resizable(false)
@@ -184,14 +193,20 @@ impl NuframeApp {
                         .show_ui(ui, |ui| {
                             for candidate in i18n::Language::ALL {
                                 let selected = self.settings_lang == candidate;
-                                let clicked = ui
-                                    .horizontal(|ui| {
-                                        paint_flag_icon(ui, candidate);
-                                        ui.selectable_label(selected, candidate.native_name())
-                                            .clicked()
-                                    })
-                                    .inner;
-                                if clicked {
+                                let row = ui.horizontal(|ui| {
+                                    paint_flag_icon(ui, candidate);
+                                    ui.selectable_label(selected, candidate.native_name())
+                                        .clicked()
+                                });
+                                let row_clicked = row.inner
+                                    || ui
+                                        .interact(
+                                            row.response.rect,
+                                            ui.id().with(("lang_row", candidate.code())),
+                                            egui::Sense::click(),
+                                        )
+                                        .clicked();
+                                if row_clicked {
                                     self.settings_lang = candidate;
                                     self.settings_status = None;
                                 }
@@ -295,6 +310,6 @@ impl NuframeApp {
                     });
                 });
             });
-        self.show_settings = open && !close_clicked;
+        self.show_settings = open && !close_clicked && !escape_pressed;
     }
 }

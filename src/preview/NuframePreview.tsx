@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import { AboutModal } from './AboutModal';
 import { SettingsModal } from './SettingsModal';
-import { SourceExplorerView } from './SourceExplorerView';
 import { LANGUAGES, getTranslations } from './i18n';
 import {
   type ArchiveFormat,
@@ -25,9 +24,10 @@ import {
   DEMO_COMICS,
   type NuframePrefs,
   type OutputFormat,
-  filterNewComicFiles,
+  classifyIncomingComicFiles,
   formatBatchSummaryLine,
   formatCompactLogLine,
+  formatDimensionError,
   isComicInfoEntry,
   isConvertibleImage,
   isInSubfolder,
@@ -38,6 +38,10 @@ import {
   validateDimensions,
 } from './nuframeEngine';
 import { getEInkTokens } from './themeTokens';
+
+const SourceExplorerView = lazy(() =>
+  import('./SourceExplorerView').then((m) => ({ default: m.SourceExplorerView })),
+);
 
 const PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_5';
 const PREV_PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_4';
@@ -63,7 +67,7 @@ export function NuframePreview() {
   const [prefs, setPrefs] = useState<NuframePrefs>(() => loadStoredPrefs());
   const [activeTab, setActiveTab] = useState<'optimizer' | 'source'>('optimizer');
   const [queue, setQueue] = useState<ComicQueueItem[]>(DEMO_COMICS);
-  const [outputDir, setOutputDir] = useState<string | null>('~/Comics/Optimized');
+  const [outputDir, setOutputDir] = useState<string | null>(null);
   const [imageFormat, setImageFormat] = useState<OutputFormat>(() => prefs.defaultImageFormat);
   const [archiveFormat, setArchiveFormat] = useState<ArchiveFormat>(() => prefs.defaultArchiveFormat);
   const [quality, setQuality] = useState(DEFAULT_QUALITY);
@@ -89,6 +93,7 @@ export function NuframePreview() {
   const pulseTimerRef = useRef<number | null>(null);
   const removeBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const restoreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const seqRef = useRef(0);
   const isDark = prefs.theme === 'dark';
   const t = getEInkTokens(isDark);
   const tr = getTranslations(prefs.language);
@@ -128,6 +133,7 @@ export function NuframePreview() {
   }, [grayscale, activeTab]);
 
   const validation = validateDimensions(maxWidth, maxHeight);
+  const validationError = formatDimensionError(validation, tr);
   const canRun = validation.ok && queue.length > 0;
 
   const handleSavePrefs = (next: NuframePrefs) => {
@@ -142,15 +148,16 @@ export function NuframePreview() {
   };
 
   const addFiles = (files: FileList | File[]) => {
-    const accepted = filterNewComicFiles(
+    const { accepted, skippedDuplicate, skippedUnsupported } = classifyIncomingComicFiles(
       queue.map((q) => q.name),
       Array.from(files),
     );
     const added: ComicQueueItem[] = accepted.map((file) => {
       const ext = (file.name.toLowerCase().split('.').pop() ?? 'cbz') as ArchiveFormat;
       const actualBytes = Math.max(0, file.size);
+      seqRef.current += 1;
       return {
-        id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `${file.name}-${seqRef.current}`,
         name: file.name,
         sourcePath: `~/Downloads/${file.name}`,
         origBytes: actualBytes,
@@ -166,8 +173,10 @@ export function NuframePreview() {
     if (added.length > 0) {
       setQueue((prev) => [...prev, ...added]);
       setNotice(tr.notice_added_files.replace('{count}', String(added.length)));
-    } else {
+    } else if (skippedUnsupported > 0) {
       setNotice(tr.notice_unsupported_files);
+    } else if (skippedDuplicate > 0) {
+      setNotice(tr.notice_added_files.replace('{count}', '0'));
     }
   };
 
@@ -206,8 +215,10 @@ export function NuframePreview() {
       hour12: false,
     });
     const displayOutputDir = outputDir ?? tr.label_output_next_to_source;
+    seqRef.current += 1;
+    const batchSeq = seqRef.current;
     nextLines.push({
-      id: `hdr-${Date.now()}`,
+      id: `hdr-${batchSeq}`,
       kind: 'info',
       text: dryRun
         ? tr.log_header_preview
@@ -233,18 +244,19 @@ export function NuframePreview() {
         res.newBytes,
         res.stats,
         imageFormat,
+        tr,
       );
       nextLines.push(line);
       if (res.stats.details.length > 0) {
         nextLines.push({
-          id: `det-${item.id}-${Date.now()}`,
+          id: `det-${batchSeq}-${item.id}`,
           kind: 'info',
           text: `  ${res.stats.details.map(([k, v]) => `${k}: ${v}`).join(', ')}`,
         });
       }
     }
 
-    nextLines.push(formatBatchSummaryLine(okCount, queue.length, totalOrig, totalNew));
+    nextLines.push(formatBatchSummaryLine(okCount, queue.length, totalOrig, totalNew, tr));
     setConsoleLines(nextLines);
     if (!dryRun) {
       setExistingOutputs(outputs);
@@ -402,7 +414,15 @@ export function NuframePreview() {
 
         {activeTab === 'source' ? (
           <div id="panel-source" role="tabpanel" aria-labelledby="tab-source">
-            <SourceExplorerView isDark={isDark} lang={prefs.language} />
+            <Suspense
+              fallback={
+                <div className={`border rounded-none p-6 text-xs font-mono ${t.panelBorder} ${t.mutedClass}`}>
+                  {tr.tab_source}…
+                </div>
+              }
+            >
+              <SourceExplorerView isDark={isDark} lang={prefs.language} />
+            </Suspense>
           </div>
         ) : (
           <div
@@ -866,13 +886,13 @@ export function NuframePreview() {
                     id="opt-max-width"
                     type="text"
                     inputMode="numeric"
-                    aria-invalid={!validation.ok}
+                    aria-invalid={Boolean(validation.widthInvalid)}
                     aria-describedby={!validation.ok ? 'opt-dims-error' : undefined}
                     value={maxWidth}
                     onChange={(e) => setMaxWidth(e.target.value)}
                     title={tr.tooltip_dimensions}
                     className={`w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
-                      !validation.ok ? 'border-red-600 dark:border-red-400 ' : ''
+                      validation.widthInvalid ? 'border-red-600 dark:border-red-400 ' : ''
                     }${t.inputClass}`}
                   />
                   <span className="text-xs" aria-hidden="true">
@@ -885,24 +905,24 @@ export function NuframePreview() {
                     id="opt-max-height"
                     type="text"
                     inputMode="numeric"
-                    aria-invalid={!validation.ok}
+                    aria-invalid={Boolean(validation.heightInvalid)}
                     aria-describedby={!validation.ok ? 'opt-dims-error' : undefined}
                     value={maxHeight}
                     onChange={(e) => setMaxHeight(e.target.value)}
                     title={tr.tooltip_dimensions}
                     className={`w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
-                      !validation.ok ? 'border-red-600 dark:border-red-400 ' : ''
+                      validation.heightInvalid ? 'border-red-600 dark:border-red-400 ' : ''
                     }${t.inputClass}`}
                   />
                   <span className={`text-xs font-mono ${t.mutedClass}`}>px</span>
                 </div>
-                {!validation.ok ? (
+                {!validation.ok && validationError ? (
                   <p
                     id="opt-dims-error"
                     role="alert"
                     className={`text-xs font-bold ${isDark ? 'text-red-400' : 'text-red-600'}`}
                   >
-                    {validation.error}
+                    {validationError}
                   </p>
                 ) : (
                   <p className={`text-[11px] ${t.mutedClass}`}>

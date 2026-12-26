@@ -56,6 +56,7 @@ ln -sf usr/share/icons/hicolor/512x512/apps/io.github.rustednewfie.nuframe-comic
 cat > "$appdir/AppRun" <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"
+export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 exec "$HERE/usr/bin/nuframe-comic-optimizer" "$@"
 EOF
 chmod +x "$appdir/AppRun"

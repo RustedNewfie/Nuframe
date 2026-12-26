@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Image as ImageIcon, Languages, Moon, Sun, X } from 'lucide-react';
 import { FlagIcon } from './FlagIcon';
 import { LANGUAGES, getTranslations } from './i18n';
-import { DEFAULT_PREFS, type NuframePrefs, validateDimensions } from './nuframeEngine';
+import {
+  DEFAULT_PREFS,
+  type NuframePrefs,
+  formatDimensionError,
+  validateDimensions,
+} from './nuframeEngine';
 import { getEInkTokens } from './themeTokens';
 
 interface SettingsModalProps {
@@ -97,6 +102,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
   const t = getEInkTokens(isDark);
   const tr = getTranslations(draftLang);
   const validation = validateDimensions(draftWidth, draftHeight);
+  const validationError = formatDimensionError(validation, tr);
   const currentLang = LANGUAGES.find((l) => l.code === draftLang) ?? LANGUAGES[0];
 
   const handleSave = () => {
@@ -188,7 +194,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                 id="settings-max-width"
                 type="text"
                 inputMode="numeric"
-                aria-invalid={!validation.ok}
+                aria-invalid={Boolean(validation.widthInvalid)}
                 aria-describedby={!validation.ok ? 'settings-dims-error' : undefined}
                 value={draftWidth}
                 onChange={(e) => {
@@ -197,7 +203,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                 }}
                 title={tr.tooltip_dimensions}
                 className={`w-24 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
-                  !validation.ok ? (isDark ? 'border-red-400 ' : 'border-red-600 ') : ''
+                  validation.widthInvalid ? (isDark ? 'border-red-400 ' : 'border-red-600 ') : ''
                 }${t.inputClass}`}
               />
               <span className="text-xs" aria-hidden="true">
@@ -210,7 +216,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                 id="settings-max-height"
                 type="text"
                 inputMode="numeric"
-                aria-invalid={!validation.ok}
+                aria-invalid={Boolean(validation.heightInvalid)}
                 aria-describedby={!validation.ok ? 'settings-dims-error' : undefined}
                 value={draftHeight}
                 onChange={(e) => {
@@ -219,18 +225,18 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                 }}
                 title={tr.tooltip_dimensions}
                 className={`w-24 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
-                  !validation.ok ? (isDark ? 'border-red-400 ' : 'border-red-600 ') : ''
+                  validation.heightInvalid ? (isDark ? 'border-red-400 ' : 'border-red-600 ') : ''
                 }${t.inputClass}`}
               />
               <span className={`text-xs font-mono ${t.mutedClass}`}>px</span>
             </div>
-            {!validation.ok && (
+            {!validation.ok && validationError && (
               <p
                 id="settings-dims-error"
                 role="alert"
                 className={`text-xs font-bold ${isDark ? 'text-red-400' : 'text-red-600'}`}
               >
-                {validation.error}
+                {validationError}
               </p>
             )}
           </div>

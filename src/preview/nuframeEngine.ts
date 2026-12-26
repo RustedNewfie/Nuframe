@@ -136,31 +136,99 @@ export interface ConsoleLine {
 
 const MAX_COLLISION_ATTEMPTS = 10_000;
 
+let nextConsoleIdSeq = 0;
+
+function nextConsoleId(prefix: string): string {
+  nextConsoleIdSeq += 1;
+  return `${prefix}-${nextConsoleIdSeq}`;
+}
+
+export type DimensionErrorCode =
+  | 'width_number'
+  | 'height_number'
+  | 'width_range'
+  | 'height_range';
+
 export interface DimensionValidationResult {
   ok: boolean;
   width?: number;
   height?: number;
   error?: string;
+  errorCode?: DimensionErrorCode;
+  widthInvalid?: boolean;
+  heightInvalid?: boolean;
+}
+
+export interface DimensionErrorTemplates {
+  err_width_number: string;
+  err_height_number: string;
+  err_width_range: string;
+  err_height_range: string;
 }
 
 export function validateDimensions(widthRaw: string, heightRaw: string): DimensionValidationResult {
   const wTrim = widthRaw.trim();
   const hTrim = heightRaw.trim();
   if (!/^\d+$/.test(wTrim)) {
-    return { ok: false, error: `Width must be a whole number (${MIN_WIDTH}–${MAX_WIDTH} px).` };
+    return {
+      ok: false,
+      error: `Width must be a whole number (${MIN_WIDTH}–${MAX_WIDTH} px).`,
+      errorCode: 'width_number',
+      widthInvalid: true,
+      heightInvalid: !/^\d+$/.test(hTrim) || Number(hTrim) < MIN_HEIGHT || Number(hTrim) > MAX_HEIGHT,
+    };
   }
   if (!/^\d+$/.test(hTrim)) {
-    return { ok: false, error: `Height must be a whole number (${MIN_HEIGHT}–${MAX_HEIGHT} px).` };
+    const w = Number(wTrim);
+    return {
+      ok: false,
+      error: `Height must be a whole number (${MIN_HEIGHT}–${MAX_HEIGHT} px).`,
+      errorCode: 'height_number',
+      widthInvalid: w < MIN_WIDTH || w > MAX_WIDTH,
+      heightInvalid: true,
+    };
   }
   const width = Number(wTrim);
   const height = Number(hTrim);
+  const hOutOfRange = height < MIN_HEIGHT || height > MAX_HEIGHT;
   if (width < MIN_WIDTH || width > MAX_WIDTH) {
-    return { ok: false, error: `Width must be between ${MIN_WIDTH} and ${MAX_WIDTH} px.` };
+    return {
+      ok: false,
+      error: `Width must be between ${MIN_WIDTH} and ${MAX_WIDTH} px.`,
+      errorCode: 'width_range',
+      widthInvalid: true,
+      heightInvalid: hOutOfRange,
+    };
   }
-  if (height < MIN_HEIGHT || height > MAX_HEIGHT) {
-    return { ok: false, error: `Height must be between ${MIN_HEIGHT} and ${MAX_HEIGHT} px.` };
+  if (hOutOfRange) {
+    return {
+      ok: false,
+      error: `Height must be between ${MIN_HEIGHT} and ${MAX_HEIGHT} px.`,
+      errorCode: 'height_range',
+      widthInvalid: false,
+      heightInvalid: true,
+    };
   }
   return { ok: true, width, height };
+}
+
+export function formatDimensionError(
+  result: DimensionValidationResult,
+  tr: DimensionErrorTemplates,
+): string | undefined {
+  if (result.ok || !result.errorCode) return result.error;
+  const isWidth = result.errorCode === 'width_number' || result.errorCode === 'width_range';
+  const min = String(isWidth ? MIN_WIDTH : MIN_HEIGHT);
+  const max = String(isWidth ? MAX_WIDTH : MAX_HEIGHT);
+  const tpl =
+    result.errorCode === 'width_number'
+      ? tr.err_width_number
+      : result.errorCode === 'height_number'
+        ? tr.err_height_number
+        : result.errorCode === 'width_range'
+          ? tr.err_width_range
+          : tr.err_height_range;
+  return tpl.replace('{min}', min).replace('{max}', max);
 }
 
 export function isSupportedComic(fileName: string): boolean {
@@ -213,24 +281,46 @@ export function isConvertibleImage(path: string): boolean {
   return ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'tif', 'tiff', 'webp'].includes(ext);
 }
 
-/** Filter supported comic files deduplicating against existing queue names and within the same batch (case-insensitive). */
-export function filterNewComicFiles<T extends { name: string }>(
+export interface FileClassificationResult<T> {
+  accepted: T[];
+  skippedDuplicate: number;
+  skippedUnsupported: number;
+}
+
+/** Classify incoming files into newly accepted comics, duplicate comics, and unsupported files. */
+export function classifyIncomingComicFiles<T extends { name: string }>(
   existingNames: Iterable<string>,
   files: ReadonlyArray<T>,
-): T[] {
+): FileClassificationResult<T> {
   const seen = new Set<string>();
   for (const name of existingNames) {
     seen.add(name.toLowerCase());
   }
   const accepted: T[] = [];
+  let skippedDuplicate = 0;
+  let skippedUnsupported = 0;
   for (const file of files) {
-    if (!isSupportedComic(file.name)) continue;
+    if (!isSupportedComic(file.name)) {
+      skippedUnsupported += 1;
+      continue;
+    }
     const key = file.name.toLowerCase();
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      skippedDuplicate += 1;
+      continue;
+    }
     seen.add(key);
     accepted.push(file);
   }
-  return accepted;
+  return { accepted, skippedDuplicate, skippedUnsupported };
+}
+
+/** Filter supported comic files deduplicating against existing queue names and within the same batch (case-insensitive). */
+export function filterNewComicFiles<T extends { name: string }>(
+  existingNames: Iterable<string>,
+  files: ReadonlyArray<T>,
+): T[] {
+  return classifyIncomingComicFiles(existingNames, files).accepted;
 }
 
 export function isOsJunkEntry(path: string): boolean {
@@ -466,25 +556,56 @@ export function simulateArchiveConversion(
   };
 }
 
+export interface LogLabelTemplates {
+  log_images: string;
+  log_resized: string;
+  log_flattened: string;
+  log_junk_removed: string;
+  log_grayscale: string;
+  log_issues: string;
+}
+
+const DEFAULT_LOG_LABELS: LogLabelTemplates = {
+  log_images: 'images',
+  log_resized: 'resized',
+  log_flattened: 'flattened',
+  log_junk_removed: 'junk scrubbed',
+  log_grayscale: 'grayscale',
+  log_issues: 'issues',
+};
+
+export interface SummaryLabelTemplates {
+  summary_mid: string;
+  summary_tail: string;
+  summary_saved: string;
+}
+
+const DEFAULT_SUMMARY_LABELS: SummaryLabelTemplates = {
+  summary_mid: ' out of ',
+  summary_tail: ' successfully converted - ',
+  summary_saved: 'Saved',
+};
+
 export function formatCompactLogLine(
   fileName: string,
   origBytes: number,
   newBytes: number,
   stats: ProcessedStats,
   format: OutputFormat,
+  labels: LogLabelTemplates = DEFAULT_LOG_LABELS,
 ): ConsoleLine {
   const pct = origBytes > 0 ? (100 * (origBytes - newBytes)) / origBytes : 0;
   const sizeSpan = `${(origBytes / 1e6).toFixed(2)}→${(newBytes / 1e6).toFixed(2)} MB (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)`;
-  const parts = [`${stats.images} images (${format.toUpperCase()})`];
-  if (stats.resized > 0) parts.push(`${stats.resized} resized`);
-  if (stats.flattened > 0) parts.push(`${stats.flattened} flattened`);
+  const parts = [`${stats.images} ${labels.log_images} (${format.toUpperCase()})`];
+  if (stats.resized > 0) parts.push(`${stats.resized} ${labels.log_resized}`);
+  if (stats.flattened > 0) parts.push(`${stats.flattened} ${labels.log_flattened}`);
   const scrubbed = stats.osJunkRemoved + stats.nonImagesRemoved;
-  if (scrubbed > 0) parts.push(`${scrubbed} junk scrubbed`);
-  if (stats.grayscale > 0) parts.push(`${stats.grayscale} grayscale`);
-  if (stats.issues > 0) parts.push(`${stats.issues} issues`);
+  if (scrubbed > 0) parts.push(`${scrubbed} ${labels.log_junk_removed}`);
+  if (stats.grayscale > 0) parts.push(`${stats.grayscale} ${labels.log_grayscale}`);
+  if (stats.issues > 0) parts.push(`${stats.issues} ${labels.log_issues}`);
   const hasIssues = stats.issues > 0;
   return {
-    id: `${fileName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: nextConsoleId(fileName),
     kind: hasIssues ? 'warning' : 'success',
     text: `${hasIssues ? '⚠' : '✓'} ${fileName}: ${sizeSpan} · ${parts.join(', ')}`,
     boldSpan: sizeSpan,
@@ -496,18 +617,19 @@ export function formatBatchSummaryLine(
   totalCount: number,
   totalOrigBytes: number,
   totalNewBytes: number,
+  labels: SummaryLabelTemplates = DEFAULT_SUMMARY_LABELS,
 ): ConsoleLine {
   const savedBytes = totalOrigBytes - totalNewBytes;
   const savedMb = savedBytes / 1e6;
   const pct = totalOrigBytes > 0 ? (100 * savedBytes) / totalOrigBytes : 0;
   const boldSpan =
     savedMb >= 0
-      ? `Saved ${savedMb.toFixed(2)} MB (${pct.toFixed(1)}%)`
+      ? `${labels.summary_saved} ${savedMb.toFixed(2)} MB (${pct.toFixed(1)}%)`
       : `+${(-savedMb).toFixed(2)} MB (${pct.toFixed(1)}%)`;
   return {
-    id: `summary-${Date.now()}`,
+    id: nextConsoleId('summary'),
     kind: successCount > 0 ? 'success' : 'error',
-    text: `${successCount} out of ${totalCount} successfully converted - ${boldSpan}`,
+    text: `${successCount}${labels.summary_mid}${totalCount}${labels.summary_tail}${boldSpan}`,
     boldSpan,
   };
 }

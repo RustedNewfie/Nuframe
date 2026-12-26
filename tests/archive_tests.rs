@@ -11,6 +11,7 @@ use nuframe_comic_optimizer::{
         write_comic_archive_noclobber, write_zip_max_compression, ListedEntry, MAX_ARCHIVE_BYTES,
         MAX_ENTRY_BYTES,
     },
+    error::NuframeError,
     types::ArchiveFormat,
 };
 #[cfg(unix)]
@@ -471,5 +472,71 @@ fn read_comic_entries_errors_on_missing_file_with_open_context() {
         format!("{err:#}").contains("Open"),
         "expected Open context, got: {err:#}"
     );
+}
+
+#[test]
+fn zip_normalizes_backslashes_and_flags_bsdtar_special_entries() {
+    let dir = TempDir::new().unwrap();
+    let target = dir.path().join("slashes.cbz");
+    let entries = vec![
+        ("ch1\\001.jpg".into(), vec![7u8; 64], false),
+        ("ch1\\ComicInfo.xml".into(), b"<ComicInfo/>".to_vec(), false),
+    ];
+    write_zip_max_compression(&target, &entries).unwrap();
+    let file = std::fs::File::open(&target).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    assert_eq!(zip.len(), 2);
+    {
+        let e0 = zip.by_index(0).unwrap();
+        assert_eq!(e0.name().unwrap(), "ch1/001.jpg");
+        assert_eq!(e0.compression(), zip::CompressionMethod::Stored);
+    }
+    {
+        let e1 = zip.by_index(1).unwrap();
+        assert_eq!(e1.name().unwrap(), "ch1/ComicInfo.xml");
+        assert_eq!(e1.compression(), zip::CompressionMethod::Deflated);
+    }
+
+    let fifo_line = "prw-r--r--  0 user  group         0 Jan  1  2020 pipe_entry";
+    let char_line = "crw-r--r--  0 user  group         0 Jan  1  2020 dev_entry";
+    let parsed_fifo = parse_bsdtar_listing(fifo_line);
+    let parsed_char = parse_bsdtar_listing(char_line);
+    assert_eq!(parsed_fifo.len(), 1);
+    assert!(parsed_fifo[0].is_link);
+    assert_eq!(parsed_char.len(), 1);
+    assert!(parsed_char[0].is_link);
+    assert!(enforce_listing_limits(&parsed_fifo)
+        .unwrap_err()
+        .downcast_ref::<NuframeError>()
+        .is_some_and(|e| matches!(e, NuframeError::UnsafeLink { .. })));
+    assert!(enforce_listing_limits(&parsed_char).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn collect_dir_entries_rejects_fifos() {
+    let root = TempDir::new().unwrap();
+    let fifo = root.path().join("named_pipe");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo should run on unix");
+    assert!(status.success(), "mkfifo failed with {status}");
+
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    let err = collect_dir_entries_with_limits(
+        root.path(),
+        root.path(),
+        &mut out,
+        &mut total,
+        1024,
+        4096,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::UnsafeLink { name }) if name == "named_pipe"
+    ));
 }
 

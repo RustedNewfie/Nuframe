@@ -13,6 +13,9 @@ if (-not $Version) {
   $Version = $line.Matches[0].Groups[1].Value
 }
 
+if ($RequireInstaller) {
+  $env:NUFRAME_REQUIRE_RESOURCES = "1"
+}
 Write-Host "Building Nuframe v$Version (Windows x64)..."
 cargo build --locked --release
 if ($LASTEXITCODE -ne 0) {

@@ -268,3 +268,58 @@ fn format_compact_log_lines_warns_when_issues_present() {
     );
 }
 
+#[test]
+fn add_paths_counted_rejects_directory_with_comic_extension_and_dedups_segments() {
+    use nuframe_comic_optimizer::app::NuframeApp;
+    let dir = tempfile::TempDir::new().unwrap();
+    let folder_cbz = dir.path().join("folder.cbz");
+    std::fs::create_dir_all(&folder_cbz).unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let real = dir.path().join("issue.cbz");
+    std::fs::write(&real, b"x").unwrap();
+    let dotdot = sub.join("..").join("issue.cbz");
+
+    let mut app = NuframeApp::default();
+    let skipped = app.add_paths_counted(vec![folder_cbz, real, dotdot]);
+    assert_eq!(skipped, 1);
+    assert_eq!(app.queue.len(), 1);
+}
+
+#[test]
+fn run_batch_logs_mixed_results_and_summary() {
+    use image::{ExtendedColorType, ImageEncoder, Rgba, RgbaImage};
+    use nuframe_comic_optimizer::{
+        app::NuframeApp, archive::write_zip_max_compression, types::AppTheme,
+    };
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut img = RgbaImage::new(16, 16);
+    for px in img.pixels_mut() {
+        *px = Rgba([120, 140, 160, 255]);
+    }
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(img.as_raw(), 16, 16, ExtendedColorType::Rgba8)
+        .unwrap();
+
+    let good = dir.path().join("good.cbz");
+    write_zip_max_compression(&good, &[("001.png".into(), png, false)]).unwrap();
+    let bad = dir.path().join("bad.cbz");
+    std::fs::write(&bad, b"not-a-zip").unwrap();
+
+    let mut app = NuframeApp {
+        theme: AppTheme::Light,
+        ..NuframeApp::default()
+    };
+    app.add_paths(vec![good, bad]);
+    app.run_batch(true);
+
+    assert_eq!(app.log_lines.len(), 3);
+    assert_eq!(app.log_lines[0].kind, LogKind::Success);
+    assert!(app.log_lines[0].text.contains("good.cbz"));
+    assert_eq!(app.log_lines[1].kind, LogKind::Error);
+    assert!(app.log_lines[1].text.contains("bad.cbz"));
+    assert!(app.log_lines[2].text.contains("1 out of 2"));
+}
+

@@ -9,6 +9,8 @@ import archiveRs from '../archive.rs?raw';
 import pipelineRs from '../pipeline.rs?raw';
 import menuRs from '../menu.rs?raw';
 import i18nModRs from '../i18n/mod.rs?raw';
+import i18nLocalesARs from '../i18n/locales_a.rs?raw';
+import i18nLocalesBRs from '../i18n/locales_b.rs?raw';
 import appModRs from '../app/mod.rs?raw';
 import appThemeRs from '../app/theme.rs?raw';
 import appDialogsRs from '../app/dialogs.rs?raw';
@@ -31,7 +33,11 @@ import cb7CbtTestsRs from '../../tests/cb7_cbt_tests.rs?raw';
 import corpusMd from '../../tests/corpus/CORPUS.md?raw';
 import corpusLicenseMd from '../../tests/corpus/LICENSE-CORPUS.md?raw';
 import ciYml from '../../.github/workflows/ci.yml?raw';
+import releaseYml from '../../.github/workflows/release.yml?raw';
 import checkVersionSyncSh from '../../scripts/check-version-sync.sh?raw';
+import buildAppimageSh from '../../scripts/build-appimage.sh?raw';
+import buildUniversalSh from '../../scripts/build-universal.sh?raw';
+import buildWindowsPs1 from '../../scripts/build-windows.ps1?raw';
 
 export interface RepoFileEntry {
   path: string;
@@ -43,7 +49,11 @@ export const REPO_FILES: RepoFileEntry[] = [
   { path: 'Cargo.toml', group: 'Build', content: cargoToml },
   { path: 'build.rs', group: 'Build', content: buildRs },
   { path: '.github/workflows/ci.yml', group: 'Build', content: ciYml },
+  { path: '.github/workflows/release.yml', group: 'Build', content: releaseYml },
   { path: 'scripts/check-version-sync.sh', group: 'Build', content: checkVersionSyncSh },
+  { path: 'scripts/build-appimage.sh', group: 'Build', content: buildAppimageSh },
+  { path: 'scripts/build-universal.sh', group: 'Build', content: buildUniversalSh },
+  { path: 'scripts/build-windows.ps1', group: 'Build', content: buildWindowsPs1 },
   { path: 'src/lib.rs', group: 'Rust Core', content: libRs },
   { path: 'src/main.rs', group: 'Rust Core', content: mainRs },
   { path: 'src/error.rs', group: 'Rust Core', content: errorRs },
@@ -53,6 +63,8 @@ export const REPO_FILES: RepoFileEntry[] = [
   { path: 'src/pipeline.rs', group: 'Rust Core', content: pipelineRs },
   { path: 'src/menu.rs', group: 'Rust Core', content: menuRs },
   { path: 'src/i18n/mod.rs', group: 'Rust Core', content: i18nModRs },
+  { path: 'src/i18n/locales_a.rs', group: 'Rust Core', content: i18nLocalesARs },
+  { path: 'src/i18n/locales_b.rs', group: 'Rust Core', content: i18nLocalesBRs },
   { path: 'tests/app_tests.rs', group: 'Rust Core', content: appTestsRs },
   { path: 'tests/archive_tests.rs', group: 'Rust Core', content: archiveTestsRs },
   { path: 'tests/i18n_tests.rs', group: 'Rust Core', content: i18nTestsRs },

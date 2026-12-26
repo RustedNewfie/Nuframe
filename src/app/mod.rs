@@ -26,12 +26,13 @@ use crate::{
 use eframe::egui;
 use std::{
     collections::HashSet,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, Mutex,
     },
     thread,
+    time::{Duration, Instant},
 };
 
 enum BatchEvent {
@@ -96,8 +97,10 @@ pub struct NuframeApp {
     native_menu: Option<NativeMenu>,
     menu_rx: Option<mpsc::Receiver<MenuAction>>,
     menu_lang: Language,
+    log_revision: u64,
     cached_log_text: String,
-    cached_log_sig: u64,
+    cached_log_rev: u64,
+    cached_galley: Option<(u64, bool, u32, Arc<egui::Galley>)>,
 }
 
 impl Default for NuframeApp {
@@ -130,14 +133,17 @@ impl Default for NuframeApp {
             native_menu: None,
             menu_rx: None,
             menu_lang: Language::En,
+            log_revision: 0,
             cached_log_text: String::new(),
-            cached_log_sig: 0,
+            cached_log_rev: u64::MAX,
+            cached_galley: None,
         }
     }
 }
 
 impl Drop for NuframeApp {
     fn drop(&mut self) {
+        self.native_menu = None;
         if let Some(mut job) = self.active_job.take() {
             job.cancel.store(true, Ordering::Relaxed);
             if let Some(handle) = job.handle.take() {
@@ -184,6 +190,25 @@ impl NuframeApp {
         let _ = self.add_paths_counted(paths);
     }
 
+    fn normalize_lexical(path: &Path) -> PathBuf {
+        let mut out = PathBuf::new();
+        let has_root = path.has_root();
+        for comp in path.components() {
+            match comp {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    if out.file_name().is_some() {
+                        out.pop();
+                    } else if !has_root {
+                        out.push(comp);
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+        out
+    }
+
     /// Add supported comic paths with canonical deduplication and return
     /// the count of unsupported paths that were skipped.
     pub fn add_paths_counted(&mut self, paths: Vec<PathBuf>) -> usize {
@@ -191,19 +216,20 @@ impl NuframeApp {
         // is queued once (NR-12).
         let canonical = |p: &Path| {
             std::fs::canonicalize(p).unwrap_or_else(|_| {
-                if p.is_absolute() {
+                let abs = if p.is_absolute() {
                     p.to_path_buf()
                 } else {
                     std::env::current_dir()
                         .map(|cwd| cwd.join(p))
                         .unwrap_or_else(|_| p.to_path_buf())
-                }
+                };
+                Self::normalize_lexical(&abs)
             })
         };
         let mut seen: HashSet<PathBuf> = self.queue.iter().map(|p| canonical(p)).collect();
         let mut unsupported = 0usize;
         for p in paths {
-            if !is_supported_comic(&p) {
+            if !is_supported_comic(&p) || !p.is_file() {
                 unsupported += 1;
                 continue;
             }
@@ -326,6 +352,12 @@ impl NuframeApp {
         })
     }
 
+    fn push_log_line(&mut self, line: LogLine) {
+        self.log_lines.push(line);
+        console::trim_log_lines(&mut self.log_lines);
+        self.log_revision = self.log_revision.wrapping_add(1);
+    }
+
     fn append_item_result(
         log_lines: &mut Vec<LogLine>,
         path: &Path,
@@ -407,13 +439,26 @@ impl NuframeApp {
                 let progress_tx = tx.clone();
                 let progress_path = path.clone();
                 let progress_ctx = ctx.clone();
+                let progress_interval = Duration::from_millis(50);
+                let last_repaint = Mutex::new(
+                    Instant::now()
+                        .checked_sub(progress_interval)
+                        .unwrap_or_else(Instant::now),
+                );
                 let report = move |done: usize, total: usize| {
-                    let _ = progress_tx.send(BatchEvent::PageProgress {
-                        path: progress_path.clone(),
-                        done,
-                        total,
-                    });
-                    progress_ctx.request_repaint();
+                    let mut guard = last_repaint
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if done <= 1 || done >= total || guard.elapsed() >= progress_interval {
+                        *guard = Instant::now();
+                        drop(guard);
+                        let _ = progress_tx.send(BatchEvent::PageProgress {
+                            path: progress_path.clone(),
+                            done,
+                            total,
+                        });
+                        progress_ctx.request_repaint();
+                    }
                 };
                 let raw_result = process_comic_with_progress(
                     &path,
@@ -477,6 +522,7 @@ impl NuframeApp {
     fn poll_batch(&mut self) {
         let mut finished = false;
         let mut worker_disconnected_lang = None;
+        let mut log_mutated = false;
         if let Some(job) = self.active_job.as_mut() {
             loop {
                 match job.rx.try_recv() {
@@ -503,6 +549,7 @@ impl NuframeApp {
                             job.format,
                             job.lang,
                         );
+                        log_mutated = true;
                     }
                     Ok(BatchEvent::Finished {
                         ok_count,
@@ -529,6 +576,7 @@ impl NuframeApp {
                             summary.kind = console::LogKind::Info;
                         }
                         self.log_lines.push(summary);
+                        log_mutated = true;
                         finished = true;
                         break;
                     }
@@ -547,6 +595,11 @@ impl NuframeApp {
                 text: format!("✗ {}", lang.batch_worker_stopped()),
                 bold_range: None,
             });
+            log_mutated = true;
+        }
+        if log_mutated {
+            console::trim_log_lines(&mut self.log_lines);
+            self.log_revision = self.log_revision.wrapping_add(1);
         }
         if finished {
             // Join the worker instead of detaching it (NR-08).
@@ -565,6 +618,7 @@ impl NuframeApp {
         let mut ok_count = 0usize;
         let mut total_orig = 0u64;
         let mut total_new = 0u64;
+        let mut log_mutated = false;
         for path in &self.queue {
             let result = process_comic(path, self.output_dir.as_deref(), settings, dry_run)
                 .map_err(|err| localize_error(&err, self.lang));
@@ -579,6 +633,7 @@ impl NuframeApp {
                 total_orig = total_orig.saturating_add(orig);
                 total_new = total_new.saturating_add(new);
             }
+            log_mutated = true;
         }
         if !self.queue.is_empty() {
             self.log_lines.push(format_summary_log_line(
@@ -588,6 +643,11 @@ impl NuframeApp {
                 total_new,
                 self.lang,
             ));
+            log_mutated = true;
+        }
+        if log_mutated {
+            console::trim_log_lines(&mut self.log_lines);
+            self.log_revision = self.log_revision.wrapping_add(1);
         }
     }
 }
@@ -608,22 +668,23 @@ impl eframe::App for NuframeApp {
         });
         if !dropped.is_empty() {
             if self.is_batch_running() {
-                self.log_lines.push(LogLine {
+                self.push_log_line(LogLine {
                     kind: console::LogKind::Warning,
                     text: self.lang.batch_drop_ignored().to_string(),
                     bold_range: None,
                 });
-            } else {
+            } else if !self.show_settings && !self.show_about {
                 let unsupported = self.add_paths_counted(dropped);
                 if unsupported > 0 {
-                    self.log_lines.push(LogLine {
+                    let warn_text = format!(
+                        "⚠ {}",
+                        self.lang
+                            .batch_unsupported_drop()
+                            .replace("{count}", &unsupported.to_string())
+                    );
+                    self.push_log_line(LogLine {
                         kind: console::LogKind::Warning,
-                        text: format!(
-                            "⚠ {}",
-                            self.lang
-                                .batch_unsupported_drop()
-                                .replace("{count}", &unsupported.to_string())
-                        ),
+                        text: warn_text,
                         bold_range: None,
                     });
                 }
@@ -922,30 +983,32 @@ impl eframe::App for NuframeApp {
             ui.add_space(6.0);
             ui.label(tr.heading_console)
                 .on_hover_text(tr.tooltip_console);
-            console::trim_log_lines(&mut self.log_lines);
-            let sig = {
-                use std::hash::{Hash, Hasher};
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                self.log_lines.len().hash(&mut hasher);
-                for line in &self.log_lines {
-                    line.text.len().hash(&mut hasher);
-                    line.text.hash(&mut hasher);
-                }
-                hasher.finish()
-            };
-            if sig != self.cached_log_sig {
+            if self.cached_log_rev != self.log_revision {
+                console::trim_log_lines(&mut self.log_lines);
                 self.cached_log_text = self
                     .log_lines
                     .iter()
                     .map(|l| l.text.as_str())
                     .collect::<Vec<_>>()
                     .join("\n");
-                self.cached_log_sig = sig;
+                self.cached_log_rev = self.log_revision;
+                self.cached_galley = None;
             }
             let log_text = self.cached_log_text.as_str();
             let lines = &self.log_lines;
             let is_dark = self.theme.is_dark();
+            let log_rev = self.log_revision;
+            let cached_galley = &mut self.cached_galley;
             let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+                let width_bits = wrap_width.to_bits();
+                let is_live_buf = buf.as_str() == log_text;
+                if is_live_buf {
+                    if let Some((rev, dark, wb, galley)) = cached_galley.as_ref() {
+                        if *rev == log_rev && *dark == is_dark && *wb == width_bits {
+                            return Arc::clone(galley);
+                        }
+                    }
+                }
                 let mono_size = ui
                     .style()
                     .text_styles
@@ -955,7 +1018,7 @@ impl eframe::App for NuframeApp {
                 let base_font = egui::FontId::new(mono_size, egui::FontFamily::Monospace);
                 let bold_font =
                     egui::FontId::new(mono_size, egui::FontFamily::Name("BitterBold".into()));
-                let job = if buf.as_str() == log_text {
+                let job = if is_live_buf {
                     build_console_layout_job(lines, is_dark, base_font, bold_font, wrap_width)
                 } else {
                     let mut job = egui::text::LayoutJob::single_section(
@@ -969,7 +1032,11 @@ impl eframe::App for NuframeApp {
                     job.wrap.max_width = wrap_width;
                     job
                 };
-                ui.fonts_mut(|f| f.layout_job(job))
+                let galley = ui.fonts_mut(|f| f.layout_job(job));
+                if is_live_buf {
+                    *cached_galley = Some((log_rev, is_dark, width_bits, Arc::clone(&galley)));
+                }
+                galley
             };
             let mut log_str = log_text;
             egui::ScrollArea::vertical()
