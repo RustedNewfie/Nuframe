@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Bumped version to 0.0.5 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
 - Banner and DMG background renamed to “Nuframe - Comic Optimizer” (footer now lists CBZ/CBR/CB7/CBT).
 - Renamed to **Nuframe - Comic Optimizer** (was "CBR/CBZ Comic Optimizer") now that CB7/CBT are supported alongside CBZ/CBR: window/app titles in all 44 languages, installer metadata, docs and web preview. Format list stays in descriptions.
+- Mirrored the app icon horizontally so it is visually distinct from the Nuflow icon; regenerated `assets/icon.ico`, `public/icon.png`, and the README/social banner from the mirrored icon.
 
 ### Removed
 - Informational coverage CI job (`cargo llvm-cov`): instrumented full-tree compile ran 37+ min per run while gating nothing; Nuflow/Nufolio never had one.
