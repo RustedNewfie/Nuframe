@@ -398,9 +398,13 @@ pub fn parse_prefs(content: &str) -> Prefs {
             _ => {}
         }
     }
-    if let (Some(w), Some(h)) = (pending_w, pending_h) {
-        if (MIN_WIDTH..=MAX_WIDTH).contains(&w) && (MIN_HEIGHT..=MAX_HEIGHT).contains(&h) {
+    if let Some(w) = pending_w {
+        if (MIN_WIDTH..=MAX_WIDTH).contains(&w) {
             prefs.max_width = w;
+        }
+    }
+    if let Some(h) = pending_h {
+        if (MIN_HEIGHT..=MAX_HEIGHT).contains(&h) {
             prefs.max_height = h;
         }
     }

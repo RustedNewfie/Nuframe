@@ -1,7 +1,10 @@
 use image::{DynamicImage, Rgba, RgbaImage};
 use nuframe_comic_optimizer::{
     error::NuframeError,
-    imaging::{apply_eink_grayscale, convert_image_entries, encode_image, resize_if_needed},
+    imaging::{
+        apply_eink_grayscale, convert_image_entries, encode_image, is_animated_image,
+        resize_if_needed, tiff_page_count,
+    },
     types::{OutputFormat, Settings, Stats},
 };
 
@@ -132,3 +135,50 @@ fn webp_quality_clamps_out_of_range_values() {
         assert!(image::load_from_memory(&bytes).is_ok());
     }
 }
+
+#[test]
+fn encode_image_sanitizes_non_finite_quality() {
+    // RV-10: NaN/Infinity quality falls back to DEFAULT_QUALITY instead of casting to 0.
+    let rgba = DynamicImage::ImageRgba8(RgbaImage::new(4, 4));
+    let rgb = DynamicImage::ImageRgb8(image::RgbImage::new(4, 4));
+    for quality in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for format in [OutputFormat::Jpeg, OutputFormat::Webp] {
+            for img in [&rgba, &rgb] {
+                let bytes = encode_image(
+                    img,
+                    Settings {
+                        format,
+                        quality,
+                        lossless: false,
+                        ..Settings::default()
+                    },
+                )
+                .expect("non-finite quality must encode safely");
+                assert!(image::load_from_memory(&bytes).is_ok());
+            }
+        }
+    }
+}
+
+#[test]
+fn is_animated_image_requires_full_vp8x_chunk() {
+    // RV-05: a VP8X chunk with len < 10 must not read trailing bytes as animation flags.
+    let mut webp = b"RIFF\x16\x00\x00\x00WEBPVP8X".to_vec();
+    webp.extend_from_slice(&4u32.to_le_bytes()); // len = 4 (< 10)
+    webp.extend_from_slice(&[0x02, 0x00, 0x00, 0x00]); // flag byte has 0x02 set
+    webp.extend_from_slice(b"VP8 \x00\x00\x00\x00");
+    assert!(!is_animated_image(&webp));
+}
+
+#[test]
+fn tiff_page_count_breaks_on_self_looping_ifd() {
+    // RV-16: an IFD whose next offset equals itself must report 1 page, not 2.
+    let mut tiff = Vec::new();
+    tiff.extend_from_slice(b"II");
+    tiff.extend_from_slice(&42u16.to_le_bytes());
+    tiff.extend_from_slice(&8u32.to_le_bytes()); // IFD at offset 8
+    tiff.extend_from_slice(&0u16.to_le_bytes()); // 0 entries
+    tiff.extend_from_slice(&8u32.to_le_bytes()); // next IFD loops back to 8
+    assert_eq!(tiff_page_count(&tiff), 1);
+}
+

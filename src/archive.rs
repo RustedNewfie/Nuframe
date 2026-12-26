@@ -86,7 +86,10 @@ pub fn unique_root_name(candidate: &str, used_lower: &mut HashSet<String>) -> St
         if used_lower.insert(next_key) {
             return next;
         }
-        counter += 1;
+        let Some(next_counter) = counter.checked_add(1) else {
+            return next;
+        };
+        counter = next_counter;
     }
 }
 
@@ -162,7 +165,10 @@ pub fn unique_path_in_dir(dir: &str, candidate: &str, used_lower: &mut HashSet<S
         if used_lower.insert(next.to_ascii_lowercase()) {
             return next;
         }
-        counter += 1;
+        let Some(next_counter) = counter.checked_add(1) else {
+            return next;
+        };
+        counter = next_counter;
     }
 }
 
@@ -270,25 +276,23 @@ pub fn read_comic_entries(path: &Path) -> Result<Vec<Entry>> {
 /// their bytes are read (NR-06), so a huge junk payload never enters RAM
 /// or counts against the archive cap. Filtered entries are returned as
 /// empty placeholders so scrub statistics still count them.
-fn read_magic_header(path: &Path) -> [u8; 263] {
+fn read_magic_header(path: &Path) -> io::Result<[u8; 263]> {
     let mut buf = [0u8; 263];
-    let Ok(mut f) = File::open(path) else {
-        return buf;
-    };
+    let mut f = File::open(path)?;
     let mut filled = 0usize;
     while filled < buf.len() {
         match f.read(&mut buf[filled..]) {
             Ok(0) => break,
             Ok(n) => filled += n,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
+            Err(err) => return Err(err),
         }
     }
-    buf
+    Ok(buf)
 }
 
 fn read_comic_entries_filtered_inner(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
-    let header = read_magic_header(path);
+    let header = read_magic_header(path).with_context(|| format!("Open {}", path.display()))?;
     if matches!(&header[..4], b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08") {
         return read_zip_entries_filtered(path, filter_junk);
     }
@@ -428,6 +432,8 @@ pub fn read_sevenz_entries_with_limits_filtered(
         .into());
     }
     let mut declared_total = 0u64;
+    let mut declared_skipped_total = 0u64;
+    let skipped_limit = max_total_bytes.saturating_mul(4);
     for entry in listed {
         if entry.is_anti_item {
             continue;
@@ -449,7 +455,24 @@ pub fn read_sevenz_entries_with_limits_filtered(
             }
             .into());
         }
-        if entry.is_directory || filter_junk && is_name_filtered_entry(&entry.name) {
+        if entry.is_directory {
+            continue;
+        }
+        if filter_junk && is_name_filtered_entry(&entry.name) {
+            // Solid 7z blocks still require decoding skipped entries, so cap
+            // declared skipped bytes at a secondary multiple of max_total_bytes
+            // to limit CPU/I/O DoS before decoding begins.
+            declared_skipped_total = declared_skipped_total
+                .checked_add(entry.size)
+                .ok_or(NuframeError::ArchiveTooLarge {
+                    limit: skipped_limit,
+                })?;
+            if declared_skipped_total > skipped_limit {
+                return Err(NuframeError::ArchiveTooLarge {
+                    limit: skipped_limit,
+                }
+                .into());
+            }
             continue;
         }
         if entry.size > max_entry_bytes {
@@ -589,8 +612,9 @@ pub fn read_tar_entries_with_limits_filtered(
         }
         let raw_name = entry
             .path()
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_default();
+            .with_context(|| format!("Read tar entry path in {}", path.display()))?
+            .to_string_lossy()
+            .replace('\\', "/");
         // GNU tar marks directories with a trailing slash; normalize for
         // the path-safety check the same way ZIP entries are checked.
         let is_dir = entry.header().entry_type().is_dir() || raw_name.ends_with('/');
@@ -707,11 +731,11 @@ pub fn parse_bsdtar_listing(text: &str) -> Vec<ListedEntry> {
     let mut out = Vec::new();
     for line in text.lines() {
         let line = line.trim_end();
-        if line.len() < 11 {
+        if line.len() < 11 || !line.is_char_boundary(10) {
             continue;
         }
         let mode = &line[..10];
-        if !mode.chars().next().is_some_and(|c| "-dlhb cps".contains(c)) {
+        if !mode.chars().next().is_some_and(|c| "-dlhbcps".contains(c)) {
             continue;
         }
         // Tokenize with byte offsets so the name (which may contain
@@ -842,6 +866,7 @@ struct TimedOutput {
     status: String,
     stdout: Vec<u8>,
     stdout_truncated: bool,
+    output_incomplete: bool,
     stderr: Vec<u8>,
     timed_out: bool,
 }
@@ -902,7 +927,7 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
                         .status();
-                    if spawned.is_err() {
+                    if spawned.is_err() || spawned.is_ok_and(|s| !s.success()) {
                         let _ = Command::new("kill")
                             .arg("-KILL")
                             .arg(&pgid)
@@ -923,11 +948,11 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
     let collect_out = |rx: std::sync::mpsc::Receiver<(Vec<u8>, bool)>,
                        handle: std::thread::JoinHandle<()>| {
         match rx.recv_timeout(Duration::from_secs(2)) {
-            Ok(pair) => {
+            Ok((buf, truncated)) => {
                 let _ = handle.join();
-                pair
+                (buf, truncated, false)
             }
-            Err(_) => (Vec::new(), false),
+            Err(_) => (Vec::new(), false, true),
         }
     };
     let collect_err = |rx: std::sync::mpsc::Receiver<Vec<u8>>,
@@ -940,13 +965,14 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
             Err(_) => Vec::new(),
         }
     };
-    let (stdout, stdout_truncated) = collect_out(out_rx, out_handle);
+    let (stdout, stdout_truncated, output_incomplete) = collect_out(out_rx, out_handle);
     let stderr = collect_err(err_rx, err_handle);
     Ok(TimedOutput {
         success: status.success() && !timed_out,
         status: status.to_string(),
         stdout,
         stdout_truncated,
+        output_incomplete,
         stderr,
         timed_out,
     })
@@ -1038,6 +1064,12 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
                     detail: format!(
                         "{tool} archive listing exceeded {MAX_LISTING_BYTES} bytes and was rejected"
                     ),
+                }
+                .into());
+            }
+            Ok(out) if out.output_incomplete => {
+                return Err(NuframeError::Generic {
+                    detail: format!("{tool} archive listing output did not finish in time"),
                 }
                 .into());
             }
@@ -1565,10 +1597,13 @@ impl StagedRar {
 }
 
 /// Validate and normalize entries before writing a RAR `@listfile` staging directory.
-/// Rejects unsafe paths, duplicates, newlines, and leading `-` / `@` switch/list prefixes.
+/// Rejects unsafe paths, duplicates, file/directory prefix collisions, newlines,
+/// and leading `-` / `@` switch/list prefixes.
 pub fn prepare_rar_staging_entries(entries: &[Entry]) -> Result<Vec<(String, &[u8])>> {
     let files = validated_file_entries(entries)?;
     let mut staged = Vec::with_capacity(files.len());
+    let mut file_keys = HashSet::with_capacity(files.len());
+    let mut dir_keys = HashSet::new();
     for (name, bytes) in files {
         let normalized = name.replace('\\', "/");
         if normalized.contains('\n')
@@ -1581,14 +1616,65 @@ pub fn prepare_rar_staging_entries(entries: &[Entry]) -> Result<Vec<(String, &[u
             }
             .into());
         }
+        let lower = normalized.to_ascii_lowercase();
+        if dir_keys.contains(&lower) {
+            return Err(NuframeError::DuplicateEntry {
+                name: name.to_string(),
+            }
+            .into());
+        }
+        for (idx, ch) in lower.char_indices() {
+            if ch == '/' {
+                let prefix = &lower[..idx];
+                if file_keys.contains(prefix) {
+                    return Err(NuframeError::DuplicateEntry {
+                        name: name.to_string(),
+                    }
+                    .into());
+                }
+                dir_keys.insert(prefix.to_string());
+            }
+        }
+        file_keys.insert(lower);
         staged.push((normalized, bytes));
     }
     Ok(staged)
 }
 
+fn rar_cli_available() -> bool {
+    let Some(paths) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let names: &[&str] = if cfg!(windows) {
+        &["rar.exe", "rar.cmd", "rar.bat", "rar"]
+    } else {
+        &["rar"]
+    };
+    for dir in std::env::split_paths(&paths) {
+        for name in names {
+            let candidate = dir.join(name);
+            let Ok(meta) = fs::metadata(&candidate) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if meta.permissions().mode() & 0o111 == 0 {
+                    continue;
+                }
+            }
+            return true;
+        }
+    }
+    false
+}
+
 fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<StagedRar>> {
     let staged_entries = prepare_rar_staging_entries(entries)?;
-    if staged_entries.is_empty() {
+    if staged_entries.is_empty() || !rar_cli_available() {
         return Ok(None);
     }
 

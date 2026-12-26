@@ -197,7 +197,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                 }}
                 title={tr.tooltip_dimensions}
                 className={`w-24 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
-                  !validation.ok ? 'border-red-600 dark:border-red-400 ' : ''
+                  !validation.ok ? (isDark ? 'border-red-400 ' : 'border-red-600 ') : ''
                 }${t.inputClass}`}
               />
               <span className="text-xs" aria-hidden="true">
@@ -219,7 +219,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                 }}
                 title={tr.tooltip_dimensions}
                 className={`w-24 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
-                  !validation.ok ? 'border-red-600 dark:border-red-400 ' : ''
+                  !validation.ok ? (isDark ? 'border-red-400 ' : 'border-red-600 ') : ''
                 }${t.inputClass}`}
               />
               <span className={`text-xs font-mono ${t.mutedClass}`}>px</span>
@@ -243,7 +243,9 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
             </h3>
             <p className={`text-xs ${t.mutedClass}`}>{tr.settings_lang_desc}</p>
             <div className="flex flex-wrap items-center gap-2.5 pt-1 relative">
-              <span className="text-xs font-bold whitespace-nowrap">{tr.label_app_language}</span>
+              <span id="settings-lang-label" className="text-xs font-bold whitespace-nowrap">
+                {tr.label_app_language}
+              </span>
               <div className="relative">
                 <button
                   ref={langBtnRef}
@@ -251,11 +253,12 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                   aria-haspopup="listbox"
                   aria-expanded={langMenuOpen}
                   aria-controls="nuframe-lang-listbox"
+                  aria-labelledby="settings-lang-label settings-lang-value"
                   title={tr.tooltip_app_language}
                   onClick={() => setLangMenuOpen((v) => !v)}
                   className={`min-w-[230px] px-3 py-1.5 text-xs border rounded-none flex items-center justify-between gap-2 cursor-pointer transition-colors ${t.secondaryBtn}`}
                 >
-                  <span className="inline-flex items-center gap-2">
+                  <span id="settings-lang-value" className="inline-flex items-center gap-2">
                     <FlagIcon code={currentLang.code} />
                     <span>{currentLang.nativeName}</span>
                   </span>

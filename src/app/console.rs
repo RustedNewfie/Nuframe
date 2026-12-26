@@ -48,7 +48,8 @@ pub fn format_compact_log_lines(
 ) -> Vec<LogLine> {
     let tr = lang.tr();
     let name = display_file_name(display_path);
-    let mut text = format!("✓ {name}: ");
+    let prefix = if s.issues > 0 { "⚠" } else { "✓" };
+    let mut text = format!("{prefix} {name}: ");
     let bold_range = match (orig_bytes, new_bytes) {
         (Some(a), Some(b)) => {
             let pct = if a > 0 {
@@ -94,7 +95,11 @@ pub fn format_compact_log_lines(
     text.push_str(&parts.join(", "));
 
     let mut lines = vec![LogLine {
-        kind: LogKind::Success,
+        kind: if s.issues > 0 {
+            LogKind::Warning
+        } else {
+            LogKind::Success
+        },
         text,
         bold_range,
     }];

@@ -12,10 +12,15 @@ rm -rf "$stage_root"
 mkdir -p "$dist_dir" "$stage_root"
 
 MOUNTED_DEV=""
+CURRENT_RW_DMG=""
 cleanup_mount() {
   if [[ -n "${MOUNTED_DEV:-}" ]]; then
     hdiutil detach "$MOUNTED_DEV" -force -quiet || true
     MOUNTED_DEV=""
+  fi
+  if [[ -n "${CURRENT_RW_DMG:-}" ]]; then
+    rm -f "$CURRENT_RW_DMG"
+    CURRENT_RW_DMG=""
   fi
 }
 trap cleanup_mount EXIT
@@ -83,6 +88,7 @@ EOF
   rm -f "$rw_dmg"
 
   if [[ -f "assets/dmg_background.png" ]]; then
+    CURRENT_RW_DMG="$rw_dmg"
     hdiutil create -volname "Nuframe" -srcfolder "$stage_dir" -fs HFS+ -ov -format UDRW "$rw_dmg"
     local attach_out
     attach_out="$(hdiutil attach -readwrite -noverify -noautoopen "$rw_dmg")"
@@ -128,6 +134,7 @@ APPLESCRIPT
     fi
     hdiutil convert "$rw_dmg" -format UDZO -imagekey zlib-level=9 -ov -o "$dmg"
     rm -f "$rw_dmg"
+    CURRENT_RW_DMG=""
   else
     hdiutil create -volname "Nuframe" -srcfolder "$stage_dir" -ov -format UDZO "$dmg"
   fi

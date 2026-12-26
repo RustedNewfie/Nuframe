@@ -257,8 +257,8 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           awk -v ver="$VERSION" '
-            $0 ~ "^## \\[" ver "\\]" { flag = 1; print; next }
-            flag && $0 ~ "^## \\[" { exit }
+            index($0, "## [" ver "]") == 1 { flag = 1; print; next }
+            flag && index($0, "## [") == 1 { exit }
             flag { print }
           ' CHANGELOG.md > release-notes.md
           if [[ ! -s release-notes.md ]]; then

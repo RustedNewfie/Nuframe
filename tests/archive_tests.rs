@@ -6,9 +6,10 @@ use nuframe_comic_optimizer::{
     archive::{
         copy_file_noclobber, enforce_listing_limits, enforce_listing_limits_filtered,
         ensure_trailing_separator, is_os_junk_entry, non_destructive_output_path,
-        prepare_rar_staging_entries, read_comic_entries, read_zip_entries_with_limits,
-        scrub_and_flatten_entries, unique_root_name, write_comic_archive_noclobber,
-        write_zip_max_compression, ListedEntry, MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES,
+        parse_bsdtar_listing, prepare_rar_staging_entries, read_comic_entries,
+        read_zip_entries_with_limits, scrub_and_flatten_entries, unique_root_name,
+        write_comic_archive_noclobber, write_zip_max_compression, ListedEntry, MAX_ARCHIVE_BYTES,
+        MAX_ENTRY_BYTES,
     },
     types::ArchiveFormat,
 };
@@ -426,3 +427,49 @@ fn truncated_rar_listing_is_rejected_without_extracting() {
         "truncated listing must never proceed to extraction"
     );
 }
+
+#[test]
+fn parse_bsdtar_listing_handles_utf8_and_rejects_leading_space() {
+    // RV-02: multibyte UTF-8 spanning byte index 10 must not panic,
+    // and lines beginning with a space must not be treated as mode strings.
+    let utf8_line = "éééééééééééé";
+    assert!(parse_bsdtar_listing(utf8_line).is_empty());
+
+    let space_prefixed = " -rw-r--r-- 0 0 123 2026-01-01 00:00 page.jpg";
+    assert!(parse_bsdtar_listing(space_prefixed).is_empty());
+
+    let valid_gnu = "-rw-r--r-- u/g 123 2026-01-01 00:00 ch 1/page 01.jpg";
+    let parsed = parse_bsdtar_listing(valid_gnu);
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].name, "ch 1/page 01.jpg");
+    assert_eq!(parsed[0].size, Some(123));
+}
+
+#[test]
+fn prepare_rar_staging_entries_rejects_file_dir_collisions() {
+    // RV-08: reject case-insensitive file/directory prefix collisions in either order.
+    let file_first = [
+        ("sub".into(), vec![1], false),
+        ("SUB/001.jpg".into(), vec![2], false),
+    ];
+    assert!(prepare_rar_staging_entries(&file_first).is_err());
+
+    let dir_first = [
+        ("sub/001.jpg".into(), vec![2], false),
+        ("SUB".into(), vec![1], false),
+    ];
+    assert!(prepare_rar_staging_entries(&dir_first).is_err());
+}
+
+#[test]
+fn read_comic_entries_errors_on_missing_file_with_open_context() {
+    // RV-15: read_magic_header propagates File::open errors cleanly instead of zero-filling.
+    let dir = TempDir::new().unwrap();
+    let missing = dir.path().join("missing.cbz");
+    let err = read_comic_entries(&missing).unwrap_err();
+    assert!(
+        format!("{err:#}").contains("Open"),
+        "expected Open context, got: {err:#}"
+    );
+}
+

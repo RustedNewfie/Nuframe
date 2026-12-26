@@ -243,3 +243,28 @@ fn add_paths_counted_reports_unsupported_files() {
     assert_eq!(skipped, 1);
     assert_eq!(app.queue.len(), 1);
 }
+
+#[test]
+fn format_compact_log_lines_warns_when_issues_present() {
+    // RV-12: parity with web preview when s.issues > 0.
+    let stats = Stats {
+        images: 3,
+        issues: 1,
+        ..Stats::default()
+    };
+    let lines = format_compact_log_lines(
+        Path::new("issue.cbz"),
+        Some(1_000_000),
+        Some(500_000),
+        &stats,
+        OutputFormat::Jpeg,
+        Language::En,
+    );
+    assert_eq!(lines[0].kind, LogKind::Warning);
+    assert!(
+        lines[0].text.starts_with("⚠ "),
+        "expected warning glyph, got: {}",
+        lines[0].text
+    );
+}
+

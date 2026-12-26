@@ -73,6 +73,14 @@ pub fn resize_if_needed(img: DynamicImage, limits: Option<(u32, u32)>) -> (Dynam
     (img, false)
 }
 
+fn sanitize_quality(quality: f32) -> f32 {
+    if quality.is_finite() {
+        quality
+    } else {
+        crate::types::DEFAULT_QUALITY
+    }
+}
+
 pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
     match settings.format {
         OutputFormat::Jpeg => {
@@ -80,7 +88,7 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             if let DynamicImage::ImageRgb8(rgb) = img {
                 let (w, h) = rgb.dimensions();
                 let mut out = Vec::new();
-                let quality = settings.quality.round().clamp(1.0, 100.0) as u8;
+                let quality = sanitize_quality(settings.quality).round().clamp(1.0, 100.0) as u8;
                 image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).write_image(
                     rgb.as_raw(),
                     w,
@@ -102,7 +110,7 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
                 rgb.put_pixel(x, y, image::Rgb([r, g, b]));
             }
             let mut out = Vec::new();
-            let quality = settings.quality.round().clamp(1.0, 100.0) as u8;
+            let quality = sanitize_quality(settings.quality).round().clamp(1.0, 100.0) as u8;
             image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).write_image(
                 rgb.as_raw(),
                 w,
@@ -133,7 +141,7 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             Ok(if settings.lossless {
                 encoder.encode_lossless()
             } else {
-                encoder.encode(settings.quality.clamp(0.0, 100.0))
+                encoder.encode(sanitize_quality(settings.quality).clamp(0.0, 100.0))
             }
             .to_vec())
         }
@@ -176,20 +184,40 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
                         }
                     };
                     let (w, h) = rgba.dimensions();
-                    let opaque = rgba.pixels().all(|p| p[3] == 255);
-                    let gray = rgba.pixels().all(|p| p[0] == p[1] && p[1] == p[2]);
+                    let px_count = (w as usize).saturating_mul(h as usize);
+                    let mut opaque = true;
+                    let mut gray = true;
+                    for p in rgba.pixels() {
+                        if p[3] != 255 {
+                            opaque = false;
+                        }
+                        if p[0] != p[1] || p[1] != p[2] {
+                            gray = false;
+                        }
+                        if !opaque && !gray {
+                            break;
+                        }
+                    }
                     match (opaque, gray) {
                         (true, true) => {
-                            let raw: Vec<u8> = rgba.pixels().map(|p| p[0]).collect();
+                            let mut raw = Vec::with_capacity(px_count);
+                            for p in rgba.pixels() {
+                                raw.push(p[0]);
+                            }
                             encoder.write_image(&raw, w, h, ExtendedColorType::L8)?;
                         }
                         (true, false) => {
-                            let raw: Vec<u8> =
-                                rgba.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect();
+                            let mut raw = Vec::with_capacity(px_count.saturating_mul(3));
+                            for p in rgba.pixels() {
+                                raw.extend_from_slice(&[p[0], p[1], p[2]]);
+                            }
                             encoder.write_image(&raw, w, h, ExtendedColorType::Rgb8)?;
                         }
                         (false, true) => {
-                            let raw: Vec<u8> = rgba.pixels().flat_map(|p| [p[0], p[3]]).collect();
+                            let mut raw = Vec::with_capacity(px_count.saturating_mul(2));
+                            for p in rgba.pixels() {
+                                raw.extend_from_slice(&[p[0], p[3]]);
+                            }
                             encoder.write_image(&raw, w, h, ExtendedColorType::La8)?;
                         }
                         (false, false) => {
@@ -331,7 +359,11 @@ pub fn is_animated_image(bytes: &[u8]) -> bool {
             if kind == b"ANIM" || kind == b"ANMF" {
                 return true;
             }
-            if kind == b"VP8X" && bytes.get(pos + 8).is_some_and(|f| f & 0x02 != 0) {
+            if kind == b"VP8X"
+                && len >= 10
+                && pos + 8 < bytes.len()
+                && bytes[pos + 8] & 0x02 != 0
+            {
                 return true;
             }
             let Some(advance) = len.checked_add(len % 2).and_then(|n| n.checked_add(8)) else {
@@ -398,7 +430,13 @@ pub fn tiff_page_count(bytes: &[u8]) -> usize {
             break;
         };
         match u32_at(next_pos) {
-            Some(v) => ifd = v as usize,
+            Some(v) => {
+                let next_ifd = v as usize;
+                if next_ifd == ifd {
+                    break;
+                }
+                ifd = next_ifd;
+            }
             None => break,
         }
     }
@@ -548,12 +586,14 @@ pub fn convert_image_entries_with_progress(
     let progress_lock = std::sync::Mutex::new(progress);
     let report = |done: &std::sync::atomic::AtomicUsize| {
         // Increment inside the lock so emitted counts are monotonic
-        // even when workers finish out of order.
-        if let Ok(guard) = progress_lock.lock() {
-            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if let Some(cb) = *guard {
-                cb(n, total_pages);
-            }
+        // even when workers finish out of order; recover from poison so
+        // progress reporting keeps running after a worker panic.
+        let guard = progress_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some(cb) = *guard {
+            cb(n, total_pages);
         }
     };
 

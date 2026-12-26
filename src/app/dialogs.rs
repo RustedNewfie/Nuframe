@@ -202,12 +202,10 @@ impl NuframeApp {
                 });
                 ui.add_space(8.0);
                 ui.separator();
-                let appearance_label = ui
-                    .horizontal(|ui| {
-                        draw_icon(ui, self.icons.as_ref().map(|i| &i.layout), 17.0);
-                        ui.heading(self.lang.appearance_heading()).id
-                    })
-                    .inner;
+                ui.horizontal(|ui| {
+                    draw_icon(ui, self.icons.as_ref().map(|i| &i.layout), 17.0);
+                    ui.heading(self.lang.appearance_heading());
+                });
                 ui.label(self.lang.appearance_desc());
                 ui.horizontal(|ui| {
                     for candidate in types::AppTheme::ALL {
@@ -216,7 +214,6 @@ impl NuframeApp {
                                 self.settings_theme == candidate,
                                 candidate.label(self.lang),
                             )
-                            .labelled_by(appearance_label)
                             .clicked()
                         {
                             self.settings_theme = candidate;
@@ -243,14 +240,16 @@ impl NuframeApp {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
-                        .add(primary_icon_button(
-                            None,
-                            tr.btn_save_default,
-                            ui,
+                        .add_enabled(
                             live_check.is_ok(),
-                        ))
+                            primary_icon_button(
+                                None,
+                                tr.btn_save_default,
+                                ui,
+                                live_check.is_ok(),
+                            ),
+                        )
                         .clicked()
-                        && live_check.is_ok()
                     {
                         let width = self.settings_width.clone();
                         let height = self.settings_height.clone();

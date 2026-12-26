@@ -2,8 +2,8 @@ use image::{ExtendedColorType, ImageEncoder, Rgba, RgbaImage};
 use nuframe_comic_optimizer::{
     archive::{
         is_sevenz_magic, is_tar_magic, read_comic_entries, read_comic_entries_filtered,
-        read_sevenz_entries_with_limits, read_tar_entries_with_limits, write_comic_archive,
-        write_comic_archive_noclobber,
+        read_sevenz_entries_with_limits, read_sevenz_entries_with_limits_filtered,
+        read_tar_entries_with_limits, write_comic_archive, write_comic_archive_noclobber,
     },
     error::NuframeError,
     pipeline::process_comic,
@@ -397,3 +397,25 @@ fn cbt_round_trips_long_filenames_with_gnu_header() {
     let read = read_comic_entries(&dest).unwrap();
     assert_eq!(file_entries(&read), file_entries(&entries));
 }
+
+#[test]
+fn cb7_filter_junk_caps_declared_skipped_bytes() {
+    // RV-07: solid 7z junk entries are capped at 4x max_total_bytes before decoding.
+    let tmp = TempDir::new().unwrap();
+    let cb7 = tmp.path().join("junk_heavy.cb7");
+    let entries = vec![
+        ("001.jpg".into(), vec![0xFF, 0xD8, 1, 2], false),
+        ("junk.bin".into(), vec![0u8; 2048], false),
+    ];
+    build_sevenz_fixture(&cb7, &entries);
+    // 2048 > 256 * 4 (1024) => rejected before decoding
+    let err = read_sevenz_entries_with_limits_filtered(&cb7, 1024, 256, true).unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::ArchiveTooLarge { .. })
+    ));
+    // 2048 <= 1024 * 4 (4096) => allowed with placeholder
+    let ok = read_sevenz_entries_with_limits_filtered(&cb7, 1024, 1024, true).unwrap();
+    assert_eq!(ok.len(), 2);
+}
+

@@ -135,6 +135,11 @@ fn save_and_load_prefs_handle_disk_round_trip_and_invalid_values() {
     assert_eq!(fallback.max_height, DEFAULT_MAX_HEIGHT);
     assert_eq!(fallback.theme, AppTheme::Light);
     assert_eq!(fallback.default_image_format, OutputFormat::Jpeg);
+
+    // RV-17: one valid dimension applies even if the other is out of bounds.
+    let partial = parse_prefs("max_width=1024\nmax_height=99999\n");
+    assert_eq!(partial.max_width, 1024);
+    assert_eq!(partial.max_height, DEFAULT_MAX_HEIGHT);
 }
 
 #[test]

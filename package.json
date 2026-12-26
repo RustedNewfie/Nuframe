@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "npx --no-install tsx --test src/preview/nuframeEngine.test.ts src/preview/i18n.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

@@ -30,6 +30,7 @@ import {
   formatCompactLogLine,
   isComicInfoEntry,
   isConvertibleImage,
+  isInSubfolder,
   isOsJunkEntry,
   quantizeEInkGrayscale,
   sanitizePrefs,
@@ -38,13 +39,16 @@ import {
 } from './nuframeEngine';
 import { getEInkTokens } from './themeTokens';
 
-const PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_4';
+const PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_5';
+const PREV_PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_4';
 const LEGACY_PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_1';
 
 function loadStoredPrefs(): NuframePrefs {
   try {
     const raw =
-      localStorage.getItem(PREFS_STORAGE_KEY) ?? localStorage.getItem(LEGACY_PREFS_STORAGE_KEY);
+      localStorage.getItem(PREFS_STORAGE_KEY) ??
+      localStorage.getItem(PREV_PREFS_STORAGE_KEY) ??
+      localStorage.getItem(LEGACY_PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_PREFS;
     return sanitizePrefs(
       JSON.parse(raw),
@@ -206,8 +210,13 @@ export function NuframePreview() {
       id: `hdr-${Date.now()}`,
       kind: 'info',
       text: dryRun
-        ? `[${stamp}] Dry-run preview (temporary storage — no files written to ${displayOutputDir})`
-        : `[${stamp}] Saving non-destructive archives to ${displayOutputDir} (${containerLabel})`,
+        ? tr.log_header_preview
+            .replace('{stamp}', stamp)
+            .replace('{dir}', displayOutputDir)
+        : tr.log_header_convert
+            .replace('{stamp}', stamp)
+            .replace('{dir}', displayOutputDir)
+            .replace('{container}', containerLabel),
     });
 
     for (const item of queue) {
@@ -297,11 +306,27 @@ export function NuframePreview() {
           </div>
 
           <nav className="flex items-center gap-5 text-xs font-bold">
-            <div className="flex items-center gap-5" role="tablist" aria-label={tr.aria_workspace_views}>
+            <div
+              className="flex items-center gap-5"
+              role="tablist"
+              aria-label={tr.aria_workspace_views}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  const nextTab = activeTab === 'optimizer' ? 'source' : 'optimizer';
+                  setActiveTab(nextTab);
+                  const nextId = nextTab === 'optimizer' ? 'tab-optimizer' : 'tab-source';
+                  document.getElementById(nextId)?.focus();
+                }
+              }}
+            >
               <button
+                id="tab-optimizer"
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'optimizer'}
+                aria-controls="panel-optimizer"
+                tabIndex={activeTab === 'optimizer' ? 0 : -1}
                 onClick={() => setActiveTab('optimizer')}
                 className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 transition-colors eink-focus ${
                   activeTab === 'optimizer'
@@ -314,9 +339,12 @@ export function NuframePreview() {
                 {tr.tab_optimizer}
               </button>
               <button
+                id="tab-source"
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'source'}
+                aria-controls="panel-source"
+                tabIndex={activeTab === 'source' ? 0 : -1}
                 onClick={() => setActiveTab('source')}
                 className={`py-1 whitespace-nowrap shrink-0 cursor-pointer border-b-2 transition-colors eink-focus ${
                   activeTab === 'source'
@@ -373,9 +401,16 @@ export function NuframePreview() {
         </div>
 
         {activeTab === 'source' ? (
-          <SourceExplorerView isDark={isDark} lang={prefs.language} />
+          <div id="panel-source" role="tabpanel" aria-labelledby="tab-source">
+            <SourceExplorerView isDark={isDark} lang={prefs.language} />
+          </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start">
+          <div
+            id="panel-optimizer"
+            role="tabpanel"
+            aria-labelledby="tab-optimizer"
+            className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start"
+          >
             {/* LEFT: Queue & Copyable Console */}
             <div className="space-y-6 min-w-0">
               {/* Batch Queue Panel */}
@@ -553,10 +588,14 @@ export function NuframePreview() {
                                 <div className={`text-[11px] ${t.mutedClass}`}>
                                   {item.isRealFile
                                     ? tr.label_demo_estimate
-                                    : `${junkCount > 0 ? `${junkCount} non-image/junk` : 'clean archive'} · ${
-                                        item.entries.some((e) => e.path.includes('/'))
-                                          ? 'nested subfolders'
-                                          : 'root layout'
+                                    : `${
+                                        junkCount > 0
+                                          ? tr.queue_meta_junk.replace('{count}', String(junkCount))
+                                          : tr.queue_meta_clean
+                                      } · ${
+                                        item.entries.some((e) => isInSubfolder(e.path))
+                                          ? tr.queue_meta_nested
+                                          : tr.queue_meta_root
                                       }`}
                                 </div>
                               </td>
@@ -743,9 +782,9 @@ export function NuframePreview() {
                     </label>
                     <span className="font-mono tabular-nums font-bold">
                       {imageFormat === 'png'
-                        ? 'Lossless'
+                        ? tr.label_lossless
                         : imageFormat === 'webp' && lossless
-                          ? 'Lossless WebP'
+                          ? tr.label_lossless_webp
                           : quality}
                     </span>
                   </div>

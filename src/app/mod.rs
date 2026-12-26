@@ -97,7 +97,7 @@ pub struct NuframeApp {
     menu_rx: Option<mpsc::Receiver<MenuAction>>,
     menu_lang: Language,
     cached_log_text: String,
-    cached_log_sig: (usize, usize, usize, usize),
+    cached_log_sig: u64,
 }
 
 impl Default for NuframeApp {
@@ -131,7 +131,18 @@ impl Default for NuframeApp {
             menu_rx: None,
             menu_lang: Language::En,
             cached_log_text: String::new(),
-            cached_log_sig: (0, 0, 0, 0),
+            cached_log_sig: 0,
+        }
+    }
+}
+
+impl Drop for NuframeApp {
+    fn drop(&mut self) {
+        if let Some(mut job) = self.active_job.take() {
+            job.cancel.store(true, Ordering::Relaxed);
+            if let Some(handle) = job.handle.take() {
+                let _ = handle.join();
+            }
         }
     }
 }
@@ -507,13 +518,17 @@ impl NuframeApp {
                                 bold_range: None,
                             });
                         }
-                        self.log_lines.push(format_summary_log_line(
+                        let mut summary = format_summary_log_line(
                             ok_count,
                             total_count,
                             total_orig,
                             total_new,
                             job.lang,
-                        ));
+                        );
+                        if cancelled && ok_count == 0 {
+                            summary.kind = console::LogKind::Info;
+                        }
+                        self.log_lines.push(summary);
                         finished = true;
                         break;
                     }
@@ -640,12 +655,15 @@ impl eframe::App for NuframeApp {
                         self.show_about = true;
                     }
                     if ui
-                        .add(secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.settings),
-                            tr.btn_settings,
-                            ui,
+                        .add_enabled(
                             !running,
-                        ))
+                            secondary_icon_button(
+                                self.icons.as_ref().map(|i| &i.settings),
+                                tr.btn_settings,
+                                ui,
+                                !running,
+                            ),
+                        )
                         .clicked()
                     {
                         self.open_settings_dialog();
@@ -686,12 +704,15 @@ impl eframe::App for NuframeApp {
                         }
                     }
                     if ui
-                        .add(secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.clear),
-                            tr.btn_clear,
-                            ui,
+                        .add_enabled(
                             !self.queue.is_empty(),
-                        ))
+                            secondary_icon_button(
+                                self.icons.as_ref().map(|i| &i.clear),
+                                tr.btn_clear,
+                                ui,
+                                !self.queue.is_empty(),
+                            ),
+                        )
                         .clicked()
                     {
                         self.queue.clear();
@@ -707,12 +728,15 @@ impl eframe::App for NuframeApp {
                         .unwrap_or_else(|| tr.label_output_next_to_source.to_string());
                     ui.label(format!("{}: {dest}", tr.btn_output_folder));
                     if ui
-                        .add(secondary_icon_button(
-                            None,
-                            tr.btn_reset_output_folder,
-                            ui,
+                        .add_enabled(
                             self.output_dir.is_some(),
-                        ))
+                            secondary_icon_button(
+                                None,
+                                tr.btn_reset_output_folder,
+                                ui,
+                                self.output_dir.is_some(),
+                            ),
+                        )
                         .clicked()
                     {
                         self.reset_output_dir();
@@ -750,13 +774,10 @@ impl eframe::App for NuframeApp {
                 // Selectable output format directly above the quality slider
                 ui.horizontal(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 15.0);
-                    let format_label = ui
-                        .label(tr.label_image_format)
-                        .on_hover_text(tr.tooltip_image_format)
-                        .id;
+                    ui.label(tr.label_image_format)
+                        .on_hover_text(tr.tooltip_image_format);
                     for fmt in OutputFormat::ALL {
-                        ui.selectable_value(&mut self.format, fmt, fmt.label())
-                            .labelled_by(format_label);
+                        ui.selectable_value(&mut self.format, fmt, fmt.label());
                     }
                 });
                 if self.format != OutputFormat::Png {
@@ -779,13 +800,10 @@ impl eframe::App for NuframeApp {
 
                 // Output archive format & resize limits
                 ui.horizontal(|ui| {
-                    let archive_label = ui
-                        .label(tr.label_archive_format)
-                        .on_hover_text(tr.tooltip_archive_format)
-                        .id;
+                    ui.label(tr.label_archive_format)
+                        .on_hover_text(tr.tooltip_archive_format);
                     for af in ArchiveFormat::ALL {
-                        ui.selectable_value(&mut self.archive_format, af, af.label())
-                            .labelled_by(archive_label);
+                        ui.selectable_value(&mut self.archive_format, af, af.label());
                     }
                 });
                 ui.horizontal(|ui| {
@@ -828,24 +846,30 @@ impl eframe::App for NuframeApp {
                 && !self.queue.is_empty();
             ui.horizontal(|ui| {
                 if ui
-                    .add(secondary_icon_button(
-                        self.icons.as_ref().map(|i| &i.preview),
-                        tr.btn_preview,
-                        ui,
+                    .add_enabled(
                         valid,
-                    ))
+                        secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.preview),
+                            tr.btn_preview,
+                            ui,
+                            valid,
+                        ),
+                    )
                     .on_hover_text(tr.tooltip_preview)
                     .clicked()
                 {
                     self.start_batch(true, ctx.clone());
                 }
                 if ui
-                    .add(primary_icon_button(
-                        self.icons.as_ref().map(|i| &i.compress),
-                        tr.btn_convert,
-                        ui,
+                    .add_enabled(
                         valid,
-                    ))
+                        primary_icon_button(
+                            self.icons.as_ref().map(|i| &i.compress),
+                            tr.btn_convert,
+                            ui,
+                            valid,
+                        ),
+                    )
                     .on_hover_text(tr.tooltip_convert)
                     .clicked()
                 {
@@ -878,12 +902,15 @@ impl eframe::App for NuframeApp {
                             .text(label),
                     );
                     if ui
-                        .add(secondary_icon_button(
-                            None,
-                            self.lang.btn_cancel(),
-                            ui,
+                        .add_enabled(
                             !cancelling,
-                        ))
+                            secondary_icon_button(
+                                None,
+                                self.lang.btn_cancel(),
+                                ui,
+                                !cancelling,
+                            ),
+                        )
                         .clicked()
                     {
                         self.cancel_batch();
@@ -896,13 +923,16 @@ impl eframe::App for NuframeApp {
             ui.label(tr.heading_console)
                 .on_hover_text(tr.tooltip_console);
             console::trim_log_lines(&mut self.log_lines);
-            let total_bytes: usize = self.log_lines.iter().map(|l| l.text.len()).sum();
-            let sig = (
-                self.log_lines.len(),
-                self.log_lines.first().map(|l| l.text.len()).unwrap_or(0),
-                self.log_lines.last().map(|l| l.text.len()).unwrap_or(0),
-                total_bytes,
-            );
+            let sig = {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                self.log_lines.len().hash(&mut hasher);
+                for line in &self.log_lines {
+                    line.text.len().hash(&mut hasher);
+                    line.text.hash(&mut hasher);
+                }
+                hasher.finish()
+            };
             if sig != self.cached_log_sig {
                 self.cached_log_text = self
                     .log_lines

@@ -418,8 +418,11 @@ export function simulateArchiveConversion(
       grayscale += 1;
       codecFactor *= 0.62;
     }
-    // Maximum DEFLATE-9 outer container gain
-    const zipFactor = 0.94;
+    // Stored images in .cbz/.cbr ZIP and .cbt tar are not DEFLATE-9 compressed.
+    const zipFactor =
+      opts.archiveFormat === 'cbt' || opts.archiveFormat === 'cbz' || opts.archiveFormat === 'cbr'
+        ? 1.0
+        : 0.94;
     newBytes += Math.max(4096, Math.round(entry.bytes * pixelFactor * codecFactor * zipFactor));
   }
 

@@ -154,6 +154,14 @@ export interface UITranslations {
   caption_webp_lossless: string;
   caption_webp_lossy: string;
   caption_png: string;
+  log_header_preview: string;
+  log_header_convert: string;
+  queue_meta_clean: string;
+  queue_meta_junk: string;
+  queue_meta_nested: string;
+  queue_meta_root: string;
+  label_lossless: string;
+  label_lossless_webp: string;
 }
 
 const EN: UITranslations = {
@@ -255,6 +263,14 @@ const EN: UITranslations = {
   caption_webp_lossless: 'image/webp · lossless',
   caption_webp_lossy: 'image/webp · lossy quality {quality}',
   caption_png: 'image/png · lossless gray8/LA8/RGB8/RGBA8 encoding',
+  log_header_preview: '[{stamp}] Dry-run preview (temporary storage — no files written to {dir})',
+  log_header_convert: '[{stamp}] Saving non-destructive archives to {dir} ({container})',
+  queue_meta_clean: 'clean archive',
+  queue_meta_junk: '{count} non-image/junk',
+  queue_meta_nested: 'nested subfolders',
+  queue_meta_root: 'root layout',
+  label_lossless: 'Lossless',
+  label_lossless_webp: 'Lossless WebP',
 };
 
 const OVERRIDES: Record<string, Partial<UITranslations>> = {

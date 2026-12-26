@@ -291,3 +291,32 @@ test('filterNewComicFiles deduplicates within the same batch and against existin
     ],
   );
 });
+
+test('stored/tar formats do not apply DEFLATE-9 container gain in preview estimator', () => {
+  const item = {
+    id: 'size-check',
+    name: 'size-check.cbz',
+    sourcePath: '~/Comics/size-check.cbz',
+    origBytes: 1_000_000,
+    format: 'cbz' as const,
+    entries: [{ path: '001.jpg', bytes: 1_000_000, width: 800, height: 1200 }],
+  };
+  const baseOpts = {
+    format: 'jpeg' as const,
+    quality: 80,
+    lossless: false,
+    maxWidth: 800,
+    maxHeight: 1280,
+    removeOsJunk: true,
+    flattenToRoot: true,
+    grayscale: false,
+  };
+  const cbz = simulateArchiveConversion(item, { ...baseOpts, archiveFormat: 'cbz' }, new Set());
+  const cbr = simulateArchiveConversion(item, { ...baseOpts, archiveFormat: 'cbr' }, new Set());
+  const cbt = simulateArchiveConversion(item, { ...baseOpts, archiveFormat: 'cbt' }, new Set());
+  const cb7 = simulateArchiveConversion(item, { ...baseOpts, archiveFormat: 'cb7' }, new Set());
+  assert.equal(cbz.newBytes, cbr.newBytes);
+  assert.equal(cbz.newBytes, cbt.newBytes);
+  assert.ok(cb7.newBytes < cbz.newBytes);
+});
+
