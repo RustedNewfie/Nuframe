@@ -357,7 +357,7 @@ export function NuframePreview() {
               {tr.hero_title}
             </h1>
             <p className={`text-xs mt-1 ${t.mutedClass}`}>
-              {tr.label_web_preview} · v0.0.4 · MIT License ·{' '}
+              {tr.label_web_preview} · v0.0.5 · MIT License ·{' '}
               {prefs.theme === 'dark' ? tr.theme_dark_label : tr.theme_light_label}
             </p>
           </div>
