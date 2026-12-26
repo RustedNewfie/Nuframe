@@ -166,24 +166,26 @@ impl NuframeApp {
             let _ = menu_tx.send(action);
             menu_ctx.request_repaint();
         });
-        Self {
-            icons: Some(AppIcons::load(&cc.egui_ctx)),
-            app_icon_texture: Some(icon_texture_from_data(&cc.egui_ctx, &window_icon)),
-            format: prefs.default_image_format,
-            archive_format: prefs.default_archive_format,
-            max_width: prefs.max_width.to_string(),
-            max_height: prefs.max_height.to_string(),
-            settings_width: prefs.max_width.to_string(),
-            settings_height: prefs.max_height.to_string(),
-            lang: prefs.language,
-            settings_lang: prefs.language,
-            theme: prefs.theme,
-            settings_theme: prefs.theme,
-            native_menu,
-            menu_rx: Some(menu_rx),
-            menu_lang: prefs.language,
-            ..Self::default()
-        }
+        // Assign onto a default instance instead of `..Self::default()`:
+        // struct-update syntax moves the remaining fields out of the base,
+        // which is not allowed for a type implementing `Drop` (E0509).
+        let mut app = Self::default();
+        app.icons = Some(AppIcons::load(&cc.egui_ctx));
+        app.app_icon_texture = Some(icon_texture_from_data(&cc.egui_ctx, &window_icon));
+        app.format = prefs.default_image_format;
+        app.archive_format = prefs.default_archive_format;
+        app.max_width = prefs.max_width.to_string();
+        app.max_height = prefs.max_height.to_string();
+        app.settings_width = prefs.max_width.to_string();
+        app.settings_height = prefs.max_height.to_string();
+        app.lang = prefs.language;
+        app.settings_lang = prefs.language;
+        app.theme = prefs.theme;
+        app.settings_theme = prefs.theme;
+        app.native_menu = native_menu;
+        app.menu_rx = Some(menu_rx);
+        app.menu_lang = prefs.language;
+        app
     }
 
     pub fn add_paths(&mut self, paths: Vec<PathBuf>) {
@@ -965,12 +967,7 @@ impl eframe::App for NuframeApp {
                     if ui
                         .add_enabled(
                             !cancelling,
-                            secondary_icon_button(
-                                None,
-                                self.lang.btn_cancel(),
-                                ui,
-                                !cancelling,
-                            ),
+                            secondary_icon_button(None, self.lang.btn_cancel(), ui, !cancelling),
                         )
                         .clicked()
                     {

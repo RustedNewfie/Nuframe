@@ -207,10 +207,16 @@ fn luma_and_luma_alpha_preserve_direct_encoding_and_eink_levels() {
         },
     )
     .unwrap();
-    assert_eq!(png_translucent[25], 4, "translucent LumaA8 must encode as LA8");
+    assert_eq!(
+        png_translucent[25], 4,
+        "translucent LumaA8 must encode as LA8"
+    );
 
-    let opaque_la =
-        DynamicImage::ImageLumaA8(image::GrayAlphaImage::from_pixel(4, 4, image::LumaA([85, 255])));
+    let opaque_la = DynamicImage::ImageLumaA8(image::GrayAlphaImage::from_pixel(
+        4,
+        4,
+        image::LumaA([85, 255]),
+    ));
     let png_opaque = encode_image(
         &opaque_la,
         Settings {
@@ -333,4 +339,3 @@ fn icc_profile_and_multipage_tiff_emit_expected_warnings() {
         .iter()
         .any(|w| matches!(w, NuframeError::MultiPageFirstPage { name } if name == "pages.tif")));
 }
-

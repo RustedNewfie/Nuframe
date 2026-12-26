@@ -462,11 +462,11 @@ pub fn read_sevenz_entries_with_limits_filtered(
             // Solid 7z blocks still require decoding skipped entries, so cap
             // declared skipped bytes at a secondary multiple of max_total_bytes
             // to limit CPU/I/O DoS before decoding begins.
-            declared_skipped_total = declared_skipped_total
-                .checked_add(entry.size)
-                .ok_or(NuframeError::ArchiveTooLarge {
+            declared_skipped_total = declared_skipped_total.checked_add(entry.size).ok_or(
+                NuframeError::ArchiveTooLarge {
                     limit: skipped_limit,
-                })?;
+                },
+            )?;
             if declared_skipped_total > skipped_limit {
                 return Err(NuframeError::ArchiveTooLarge {
                     limit: skipped_limit,

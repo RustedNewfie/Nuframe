@@ -525,18 +525,11 @@ fn collect_dir_entries_rejects_fifos() {
 
     let mut out = Vec::new();
     let mut total = 0u64;
-    let err = collect_dir_entries_with_limits(
-        root.path(),
-        root.path(),
-        &mut out,
-        &mut total,
-        1024,
-        4096,
-    )
-    .unwrap_err();
+    let err =
+        collect_dir_entries_with_limits(root.path(), root.path(), &mut out, &mut total, 1024, 4096)
+            .unwrap_err();
     assert!(matches!(
         err.downcast_ref::<NuframeError>(),
         Some(NuframeError::UnsafeLink { name }) if name == "named_pipe"
     ));
 }
-
