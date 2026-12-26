@@ -4,9 +4,10 @@ All notable changes to **Nuframe - Comic Optimizer** are documented in this file
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.0.5] - Unreleased
 
 ### Changed
+- Bumped version to 0.0.5 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
 - Mirrored the app icon horizontally so it is visually distinct from the Nuflow icon; regenerated `assets/icon.ico`, `public/icon.png`, and the README/social banner from the mirrored icon.
 - Banner and DMG background renamed to “Nuframe - Comic Optimizer” (footer now lists CBZ/CBR/CB7/CBT).
 - Renamed to **Nuframe - Comic Optimizer** (was "CBR/CBZ Comic Optimizer") now that CB7/CBT are supported alongside CBZ/CBR: window/app titles in all 44 languages, installer metadata, docs and web preview. Format list stays in descriptions.
