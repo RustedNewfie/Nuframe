@@ -50,7 +50,7 @@ test('AboutModal renders companion apps and closes cleanly when not open', () =>
   const html = renderToStaticMarkup(
     <AboutModal open={true} onClose={() => {}} isDark={false} lang="en" />,
   );
-  assert.ok(html.includes('0.0.5'));
+  assert.ok(html.includes('0.0.6'));
   assert.ok(html.includes('Nuflow'));
   assert.ok(html.includes('Nufolio'));
   assert.ok(html.includes('aria-label="love"'));
