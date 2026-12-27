@@ -332,16 +332,44 @@ fn apply_monotonic_page_progress_ignores_out_of_order_regression() {
     let a = Path::new("/tmp/a.cbz");
     let b = Path::new("/tmp/b.cbz");
 
-    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, a, 3, 10));
+    assert!(apply_monotonic_page_progress(
+        &mut current,
+        &mut done,
+        &mut total,
+        a,
+        3,
+        10
+    ));
     assert_eq!((current.as_str(), done, total), ("a.cbz", 3, 10));
     // Out-of-order lower page count for same archive must be ignored.
-    assert!(!apply_monotonic_page_progress(&mut current, &mut done, &mut total, a, 2, 10));
+    assert!(!apply_monotonic_page_progress(
+        &mut current,
+        &mut done,
+        &mut total,
+        a,
+        2,
+        10
+    ));
     assert_eq!((done, total), (3, 10));
     // Equal or higher update is accepted.
-    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, a, 5, 10));
+    assert!(apply_monotonic_page_progress(
+        &mut current,
+        &mut done,
+        &mut total,
+        a,
+        5,
+        10
+    ));
     assert_eq!(done, 5);
     // Moving to a new archive resets monotonicity.
-    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, b, 1, 8));
+    assert!(apply_monotonic_page_progress(
+        &mut current,
+        &mut done,
+        &mut total,
+        b,
+        1,
+        8
+    ));
     assert_eq!((current.as_str(), done, total), ("b.cbz", 1, 8));
 }
 
@@ -371,7 +399,7 @@ fn add_paths_classified_and_undo_clear_queue() {
 fn save_and_commit_settings_preserves_saved_default_formats() {
     use nuframe_comic_optimizer::{
         app::NuframeApp,
-        types::{load_prefs, ArchiveFormat, AppTheme, OutputFormat},
+        types::{load_prefs, AppTheme, ArchiveFormat, OutputFormat},
     };
     let dir = tempfile::TempDir::new().unwrap();
     let cfg = dir.path().join("settings.cfg");
@@ -392,20 +420,44 @@ fn save_and_commit_settings_preserves_saved_default_formats() {
 
 #[test]
 fn dimension_error_flags_isolate_invalid_axis() {
-    use nuframe_comic_optimizer::{app::dialogs::dimension_error_flags, types::validate_dimensions};
-    assert_eq!(dimension_error_flags(&validate_dimensions("800", "1280")), (false, false));
-    assert_eq!(dimension_error_flags(&validate_dimensions("abc", "1280")), (true, false));
-    assert_eq!(dimension_error_flags(&validate_dimensions("100", "1280")), (true, false));
-    assert_eq!(dimension_error_flags(&validate_dimensions("800", "xyz")), (false, true));
-    assert_eq!(dimension_error_flags(&validate_dimensions("800", "100")), (false, true));
+    use nuframe_comic_optimizer::{
+        app::dialogs::dimension_error_flags, types::validate_dimensions,
+    };
+    assert_eq!(
+        dimension_error_flags(&validate_dimensions("800", "1280")),
+        (false, false)
+    );
+    assert_eq!(
+        dimension_error_flags(&validate_dimensions("abc", "1280")),
+        (true, false)
+    );
+    assert_eq!(
+        dimension_error_flags(&validate_dimensions("100", "1280")),
+        (true, false)
+    );
+    assert_eq!(
+        dimension_error_flags(&validate_dimensions("800", "xyz")),
+        (false, true)
+    );
+    assert_eq!(
+        dimension_error_flags(&validate_dimensions("800", "100")),
+        (false, true)
+    );
 }
 
 #[test]
 fn panel_heights_clamp_cleanly_across_window_sizes() {
     use nuframe_comic_optimizer::app::compute_panel_heights;
-    assert_eq!(compute_panel_heights(0.0), (110.0, 120.0));
-    assert_eq!(compute_panel_heights(400.0), (120.0, 320.0));
-    assert_eq!(compute_panel_heights(1200.0), (260.0, 320.0));
+    // f32: 400.0 * 0.30 == 120.00001, so compare with a small epsilon.
+    for (available, expected) in [
+        (0.0, (110.0, 120.0)),
+        (400.0, (120.0, 320.0)),
+        (1200.0, (260.0, 320.0)),
+    ] {
+        let (queue, console) = compute_panel_heights(available);
+        assert!((queue - expected.0).abs() < 0.001, "queue {queue}");
+        assert!((console - expected.1).abs() < 0.001, "console {console}");
+    }
 }
 
 #[test]
@@ -437,9 +489,22 @@ fn remove_queue_item_supports_single_step_undo_and_initial_item_progress() {
     let mut current = String::new();
     let mut done = 0usize;
     let mut total = 0usize;
-    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, &a, 0, 0));
+    assert!(apply_monotonic_page_progress(
+        &mut current,
+        &mut done,
+        &mut total,
+        &a,
+        0,
+        0
+    ));
     assert_eq!((current.as_str(), done, total), ("a.cbz", 0, 0));
-    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, &a, 1, 5));
+    assert!(apply_monotonic_page_progress(
+        &mut current,
+        &mut done,
+        &mut total,
+        &a,
+        1,
+        5
+    ));
     assert_eq!((current.as_str(), done, total), ("a.cbz", 1, 5));
 }
-

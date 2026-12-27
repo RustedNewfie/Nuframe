@@ -7,11 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.0.6] - Unreleased
 
 ### Added
+- Modal drop warnings: dropping files while the About/Settings dialog is open shows a localized `batch_drop_modal_blocked` notice (all 44 languages, desktop + web preview) instead of silently ignoring the drop; Settings gains a language filter field matching ISO code or native name, queue removal/clearing supports single-step undo, and the companion-apps label, copy-log/copied, undo, lossless, and settings-reset strings are localized across all 44 languages. Preview version now comes from a single `APP_VERSION` constant in `src/preview/nuframeEngine.ts`, pinned to the Cargo/package manifests by test. Expanded tests to **112 Rust** (2 ignored) + **27 web-preview**.
 - README release and downloads shields.io badges, matching Nuflow/Nufolio (after CI, before license).
 - README i18n badge (`i18n | 44 languages`, shields.io flat-square), matching the companion apps.
 
 ### Changed
 - Bumped version to 0.0.6 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
+
+### Fixed
+- **CI repair (2026-12-27):** `package-lock.json` root version had regressed to `0.0.5` and `scripts/check-version-sync.sh` still expected literal `0.0.6` strings in `AboutModal.tsx`/`NuframePreview.tsx` after the switch to the `APP_VERSION` constant, failing the macOS/Linux version-sync step; the script now checks `APP_VERSION` in `nuframeEngine.ts` plus its use in both components. Applied `cargo fmt` (`src/app/dialogs.rs`, `src/app/mod.rs`, `tests/app_tests.rs`) and fixed the new `panel_heights_clamp_cleanly_across_window_sizes` test to compare f32 heights with an epsilon (`400.0 * 0.30 == 120.00001` in f32, so exact equality failed on every platform).
 
 ## [0.0.5] - Unreleased
 

@@ -32,8 +32,9 @@ check_contains "SKILL.md" "v$cargo_ver" "SKILL.md version reference"
 check_contains "CHANGELOG.md" "## [$cargo_ver]" "CHANGELOG.md release heading"
 check_contains "installer/windows/nuframe.iss" "#define AppVersion \"$cargo_ver\"" "Inno Setup AppVersion"
 check_contains "installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml" "<release version=\"$cargo_ver\"" "AppStream metainfo release entry"
-check_contains "src/preview/AboutModal.tsx" "{tr.label_version} $cargo_ver" "AboutModal version label"
-check_contains "src/preview/NuframePreview.tsx" "v$cargo_ver" "NuframePreview footer version"
+check_contains "src/preview/nuframeEngine.ts" "export const APP_VERSION = '$cargo_ver';" "preview APP_VERSION"
+check_contains "src/preview/AboutModal.tsx" "{tr.label_version} {APP_VERSION}" "AboutModal version label"
+check_contains "src/preview/NuframePreview.tsx" "v{APP_VERSION}" "NuframePreview footer version"
 
 for required in \
   "build.rs" \
