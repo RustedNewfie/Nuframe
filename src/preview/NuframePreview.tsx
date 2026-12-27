@@ -48,8 +48,9 @@ const SourceExplorerView = lazy(() =>
   })),
 );
 
-const PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_6';
+const PREFS_STORAGE_KEY = 'nuframe_prefs_v0_1_0';
 const PREV_PREFS_STORAGE_KEYS = [
+  'nuframe_prefs_v0_0_6',
   'nuframe_prefs_v0_0_5',
   'nuframe_prefs_v0_0_4',
   'nuframe_prefs_v0_0_1',
