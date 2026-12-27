@@ -187,9 +187,13 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
                 DynamicImage::ImageRgb8(rgb) => {
                     let (w, h) = rgb.dimensions();
                     let raw = rgb.as_raw();
-                    let gray = raw.chunks_exact(3).all(|p| p[0] == p[1] && p[1] == p[2]);
+                    let gray = raw
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .all(|p| p[0] == p[1] && p[1] == p[2]);
                     if gray {
-                        let luma: Vec<u8> = raw.chunks_exact(3).map(|p| p[0]).collect();
+                        let luma: Vec<u8> = raw.as_chunks::<3>().0.iter().map(|p| p[0]).collect();
                         encoder.write_image(&luma, w, h, ExtendedColorType::L8)?;
                     } else {
                         encoder.write_image(raw, w, h, ExtendedColorType::Rgb8)?;
