@@ -1019,8 +1019,8 @@ impl eframe::App for NuframeApp {
                                     .on_hover_text(tr.tooltip_quality)
                                     .id;
                                 let is_png = self.format == OutputFormat::Png;
-                                let enabled = !is_png
-                                    && !(self.format == OutputFormat::Webp && self.lossless);
+                                let enabled = !(is_png
+                                    || (self.format == OutputFormat::Webp && self.lossless));
                                 ui.add_enabled(
                                     enabled,
                                     egui::Slider::new(&mut self.quality, 10.0..=100.0)
