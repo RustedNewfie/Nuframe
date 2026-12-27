@@ -322,3 +322,80 @@ fn run_batch_logs_mixed_results_and_summary() {
     assert!(app.log_lines[1].text.contains("bad.cbz"));
     assert!(app.log_lines[2].text.contains("1 out of 2"));
 }
+
+#[test]
+fn apply_monotonic_page_progress_ignores_out_of_order_regression() {
+    use nuframe_comic_optimizer::app::apply_monotonic_page_progress;
+    let mut current = String::new();
+    let mut done = 0usize;
+    let mut total = 0usize;
+    let a = Path::new("/tmp/a.cbz");
+    let b = Path::new("/tmp/b.cbz");
+
+    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, a, 3, 10));
+    assert_eq!((current.as_str(), done, total), ("a.cbz", 3, 10));
+    // Out-of-order lower page count for same archive must be ignored.
+    assert!(!apply_monotonic_page_progress(&mut current, &mut done, &mut total, a, 2, 10));
+    assert_eq!((done, total), (3, 10));
+    // Equal or higher update is accepted.
+    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, a, 5, 10));
+    assert_eq!(done, 5);
+    // Moving to a new archive resets monotonicity.
+    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, b, 1, 8));
+    assert_eq!((current.as_str(), done, total), ("b.cbz", 1, 8));
+}
+
+#[test]
+fn add_paths_classified_and_undo_clear_queue() {
+    use nuframe_comic_optimizer::app::NuframeApp;
+    let dir = tempfile::TempDir::new().unwrap();
+    let a = dir.path().join("a.cbz");
+    let bad = dir.path().join("readme.txt");
+    std::fs::write(&a, b"x").unwrap();
+    std::fs::write(&bad, b"x").unwrap();
+
+    let mut app = NuframeApp::default();
+    assert_eq!(
+        app.add_paths_classified(vec![a.clone(), a.clone(), bad]),
+        (1, 1, 1)
+    );
+    assert_eq!(app.queue.len(), 1);
+    app.clear_queue();
+    assert!(app.queue.is_empty());
+    assert!(app.undo_clear_queue());
+    assert_eq!(app.queue, vec![a]);
+    assert!(!app.undo_clear_queue());
+}
+
+#[test]
+fn save_and_commit_settings_preserves_saved_default_formats() {
+    use nuframe_comic_optimizer::{
+        app::NuframeApp,
+        types::{load_prefs, ArchiveFormat, AppTheme, OutputFormat},
+    };
+    let dir = tempfile::TempDir::new().unwrap();
+    let cfg = dir.path().join("settings.cfg");
+    let mut app = NuframeApp::default();
+    // Transient main-window selections should not overwrite saved defaults.
+    app.format = OutputFormat::Png;
+    app.archive_format = ArchiveFormat::Cb7;
+    app.save_and_commit_settings(&cfg, "900", "1400", Language::Fr, AppTheme::Dark)
+        .unwrap();
+    let saved = load_prefs(&cfg);
+    assert_eq!(saved.max_width, 900);
+    assert_eq!(saved.max_height, 1400);
+    assert_eq!(saved.language, Language::Fr);
+    assert_eq!(saved.theme, AppTheme::Dark);
+    assert_eq!(saved.default_image_format, OutputFormat::Jpeg);
+    assert_eq!(saved.default_archive_format, ArchiveFormat::Cbz);
+}
+
+#[test]
+fn dimension_error_flags_isolate_invalid_axis() {
+    use nuframe_comic_optimizer::{app::dialogs::dimension_error_flags, types::validate_dimensions};
+    assert_eq!(dimension_error_flags(&validate_dimensions("800", "1280")), (false, false));
+    assert_eq!(dimension_error_flags(&validate_dimensions("abc", "1280")), (true, false));
+    assert_eq!(dimension_error_flags(&validate_dimensions("100", "1280")), (true, false));
+    assert_eq!(dimension_error_flags(&validate_dimensions("800", "xyz")), (false, true));
+    assert_eq!(dimension_error_flags(&validate_dimensions("800", "100")), (false, true));
+}

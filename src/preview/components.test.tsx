@@ -77,3 +77,24 @@ test('rustFiles manifest references valid existing source, localization, and rel
     assert.ok(content.includes(`'${expected}'`), `missing manifest entry: ${expected}`);
   }
 });
+
+test('NuframePreview includes ARIA roles, tooltip titles, responsive header wrap, and drop-zone contrast', () => {
+  const html = renderToStaticMarkup(<NuframePreview />);
+  assert.ok(html.includes('role="log"'));
+  assert.ok(html.includes('role="img"'));
+  assert.ok(html.includes('data-testid="eink-ramp-canvas"'));
+  assert.ok(html.includes('title="Harbor_Tales_01.cbz"'));
+  assert.ok(html.includes('flex-wrap items-center justify-between gap-x-6'));
+  assert.ok(html.includes('border-black/55'));
+  assert.equal(html.includes('min-h-screen font-eink transition-colors duration-150'), false);
+});
+
+test('SettingsModal renders accessible listbox trigger attributes', () => {
+  const html = renderToStaticMarkup(
+    <SettingsModal open={true} prefs={DEFAULT_PREFS} onSave={() => {}} onClose={() => {}} />,
+  );
+  assert.ok(html.includes('aria-haspopup="listbox"'));
+  assert.ok(html.includes('aria-expanded="false"'));
+  assert.ok(html.includes('aria-controls="nuframe-lang-listbox"'));
+  assert.ok(html.includes('max-w-full'));
+});

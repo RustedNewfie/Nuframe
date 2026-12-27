@@ -2,6 +2,7 @@ export type AppTheme = 'light' | 'dark';
 export type OutputFormat = 'jpeg' | 'webp' | 'png';
 export type ArchiveFormat = 'cbz' | 'cbr' | 'cb7' | 'cbt';
 
+export const APP_VERSION = '0.0.6';
 export const DEFAULT_MAX_WIDTH = 800;
 export const DEFAULT_MAX_HEIGHT = 1280;
 export const MIN_WIDTH = 240;
@@ -632,6 +633,58 @@ export function formatBatchSummaryLine(
     text: `${successCount}${labels.summary_mid}${totalCount}${labels.summary_tail}${boldSpan}`,
     boldSpan,
   };
+}
+
+export interface QueueRowMeta {
+  pageCount: number;
+  junkCount: number;
+  hasNested: boolean;
+}
+
+/** Compute page, junk, and subfolder metadata for a queued archive row. */
+export function summarizeQueueRow(item: ComicQueueItem): QueueRowMeta {
+  let pageCount = 0;
+  let junkCount = 0;
+  let hasNested = false;
+  for (const entry of item.entries) {
+    if (isOsJunkEntry(entry.path)) {
+      junkCount += 1;
+    } else if (isConvertibleImage(entry.path)) {
+      pageCount += 1;
+    } else if (!isComicInfoEntry(entry.path)) {
+      junkCount += 1;
+    }
+    if (!hasNested && isInSubfolder(entry.path)) {
+      hasNested = true;
+    }
+  }
+  return { pageCount, junkCount, hasNested };
+}
+
+/** Format an accurate status notice for added, duplicate, and unsupported file drops. */
+export function formatDropNotice(
+  counts: { added: number; skippedDuplicate: number; skippedUnsupported: number },
+  labels: { notice_added_files: string; notice_unsupported_files: string },
+): string | null {
+  const { added, skippedDuplicate, skippedUnsupported } = counts;
+  if (added === 0 && skippedDuplicate === 0 && skippedUnsupported === 0) {
+    return null;
+  }
+  const parts: string[] = [];
+  if (added > 0) {
+    parts.push(labels.notice_added_files.replace('{count}', String(added)));
+  }
+  if (skippedDuplicate > 0) {
+    parts.push(`Skipped ${skippedDuplicate} duplicate(s) already in queue.`);
+  }
+  if (skippedUnsupported > 0) {
+    parts.push(
+      added > 0 || skippedDuplicate > 0
+        ? `${skippedUnsupported} unsupported file(s) skipped.`
+        : labels.notice_unsupported_files,
+    );
+  }
+  return parts.join(' ');
 }
 
 export const DEMO_COMICS: ComicQueueItem[] = [

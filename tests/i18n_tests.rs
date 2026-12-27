@@ -33,6 +33,10 @@ fn forty_four_unique_languages_match_nuflow_set() {
         assert!(!lang.batch_worker_stopped().is_empty());
         assert!(!lang.batch_drop_ignored().is_empty());
         assert!(!lang.batch_unsupported_drop().is_empty());
+        assert!(!lang.label_companion_apps().is_empty());
+        assert!(!lang.status_settings_reset().is_empty());
+        assert!(!lang.btn_copy_log().is_empty());
+        assert!(!lang.btn_copied().is_empty());
         assert!(
             lang.batch_unsupported_drop().contains("{count}"),
             "missing {{count}} placeholder for {:?}",

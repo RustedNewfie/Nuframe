@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbz`, `.cbr`, `.cb7`, and `.cbt` comic book archives for e-readers: queue comics via button or drag-and-drop, re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)), `.cbr`, `.cb7` (7z), or `.cbt` (tar) — all non-destructively, with a safe dry-run **Preview** before you convert.
 
-> **v0.0.6:** Adds CB7 (7z) and CBT (tar) support alongside CBZ/CBR, bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (97 Rust + 15 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.0.6:** Adds CB7 (7z) and CBT (tar) support alongside CBZ/CBR, bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (109 Rust + 26 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 

@@ -23,10 +23,12 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
   const [draftLang, setDraftLang] = useState(prefs.language);
   const [draftTheme, setDraftTheme] = useState(prefs.theme);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const langContainerRef = useRef<HTMLDivElement>(null);
   const langBtnRef = useRef<HTMLButtonElement>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
@@ -91,9 +93,29 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
   }, [open, langMenuOpen, onClose]);
 
   useEffect(() => {
+    if (!langMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (langContainerRef.current && !langContainerRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [langMenuOpen]);
+
+  useEffect(() => {
     if (!langMenuOpen || !listboxRef.current) return;
-    const selectedEl = listboxRef.current.querySelector<HTMLElement>('[aria-selected="true"]');
-    selectedEl?.scrollIntoView({ block: 'nearest' });
+    const opts = listboxRef.current.querySelectorAll<HTMLButtonElement>('[role="option"]');
+    const idx = Math.max(
+      0,
+      LANGUAGES.findIndex((l) => l.code === draftLang),
+    );
+    setHighlightedIdx(idx);
+    const target = opts[idx];
+    target?.scrollIntoView({ block: 'nearest' });
+    window.requestAnimationFrame(() => target?.focus());
+    // Intentionally re-run only when dropdown opens, not on every draftLang change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [langMenuOpen]);
 
   if (!open) return null;
@@ -127,7 +149,24 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
     setStatusMsg(getTranslations(DEFAULT_PREFS.language).status_settings_reset);
   };
 
+  const commitLanguage = (code: string) => {
+    setDraftLang(code);
+    setLangMenuOpen(false);
+    setStatusMsg(null);
+    langBtnRef.current?.focus();
+  };
+
   const handleListboxKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Tab') {
+      setLangMenuOpen(false);
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const picked = LANGUAGES[highlightedIdx];
+      if (picked) commitLanguage(picked.code);
+      return;
+    }
     if (
       e.key !== 'ArrowDown' &&
       e.key !== 'ArrowUp' &&
@@ -137,16 +176,14 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
       return;
     }
     e.preventDefault();
-    const currentIndex = LANGUAGES.findIndex((l) => l.code === draftLang);
-    let nextIndex = currentIndex >= 0 ? currentIndex : 0;
+    let nextIndex = highlightedIdx;
     if (e.key === 'ArrowDown') nextIndex = (nextIndex + 1) % LANGUAGES.length;
     else if (e.key === 'ArrowUp') nextIndex = (nextIndex - 1 + LANGUAGES.length) % LANGUAGES.length;
     else if (e.key === 'Home') nextIndex = 0;
     else if (e.key === 'End') nextIndex = LANGUAGES.length - 1;
-    const nextLang = LANGUAGES[nextIndex];
-    setDraftLang(nextLang.code);
-    setStatusMsg(null);
+    setHighlightedIdx(nextIndex);
     const opts = listboxRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]');
+    opts?.[nextIndex]?.scrollIntoView({ block: 'nearest' });
     opts?.[nextIndex]?.focus();
   };
 
@@ -252,7 +289,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
               <span id="settings-lang-label" className="text-xs font-bold whitespace-nowrap">
                 {tr.label_app_language}
               </span>
-              <div className="relative">
+              <div ref={langContainerRef} className="relative">
                 <button
                   ref={langBtnRef}
                   type="button"
@@ -262,7 +299,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                   aria-labelledby="settings-lang-label settings-lang-value"
                   title={tr.tooltip_app_language}
                   onClick={() => setLangMenuOpen((v) => !v)}
-                  className={`min-w-[230px] px-3 py-1.5 text-xs border rounded-none flex items-center justify-between gap-2 cursor-pointer transition-colors ${t.secondaryBtn}`}
+                  className={`min-w-[230px] max-w-full px-3 py-1.5 text-xs border rounded-none flex items-center justify-between gap-2 cursor-pointer transition-colors ${t.secondaryBtn}`}
                 >
                   <span id="settings-lang-value" className="inline-flex items-center gap-2">
                     <FlagIcon code={currentLang.code} />
@@ -280,31 +317,35 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                     id="nuframe-lang-listbox"
                     role="listbox"
                     aria-label={tr.label_app_language}
+                    aria-activedescendant={`nuframe-lang-opt-${LANGUAGES[highlightedIdx]?.code ?? draftLang}`}
                     onKeyDown={handleListboxKeyDown}
-                    className={`absolute left-0 top-full mt-1 w-[250px] max-h-[240px] overflow-y-auto border-[1.5px] z-20 ${t.frameClass}`}
+                    className={`absolute left-0 top-full mt-1 w-[250px] max-w-[calc(100vw-3rem)] max-h-[min(240px,45vh)] overflow-y-auto border-[1.5px] z-20 ${t.frameClass}`}
                   >
-                    {LANGUAGES.map((lang) => {
+                    {LANGUAGES.map((lang, idx) => {
                       const selected = lang.code === draftLang;
+                      const active = idx === highlightedIdx;
                       return (
                         <button
                           key={lang.code}
+                          id={`nuframe-lang-opt-${lang.code}`}
                           type="button"
                           role="option"
+                          tabIndex={active ? 0 : -1}
                           aria-selected={selected}
-                          onClick={() => {
-                            setDraftLang(lang.code);
-                            setLangMenuOpen(false);
-                            setStatusMsg(null);
-                            langBtnRef.current?.focus();
-                          }}
-                          className={`w-full px-3 py-1.5 text-xs text-left flex items-center gap-2 cursor-pointer transition-colors eink-focus ${
+                          onMouseEnter={() => setHighlightedIdx(idx)}
+                          onClick={() => commitLanguage(lang.code)}
+                          className={`w-full px-3 py-1.5 text-xs text-left flex items-center gap-2 cursor-pointer eink-focus ${
                             selected
                               ? isDark
                                 ? 'bg-white text-black font-bold'
                                 : 'bg-black text-white font-bold'
-                              : isDark
-                                ? 'hover:bg-neutral-800 text-white'
-                                : 'hover:bg-neutral-100 text-black'
+                              : active
+                                ? isDark
+                                  ? 'bg-neutral-800 text-white'
+                                  : 'bg-neutral-200 text-black'
+                                : isDark
+                                  ? 'hover:bg-neutral-800 text-white'
+                                  : 'hover:bg-neutral-100 text-black'
                           }`}
                         >
                           <FlagIcon code={lang.code} />

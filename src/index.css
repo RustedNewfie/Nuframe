@@ -20,14 +20,30 @@
 @layer base {
   html,
   body {
-    font-family: "Bitter Pro", Georgia, "Times New Roman", serif;
+    font-family:
+      "Bitter Pro",
+      "DejaVu Sans",
+      "Noto Serif",
+      "Noto Sans Armenian",
+      "Noto Sans Georgian",
+      Georgia,
+      "Times New Roman",
+      serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 }
 
 .font-eink {
-  font-family: "Bitter Pro", Georgia, "Times New Roman", serif;
+  font-family:
+    "Bitter Pro",
+    "DejaVu Sans",
+    "Noto Serif",
+    "Noto Sans Armenian",
+    "Noto Sans Georgian",
+    Georgia,
+    "Times New Roman",
+    serif;
 }
 
 /* Monochrome crisp range slider matching egui E-Ink styling */

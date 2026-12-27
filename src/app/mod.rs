@@ -93,6 +93,10 @@ pub struct NuframeApp {
     pub settings_lang: Language,
     pub settings_theme: AppTheme,
     pub settings_status: Option<(bool, String)>,
+    saved_default_archive_format: ArchiveFormat,
+    saved_default_format: OutputFormat,
+    last_cleared_queue: Option<Vec<PathBuf>>,
+    console_copied_at: Option<Instant>,
     active_job: Option<BatchJob>,
     native_menu: Option<NativeMenu>,
     menu_rx: Option<mpsc::Receiver<MenuAction>>,
@@ -129,6 +133,10 @@ impl Default for NuframeApp {
             settings_lang: Language::En,
             settings_theme: AppTheme::Light,
             settings_status: None,
+            saved_default_archive_format: ArchiveFormat::Cbz,
+            saved_default_format: OutputFormat::Jpeg,
+            last_cleared_queue: None,
+            console_copied_at: None,
             active_job: None,
             native_menu: None,
             menu_rx: None,
@@ -174,6 +182,8 @@ impl NuframeApp {
         app.app_icon_texture = Some(icon_texture_from_data(&cc.egui_ctx, &window_icon));
         app.format = prefs.default_image_format;
         app.archive_format = prefs.default_archive_format;
+        app.saved_default_format = prefs.default_image_format;
+        app.saved_default_archive_format = prefs.default_archive_format;
         app.max_width = prefs.max_width.to_string();
         app.max_height = prefs.max_height.to_string();
         app.settings_width = prefs.max_width.to_string();
@@ -214,6 +224,13 @@ impl NuframeApp {
     /// Add supported comic paths with canonical deduplication and return
     /// the count of unsupported paths that were skipped.
     pub fn add_paths_counted(&mut self, paths: Vec<PathBuf>) -> usize {
+        let (_added, _duplicates, unsupported) = self.add_paths_classified(paths);
+        unsupported
+    }
+
+    /// Add supported comic paths with canonical deduplication and return
+    /// `(added, duplicates_skipped, unsupported_skipped)`.
+    pub fn add_paths_classified(&mut self, paths: Vec<PathBuf>) -> (usize, usize, usize) {
         // Canonical dedup: the same file via relative/absolute/symlink paths
         // is queued once (NR-12).
         let canonical = |p: &Path| {
@@ -229,6 +246,8 @@ impl NuframeApp {
             })
         };
         let mut seen: HashSet<PathBuf> = self.queue.iter().map(|p| canonical(p)).collect();
+        let mut added = 0usize;
+        let mut duplicates = 0usize;
         let mut unsupported = 0usize;
         for p in paths {
             if !is_supported_comic(&p) || !p.is_file() {
@@ -238,9 +257,59 @@ impl NuframeApp {
             let key = canonical(&p);
             if seen.insert(key) {
                 self.queue.push(p);
+                added += 1;
+            } else {
+                duplicates += 1;
             }
         }
-        unsupported
+        if added > 0 {
+            self.last_cleared_queue = None;
+        }
+        (added, duplicates, unsupported)
+    }
+
+    /// Clear the queue while keeping a single-step Undo snapshot.
+    pub fn clear_queue(&mut self) {
+        if !self.queue.is_empty() {
+            self.last_cleared_queue = Some(std::mem::take(&mut self.queue));
+        }
+    }
+
+    /// Restore the most recently cleared queue snapshot, if present.
+    pub fn undo_clear_queue(&mut self) -> bool {
+        if let Some(prev) = self.last_cleared_queue.take() {
+            self.queue = prev;
+            return true;
+        }
+        false
+    }
+
+    fn log_drop_result(&mut self, added: usize, duplicates: usize, unsupported: usize) {
+        if unsupported > 0 {
+            let warn_text = format!(
+                "⚠ {}",
+                self.lang
+                    .batch_unsupported_drop()
+                    .replace("{count}", &unsupported.to_string())
+            );
+            self.push_log_line(LogLine {
+                kind: console::LogKind::Warning,
+                text: warn_text,
+                bold_range: None,
+            });
+        }
+        if duplicates > 0 {
+            let info_text = if added > 0 {
+                format!("ℹ +{added} · {duplicates} duplicate(s) skipped.")
+            } else {
+                format!("ℹ {duplicates} duplicate(s) skipped.")
+            };
+            self.push_log_line(LogLine {
+                kind: console::LogKind::Info,
+                text: info_text,
+                bold_range: None,
+            });
+        }
     }
 
     /// Remove one queued comic by index (NR-12); out-of-range is a no-op.
@@ -269,7 +338,8 @@ impl NuframeApp {
             .add_filter("Comic Archives", &["cbz", "cbr", "cb7", "cbt"])
             .pick_files()
         {
-            self.add_paths(files);
+            let (added, duplicates, unsupported) = self.add_paths_classified(files);
+            self.log_drop_result(added, duplicates, unsupported);
         }
     }
 
@@ -315,6 +385,8 @@ impl NuframeApp {
     }
 
     /// Validate and persist settings to `path` before committing them to live app state.
+    /// Preserves previously saved default archive/image formats rather than overwriting
+    /// them with transient main-window format selections.
     pub fn save_and_commit_settings(
         &mut self,
         path: &Path,
@@ -329,8 +401,8 @@ impl NuframeApp {
             max_height,
             language: lang,
             theme,
-            default_archive_format: self.archive_format,
-            default_image_format: self.format,
+            default_archive_format: self.saved_default_archive_format,
+            default_image_format: self.saved_default_format,
         };
         save_prefs(path, &prefs)?;
         self.max_width = max_width.to_string();
@@ -442,18 +514,31 @@ impl NuframeApp {
                 let progress_path = path.clone();
                 let progress_ctx = ctx.clone();
                 let progress_interval = Duration::from_millis(50);
-                let last_repaint = Mutex::new(
+                let last_repaint = Mutex::new((
                     Instant::now()
                         .checked_sub(progress_interval)
                         .unwrap_or_else(Instant::now),
-                );
+                    0usize,
+                ));
                 let report = move |done: usize, total: usize| {
-                    let mut guard = last_repaint
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    if done <= 1 || done >= total || guard.elapsed() >= progress_interval {
-                        *guard = Instant::now();
-                        drop(guard);
+                    let should_send = {
+                        let mut guard = last_repaint
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        if done < guard.1 {
+                            false
+                        } else if done <= 1
+                            || done >= total
+                            || guard.0.elapsed() >= progress_interval
+                        {
+                            guard.0 = Instant::now();
+                            guard.1 = done;
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if should_send {
                         let _ = progress_tx.send(BatchEvent::PageProgress {
                             path: progress_path.clone(),
                             done,
@@ -529,9 +614,14 @@ impl NuframeApp {
             loop {
                 match job.rx.try_recv() {
                     Ok(BatchEvent::PageProgress { path, done, total }) => {
-                        job.page_done = done;
-                        job.page_total = total;
-                        job.current = console::display_file_name(&path);
+                        apply_monotonic_page_progress(
+                            &mut job.current,
+                            &mut job.page_done,
+                            &mut job.page_total,
+                            &path,
+                            done,
+                            total,
+                        );
                     }
                     Ok(BatchEvent::ItemDone {
                         path,
@@ -668,6 +758,8 @@ impl eframe::App for NuframeApp {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
+        let tr = self.lang.tr();
+        let modal_open = self.show_settings || self.show_about;
         if !dropped.is_empty() {
             if self.is_batch_running() {
                 self.push_log_line(LogLine {
@@ -675,27 +767,28 @@ impl eframe::App for NuframeApp {
                     text: self.lang.batch_drop_ignored().to_string(),
                     bold_range: None,
                 });
-            } else if !self.show_settings && !self.show_about {
-                let unsupported = self.add_paths_counted(dropped);
-                if unsupported > 0 {
-                    let warn_text = format!(
-                        "⚠ {}",
-                        self.lang
-                            .batch_unsupported_drop()
-                            .replace("{count}", &unsupported.to_string())
-                    );
-                    self.push_log_line(LogLine {
-                        kind: console::LogKind::Warning,
-                        text: warn_text,
-                        bold_range: None,
-                    });
-                }
+            } else if modal_open {
+                let blocking = if self.show_about {
+                    tr.btn_about
+                } else {
+                    tr.btn_settings
+                };
+                self.push_log_line(LogLine {
+                    kind: console::LogKind::Warning,
+                    text: format!("⚠ {blocking} — {}", tr.btn_close),
+                    bold_range: None,
+                });
+            } else {
+                let (added, duplicates, unsupported) = self.add_paths_classified(dropped);
+                self.log_drop_result(added, duplicates, unsupported);
             }
         }
 
-        let tr = self.lang.tr();
         let running = self.is_batch_running();
+        let files_hovering = !modal_open && !running && ctx.input(|i| !i.raw.hovered_files.is_empty());
         egui::CentralPanel::default().show(ui, |ui| {
+          // Disable background panel interaction while Settings or About is open.
+          ui.add_enabled_ui(!modal_open, |ui| {
             // Top bar
             ui.horizontal(|ui| {
                 if let Some(tex) = &self.app_icon_texture {
@@ -704,7 +797,7 @@ impl eframe::App for NuframeApp {
                         egui::vec2(26.0, 26.0),
                     )));
                 }
-                ui.heading(tr.app_title);
+                ui.add(egui::Label::new(egui::RichText::new(tr.app_title).heading()).truncate());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(secondary_icon_button(
@@ -739,7 +832,7 @@ impl eframe::App for NuframeApp {
             // worker holds a settings snapshot, so live edits would lie.
             ui.add_enabled_ui(!running, |ui| {
                 // Queue actions
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui
                         .add(primary_icon_button(
                             self.icons.as_ref().map(|i| &i.add_files),
@@ -778,18 +871,32 @@ impl eframe::App for NuframeApp {
                         )
                         .clicked()
                     {
-                        self.queue.clear();
+                        self.clear_queue();
+                    }
+                    if self.queue.is_empty() {
+                        if let Some(count) = self.last_cleared_queue.as_ref().map(Vec::len) {
+                            let undo_label = format!("↶ ({count})");
+                            if ui
+                                .button(undo_label)
+                                .on_hover_text(format!("{}: {count}", tr.btn_add_comics))
+                                .clicked()
+                            {
+                                self.undo_clear_queue();
+                            }
+                        }
                     }
                 });
 
                 // Current output destination + reset to next-to-source (NR-12)
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let dest = self
                         .output_dir
                         .as_ref()
                         .map(|p| p.display().to_string())
                         .unwrap_or_else(|| tr.label_output_next_to_source.to_string());
-                    ui.label(format!("{}: {dest}", tr.btn_output_folder));
+                    let label_text = format!("{}: {dest}", tr.btn_output_folder);
+                    ui.add(egui::Label::new(label_text).truncate())
+                        .on_hover_text(dest);
                     if ui
                         .add_enabled(
                             self.output_dir.is_some(),
@@ -806,28 +913,39 @@ impl eframe::App for NuframeApp {
                     }
                 });
 
-                // Scrollable queue with per-item remove (NR-12)
+                // Scrollable queue with per-item remove (NR-12), basename display & drag-over highlight
                 let mut remove_index = None;
-                egui::ScrollArea::vertical()
-                    .max_height(110.0)
+                let queue_max_h = (ui.available_height() * 0.30).clamp(110.0, 260.0);
+                let queue_stroke = if files_hovering {
+                    egui::Stroke::new(2.0_f32, ui.visuals().text_color())
+                } else {
+                    egui::Stroke::NONE
+                };
+                egui::Frame::NONE
+                    .stroke(queue_stroke)
+                    .inner_margin(egui::Margin::same(if files_hovering { 4 } else { 0 }))
                     .show(ui, |ui| {
-                        if self.queue.is_empty() {
-                            ui.label(tr.drop_prompt);
-                        } else {
-                            for (idx, p) in self.queue.iter().enumerate() {
-                                ui.horizontal(|ui| {
-                                    let remove_tip = format!(
-                                        "{}: {}",
-                                        tr.btn_remove,
-                                        console::display_file_name(p)
-                                    );
-                                    if ui.button("✕").on_hover_text(remove_tip).clicked() {
-                                        remove_index = Some(idx);
+                        egui::ScrollArea::vertical()
+                            .id_salt("queue_scroll")
+                            .max_height(queue_max_h)
+                            .show(ui, |ui| {
+                                if self.queue.is_empty() {
+                                    ui.label(tr.drop_prompt);
+                                } else {
+                                    for (idx, p) in self.queue.iter().enumerate() {
+                                        let name = console::display_file_name(p);
+                                        let full = p.display().to_string();
+                                        ui.horizontal(|ui| {
+                                            let remove_tip = format!("{}: {name}", tr.btn_remove);
+                                            if ui.button("✕").on_hover_text(remove_tip).clicked() {
+                                                remove_index = Some(idx);
+                                            }
+                                            ui.add(egui::Label::new(name).truncate())
+                                                .on_hover_text(full);
+                                        });
                                     }
-                                    ui.label(p.display().to_string());
-                                });
-                            }
-                        }
+                                }
+                            });
                     });
                 if let Some(idx) = remove_index {
                     self.remove_queue_item(idx);
@@ -835,7 +953,7 @@ impl eframe::App for NuframeApp {
                 ui.separator();
 
                 // Selectable output format directly above the quality slider
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 15.0);
                     ui.label(tr.label_image_format)
                         .on_hover_text(tr.tooltip_image_format);
@@ -843,56 +961,62 @@ impl eframe::App for NuframeApp {
                         ui.selectable_value(&mut self.format, fmt, fmt.label());
                     }
                 });
-                if self.format != OutputFormat::Png {
-                    ui.horizontal(|ui| {
-                        let quality_label = ui
-                            .label(tr.label_quality)
-                            .on_hover_text(tr.tooltip_quality)
-                            .id;
-                        let enabled = !(self.format == OutputFormat::Webp && self.lossless);
-                        ui.add_enabled(
-                            enabled,
-                            egui::Slider::new(&mut self.quality, 10.0..=100.0).step_by(1.0),
-                        )
-                        .labelled_by(quality_label);
-                        if self.format == OutputFormat::Webp {
-                            ui.checkbox(&mut self.lossless, tr.chk_lossless);
-                        }
-                    });
-                }
+                // Keep quality row mounted on PNG to prevent vertical layout shift.
+                ui.horizontal_wrapped(|ui| {
+                    let quality_label = ui
+                        .label(tr.label_quality)
+                        .on_hover_text(tr.tooltip_quality)
+                        .id;
+                    let is_png = self.format == OutputFormat::Png;
+                    let enabled = !is_png && !(self.format == OutputFormat::Webp && self.lossless);
+                    ui.add_enabled(
+                        enabled,
+                        egui::Slider::new(&mut self.quality, 10.0..=100.0)
+                            .step_by(1.0)
+                            .show_value(!is_png),
+                    )
+                    .labelled_by(quality_label);
+                    if is_png {
+                        ui.small("PNG");
+                    } else if self.format == OutputFormat::Webp {
+                        ui.checkbox(&mut self.lossless, tr.chk_lossless);
+                    }
+                });
 
                 // Output archive format & resize limits
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(tr.label_archive_format)
                         .on_hover_text(tr.tooltip_archive_format);
                     for af in ArchiveFormat::ALL {
                         ui.selectable_value(&mut self.archive_format, af, af.label());
                     }
                 });
-                ui.horizontal(|ui| {
-                    ui.label(tr.label_max_dimensions);
-                    let w_label = ui
-                        .label("W")
-                        .on_hover_text(format!("{} (W)", tr.label_max_dimensions))
-                        .id;
-                    ui.add(egui::TextEdit::singleline(&mut self.max_width).desired_width(60.0))
-                        .labelled_by(w_label)
-                        .on_hover_text(format!("{} (W)", tr.label_max_dimensions));
-                    ui.label("×");
-                    let h_label = ui
-                        .label("H")
-                        .on_hover_text(format!("{} (H)", tr.label_max_dimensions))
-                        .id;
-                    ui.add(egui::TextEdit::singleline(&mut self.max_height).desired_width(60.0))
-                        .labelled_by(h_label)
-                        .on_hover_text(format!("{} (H)", tr.label_max_dimensions));
-                    ui.label("px");
-                });
-                if let Err(err) = validate_dimensions(&self.max_width, &self.max_height) {
+                let dim_check = validate_dimensions(&self.max_width, &self.max_height);
+                let (w_invalid, h_invalid) = dialogs::dimension_error_flags(&dim_check);
+                ui.label(tr.label_max_dimensions);
+                dialogs::dimension_inputs_row(
+                    ui,
+                    &mut self.max_width,
+                    &mut self.max_height,
+                    tr.label_max_dimensions,
+                    60.0,
+                    w_invalid,
+                    h_invalid,
+                    self.theme.is_dark(),
+                );
+                if let Err(err) = dim_check {
                     ui.colored_label(
                         console::log_line_color(console::LogKind::Error, self.theme.is_dark()),
                         err.localized(self.lang),
                     );
+                } else {
+                    ui.small(format!(
+                        "{}–{} × {}–{} px",
+                        crate::types::MIN_WIDTH,
+                        crate::types::MAX_WIDTH,
+                        crate::types::MIN_HEIGHT,
+                        crate::types::MAX_HEIGHT
+                    ));
                 }
 
                 ui.checkbox(&mut self.remove_os_junk, tr.chk_remove_os_junk)
@@ -907,7 +1031,7 @@ impl eframe::App for NuframeApp {
             let valid = !running
                 && validate_dimensions(&self.max_width, &self.max_height).is_ok()
                 && !self.queue.is_empty();
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
                         valid,
@@ -951,11 +1075,20 @@ impl eframe::App for NuframeApp {
                         0.0
                     };
                     let cancelling = job.cancel.load(Ordering::Relaxed);
-                    let label = if job.page_total > 0 {
+                    let cancel_label = if cancelling {
+                        format!("{}…", self.lang.btn_cancel())
+                    } else {
+                        self.lang.btn_cancel().to_string()
+                    };
+                    let label = if cancelling {
+                        cancel_label.clone()
+                    } else if job.page_total > 0 {
                         format!(
                             "{}/{} · {} {}/{}",
                             job.completed, job.total, job.current, job.page_done, job.page_total
                         )
+                    } else if !job.current.is_empty() {
+                        format!("{}/{} · {}", job.completed, job.total, job.current)
                     } else {
                         format!("{}/{}", job.completed, job.total)
                     };
@@ -967,7 +1100,7 @@ impl eframe::App for NuframeApp {
                     if ui
                         .add_enabled(
                             !cancelling,
-                            secondary_icon_button(None, self.lang.btn_cancel(), ui, !cancelling),
+                            secondary_icon_button(None, &cancel_label, ui, !cancelling),
                         )
                         .clicked()
                     {
@@ -978,8 +1111,6 @@ impl eframe::App for NuframeApp {
 
             // Copyable read-only styled console
             ui.add_space(6.0);
-            ui.label(tr.heading_console)
-                .on_hover_text(tr.tooltip_console);
             if self.cached_log_rev != self.log_revision {
                 console::trim_log_lines(&mut self.log_lines);
                 self.cached_log_text = self
@@ -990,6 +1121,44 @@ impl eframe::App for NuframeApp {
                     .join("\n");
                 self.cached_log_rev = self.log_revision;
                 self.cached_galley = None;
+            }
+            let copied_recently = self
+                .console_copied_at
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(1500));
+            if !copied_recently {
+                self.console_copied_at = None;
+            }
+            let mut copy_clicked = false;
+            let console_label = ui
+                .horizontal(|ui| {
+                    let lbl = ui
+                        .label(tr.heading_console)
+                        .on_hover_text(tr.tooltip_console)
+                        .id;
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let copy_label = if copied_recently {
+                            self.lang.btn_copied()
+                        } else {
+                            self.lang.btn_copy_log()
+                        };
+                        let can_copy = !self.cached_log_text.is_empty();
+                        if ui
+                            .add_enabled(
+                                can_copy,
+                                secondary_icon_button(None, copy_label, ui, can_copy),
+                            )
+                            .clicked()
+                        {
+                            copy_clicked = true;
+                        }
+                    });
+                    lbl
+                })
+                .inner;
+            if copy_clicked {
+                ctx.copy_text(self.cached_log_text.clone());
+                self.console_copied_at = Some(Instant::now());
+                ctx.request_repaint_after(Duration::from_millis(1550));
             }
             let log_text = self.cached_log_text.as_str();
             let lines = &self.log_lines;
@@ -1036,8 +1205,11 @@ impl eframe::App for NuframeApp {
                 galley
             };
             let mut log_str = log_text;
+            let console_max_h = (ui.available_height() - 8.0).max(120.0);
             egui::ScrollArea::vertical()
-                .max_height(140.0)
+                .id_salt("console_scroll")
+                .max_height(console_max_h)
+                .stick_to_bottom(true)
                 .show(ui, |ui| {
                     ui.add(
                         egui::TextEdit::multiline(&mut log_str)
@@ -1045,13 +1217,35 @@ impl eframe::App for NuframeApp {
                             .desired_width(f32::INFINITY)
                             .desired_rows(4)
                             .layouter(&mut layouter),
-                    );
+                    )
+                    .labelled_by(console_label);
                 });
+          });
         });
 
         self.show_settings_dialog(&ctx);
         self.show_about_dialog(&ctx);
     }
+}
+
+/// Monotonically apply a `PageProgress` update so out-of-order worker messages
+/// never cause the displayed page counter to step backward for the same archive.
+pub fn apply_monotonic_page_progress(
+    current_name: &mut String,
+    page_done: &mut usize,
+    page_total: &mut usize,
+    path: &Path,
+    done: usize,
+    total: usize,
+) -> bool {
+    let next_name = console::display_file_name(path);
+    if *current_name == next_name && done < *page_done {
+        return false;
+    }
+    *current_name = next_name;
+    *page_done = done;
+    *page_total = total;
+    true
 }
 
 /// Return true when `err` represents cooperative batch cancellation.

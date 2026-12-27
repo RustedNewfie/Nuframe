@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
+  APP_VERSION,
   DEFAULT_PREFS,
   DEMO_COMICS,
   classifyIncomingComicFiles,
@@ -8,6 +11,7 @@ import {
   formatBatchSummaryLine,
   formatCompactLogLine,
   formatDimensionError,
+  formatDropNotice,
   isComicInfoEntry,
   isConvertibleImage,
   isOsJunkEntry,
@@ -17,6 +21,7 @@ import {
   quantizeEInkGrayscale,
   sanitizePrefs,
   simulateArchiveConversion,
+  summarizeQueueRow,
   uniqueRootName,
   validateDimensions,
 } from './nuframeEngine';
@@ -394,5 +399,48 @@ test('localized log/summary formatting uses provided templates and produces uniq
     summary_saved: 'Économisé',
   });
   assert.equal(sum.text, '2 sur 2 converties avec succès - Économisé 6.00 MB (60.0%)');
+});
+
+test('formatDropNotice accurately distinguishes duplicate-only, unsupported-only, and mixed drops', () => {
+  const labels = {
+    notice_added_files: 'Added {count} comic archive(s) to queue.',
+    notice_unsupported_files: 'Only .cbz, .cbr, .cb7, and .cbt comic book archives are accepted.',
+  };
+  assert.equal(
+    formatDropNotice({ added: 0, skippedDuplicate: 0, skippedUnsupported: 0 }, labels),
+    null,
+  );
+  assert.equal(
+    formatDropNotice({ added: 2, skippedDuplicate: 0, skippedUnsupported: 0 }, labels),
+    'Added 2 comic archive(s) to queue.',
+  );
+  assert.equal(
+    formatDropNotice({ added: 0, skippedDuplicate: 2, skippedUnsupported: 0 }, labels),
+    'Skipped 2 duplicate(s) already in queue.',
+  );
+  assert.equal(
+    formatDropNotice({ added: 0, skippedDuplicate: 0, skippedUnsupported: 1 }, labels),
+    labels.notice_unsupported_files,
+  );
+  assert.equal(
+    formatDropNotice({ added: 1, skippedDuplicate: 2, skippedUnsupported: 3 }, labels),
+    'Added 1 comic archive(s) to queue. Skipped 2 duplicate(s) already in queue. 3 unsupported file(s) skipped.',
+  );
+});
+
+test('summarizeQueueRow and APP_VERSION match workspace manifests', () => {
+  const meta = summarizeQueueRow(DEMO_COMICS[0]);
+  assert.equal(meta.pageCount, 7);
+  assert.equal(meta.junkCount, 2);
+  assert.equal(meta.hasNested, true);
+
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+    version: string;
+  };
+  const cargo = fs.readFileSync(path.join(root, 'Cargo.toml'), 'utf8');
+  const cargoVer = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+  assert.equal(APP_VERSION, pkg.version);
+  assert.equal(APP_VERSION, cargoVer);
 });
 

@@ -110,7 +110,7 @@ impl NuframeApp {
                     ui.hyperlink_to("Lucide Icons (ISC)", "https://lucide.dev");
                 });
                 ui.horizontal(|ui| {
-                    ui.small("Companion apps:");
+                    ui.small(self.lang.label_companion_apps());
                     ui.hyperlink_to("Nuflow", "https://github.com/RustedNewfie/Nuflow");
                     ui.small("·");
                     ui.hyperlink_to("Nufolio", "https://github.com/RustedNewfie/Nufolio");
@@ -145,7 +145,9 @@ impl NuframeApp {
         // `Memory::any_popup_open` is crate-private in egui 0.38 (E0624);
         // `Popup::is_any_open` is the public equivalent.
         let popup_open = egui::Popup::is_any_open(ctx);
-        let escape_pressed = !popup_open && ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        // Only the top-most dialog consumes Escape when About is open over Settings.
+        let escape_pressed =
+            !self.show_about && !popup_open && ctx.input(|i| i.key_pressed(egui::Key::Escape));
         egui::Window::new(tr.btn_settings)
             .collapsible(false)
             .resizable(false)
@@ -156,28 +158,28 @@ impl NuframeApp {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.image_resizer), 17.0);
                     ui.heading(tr.label_max_dimensions);
                 });
-                ui.horizontal(|ui| {
-                    let w_label = ui
-                        .label("W")
-                        .on_hover_text(format!("{} (W)", tr.label_max_dimensions))
-                        .id;
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.settings_width).desired_width(65.0),
-                    )
-                    .labelled_by(w_label)
-                    .on_hover_text(format!("{} (W)", tr.label_max_dimensions));
-                    ui.label("×");
-                    let h_label = ui
-                        .label("H")
-                        .on_hover_text(format!("{} (H)", tr.label_max_dimensions))
-                        .id;
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.settings_height).desired_width(65.0),
-                    )
-                    .labelled_by(h_label)
-                    .on_hover_text(format!("{} (H)", tr.label_max_dimensions));
-                    ui.label("px");
-                });
+                let live_check =
+                    types::validate_dimensions(&self.settings_width, &self.settings_height);
+                let (w_invalid, h_invalid) = dimension_error_flags(&live_check);
+                dimension_inputs_row(
+                    ui,
+                    &mut self.settings_width,
+                    &mut self.settings_height,
+                    tr.label_max_dimensions,
+                    65.0,
+                    w_invalid,
+                    h_invalid,
+                    self.theme.is_dark(),
+                );
+                if live_check.is_ok() {
+                    ui.small(format!(
+                        "{}–{} × {}–{} px",
+                        types::MIN_WIDTH,
+                        types::MAX_WIDTH,
+                        types::MIN_HEIGHT,
+                        types::MAX_HEIGHT
+                    ));
+                }
                 ui.add_space(8.0);
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -193,26 +195,52 @@ impl NuframeApp {
                         .height(260.0)
                         .selected_text(self.settings_lang.native_name())
                         .show_ui(ui, |ui| {
-                            for candidate in i18n::Language::ALL {
-                                let selected = self.settings_lang == candidate;
-                                let row = ui.horizontal(|ui| {
-                                    paint_flag_icon(ui, candidate);
-                                    ui.selectable_label(selected, candidate.native_name())
-                                        .clicked()
-                                });
-                                let row_clicked = row.inner
-                                    || ui
-                                        .interact(
-                                            row.response.rect,
-                                            ui.scope_id().with(("lang_row", candidate.code())),
-                                            egui::Sense::click(),
-                                        )
-                                        .clicked();
-                                if row_clicked {
-                                    self.settings_lang = candidate;
-                                    self.settings_status = None;
-                                }
-                            }
+                            ui.with_layout(
+                                egui::Layout::top_down_justified(egui::Align::LEFT),
+                                |ui| {
+                                    for candidate in i18n::Language::ALL {
+                                        let selected = self.settings_lang == candidate;
+                                        let mut job = egui::text::LayoutJob::default();
+                                        let fg = if selected {
+                                            ui.visuals().selection.stroke.color
+                                        } else {
+                                            ui.visuals().text_color()
+                                        };
+                                        job.append(
+                                            &format!(
+                                                "[{}] ",
+                                                candidate.code().to_ascii_uppercase()
+                                            ),
+                                            0.0,
+                                            egui::TextFormat {
+                                                font_id: egui::FontId::new(
+                                                    10.0,
+                                                    egui::FontFamily::Monospace,
+                                                ),
+                                                color: fg,
+                                                ..Default::default()
+                                            },
+                                        );
+                                        job.append(
+                                            candidate.native_name(),
+                                            0.0,
+                                            egui::TextFormat {
+                                                font_id: egui::FontId::new(
+                                                    12.5,
+                                                    egui::FontFamily::Proportional,
+                                                ),
+                                                color: fg,
+                                                ..Default::default()
+                                            },
+                                        );
+                                        // Single selectable_label per row avoids duplicate AccessKit/click nodes.
+                                        if ui.selectable_label(selected, job).clicked() {
+                                            self.settings_lang = candidate;
+                                            self.settings_status = None;
+                                        }
+                                    }
+                                },
+                            );
                         })
                         .response
                         .labelled_by(lang_label);
@@ -239,8 +267,6 @@ impl NuframeApp {
                     }
                 });
                 ui.add_space(6.0);
-                let live_check =
-                    types::validate_dimensions(&self.settings_width, &self.settings_height);
                 if let Err(err) = &live_check {
                     ui.colored_label(
                         log_line_color(LogKind::Error, self.theme.is_dark()),
@@ -255,7 +281,7 @@ impl NuframeApp {
                     ui.colored_label(log_line_color(kind, self.theme.is_dark()), msg);
                 }
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui
                         .add_enabled(
                             live_check.is_ok(),
@@ -296,9 +322,10 @@ impl NuframeApp {
                     if ui.button(tr.btn_reset_defaults).clicked() {
                         self.settings_width = types::DEFAULT_MAX_WIDTH.to_string();
                         self.settings_height = types::DEFAULT_MAX_HEIGHT.to_string();
-                        self.settings_lang = types::Prefs::default().language;
+                        self.settings_lang = i18n::Language::En;
                         self.settings_theme = types::AppTheme::Light;
-                        self.settings_status = None;
+                        self.settings_status =
+                            Some((true, i18n::Language::En.status_settings_reset().into()));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button(tr.btn_close).clicked() {
@@ -309,4 +336,71 @@ impl NuframeApp {
             });
         self.show_settings = open && !close_clicked && !escape_pressed;
     }
+}
+
+/// Determine per-field invalid flags from a dimension validation result.
+pub fn dimension_error_flags(
+    result: &Result<(u32, u32), crate::error::NuframeError>,
+) -> (bool, bool) {
+    match result {
+        Ok(_) => (false, false),
+        Err(
+            crate::error::NuframeError::WidthNotNumber { .. }
+            | crate::error::NuframeError::WidthOutOfRange { .. },
+        ) => (true, false),
+        Err(
+            crate::error::NuframeError::HeightNotNumber { .. }
+            | crate::error::NuframeError::HeightOutOfRange { .. },
+        ) => (false, true),
+        Err(_) => (true, true),
+    }
+}
+
+/// Shared W × H dimension input row with per-field validation border highlights.
+#[allow(clippy::too_many_arguments)]
+pub fn dimension_inputs_row(
+    ui: &mut egui::Ui,
+    width: &mut String,
+    height: &mut String,
+    label_prefix: &str,
+    field_width: f32,
+    width_invalid: bool,
+    height_invalid: bool,
+    is_dark: bool,
+) {
+    let err_color = log_line_color(LogKind::Error, is_dark);
+    ui.horizontal_wrapped(|ui| {
+        let w_label = ui
+            .label("W")
+            .on_hover_text(format!("{label_prefix} (W)"))
+            .id;
+        ui.scope(|ui| {
+            if width_invalid {
+                ui.visuals_mut().widgets.inactive.bg_stroke =
+                    egui::Stroke::new(1.5_f32, err_color);
+                ui.visuals_mut().widgets.hovered.bg_stroke =
+                    egui::Stroke::new(2.0_f32, err_color);
+            }
+            ui.add(egui::TextEdit::singleline(width).desired_width(field_width))
+                .labelled_by(w_label)
+                .on_hover_text(format!("{label_prefix} (W)"));
+        });
+        ui.label("×");
+        let h_label = ui
+            .label("H")
+            .on_hover_text(format!("{label_prefix} (H)"))
+            .id;
+        ui.scope(|ui| {
+            if height_invalid {
+                ui.visuals_mut().widgets.inactive.bg_stroke =
+                    egui::Stroke::new(1.5_f32, err_color);
+                ui.visuals_mut().widgets.hovered.bg_stroke =
+                    egui::Stroke::new(2.0_f32, err_color);
+            }
+            ui.add(egui::TextEdit::singleline(height).desired_width(field_width))
+                .labelled_by(h_label)
+                .on_hover_text(format!("{label_prefix} (H)"));
+        });
+        ui.label("px");
+    });
 }

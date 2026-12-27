@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { ExternalLink, Mail, X } from 'lucide-react';
 import { type LangCode, getTranslations } from './i18n';
+import { APP_VERSION } from './nuframeEngine';
 import { getEInkTokens } from './themeTokens';
 
 interface AboutModalProps {
@@ -115,7 +116,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
             <div>
               <h3 className="text-sm font-bold">Nuframe — Comic Optimizer</h3>
               <p className={`text-xs font-mono tabular-nums mt-0.5 ${t.mutedClass}`}>
-                {tr.label_version} 0.0.6 (MIT License)
+                {tr.label_version} {APP_VERSION} (MIT License)
               </p>
               <p className={`text-xs mt-1.5 leading-relaxed ${t.mutedClass}`}>
                 Native macOS, Windows &amp; Linux Rust GUI (eframe/egui) for CBZ, CBR, CB7 (7z), and

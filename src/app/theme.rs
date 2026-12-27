@@ -295,6 +295,7 @@ pub fn eink_visuals(theme: AppTheme) -> egui::Visuals {
     visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, ink);
     visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::ZERO;
     visuals.widgets.inactive.bg_fill = track_bg;
+    visuals.widgets.inactive.weak_bg_fill = bg;
     visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, ink);
     visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, ink);
     visuals.widgets.inactive.corner_radius = egui::CornerRadius::ZERO;

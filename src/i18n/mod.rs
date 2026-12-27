@@ -91,6 +91,10 @@ pub struct LocaleExtras {
     pub err_cancelled: &'static str,
     pub err_generic: &'static str,
     pub summary_saved: &'static str,
+    pub label_companion_apps: &'static str,
+    pub status_settings_reset: &'static str,
+    pub btn_copy_log: &'static str,
+    pub btn_copied: &'static str,
 }
 
 impl LocaleExtras {
@@ -135,6 +139,10 @@ impl LocaleExtras {
             err_cancelled: "Conversion cancelled.",
             err_generic: "Operation failed: {detail}",
             summary_saved: "Saved",
+            label_companion_apps: "Companion apps:",
+            status_settings_reset: "Defaults restored. Click Save defaults to persist.",
+            btn_copy_log: "Copy log",
+            btn_copied: "Copied",
         }
     }
 }
@@ -364,6 +372,22 @@ impl Language {
         self.extras().batch_unsupported_drop
     }
 
+    pub fn label_companion_apps(self) -> &'static str {
+        self.extras().label_companion_apps
+    }
+
+    pub fn status_settings_reset(self) -> &'static str {
+        self.extras().status_settings_reset
+    }
+
+    pub fn btn_copy_log(self) -> &'static str {
+        self.extras().btn_copy_log
+    }
+
+    pub fn btn_copied(self) -> &'static str {
+        self.extras().btn_copied
+    }
+
     pub fn tr(self) -> Translations {
         if self == Self::En {
             return Translations::english();
@@ -498,7 +522,8 @@ impl Translations {
             tooltip_grayscale: "Quantize luminance to 0, 85, 170, 255 preserving alpha",
             tooltip_preview: "Run the real pipeline in temp storage without writing output files",
             tooltip_convert: "Save non-destructive optimized archives",
-            tooltip_console: "Selectable console — copy with Cmd+A / Cmd+C or mouse selection",
+            tooltip_console:
+                "Selectable console — copy with Ctrl/Cmd+A / Ctrl/Cmd+C or mouse selection",
         }
     }
 }

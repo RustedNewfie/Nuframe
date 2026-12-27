@@ -3,6 +3,7 @@ export interface EInkTokens {
   frameClass: string;
   panelBorder: string;
   dividerClass: string;
+  dropZoneBorder: string;
   mutedClass: string;
   inputClass: string;
   secondaryBtn: string;
@@ -19,6 +20,7 @@ export function getEInkTokens(isDark: boolean): EInkTokens {
       : 'bg-white text-black border-black',
     panelBorder: isDark ? 'border-white' : 'border-black',
     dividerClass: isDark ? 'border-white/25' : 'border-black/20',
+    dropZoneBorder: isDark ? 'border-white/55' : 'border-black/55',
     mutedClass: isDark ? 'text-neutral-300' : 'text-neutral-600',
     inputClass: isDark
       ? 'bg-black text-white border-white eink-focus'
