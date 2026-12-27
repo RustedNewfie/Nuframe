@@ -1,9 +1,9 @@
 ---
 name: "nuframe-comic-optimizer"
-description: "Architecture, conventions, CBZ/CBR/CB7/CBT archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.0.6."
+description: "Architecture, conventions, CBZ/CBR/CB7/CBT archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.1.0."
 ---
 
-# Nuframe Engineering Guide (`v0.0.6`)
+# Nuframe Engineering Guide (`v0.1.0`)
 
 Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitter Pro typography, Lucide icon licensing, About dialog, 44-language framework, and 3-DMG + Windows + Linux AppImage release pipeline of **`RustedNewfie/Nuflow`** and **`RustedNewfie/Nufolio`**.
 
@@ -45,7 +45,7 @@ RAR pre-list caps (`unrar lt`/`bsdtar -t -v -f` parsed by `parse_unrar_listing`/
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`; scales `icon_512x512@2x.png` to `1024×1024` and writes Finder `.DS_Store` layout with `assets/dmg_background.png` when Finder is available)
 - `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`, pins `appimagetool 1.9.1` with SHA-256 verification)
 - `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`; pass `-RequireInstaller` to fail if `ISCC.exe` is missing)
-- `assets/dmg_background.png` (`660×440`) matches Nuflow's DMG style and shows `v0.0.6` in the header; regenerate on every version bump.
+- `assets/dmg_background.png` (`660×440`) matches Nuflow's DMG style and shows `v0.1.0` in the header; regenerate on every version bump.
 
 ## Nightly Builds, Release Promotion & Automation
 
@@ -53,12 +53,12 @@ RAR pre-list caps (`unrar lt`/`bsdtar -t -v -f` parsed by `parse_unrar_listing`/
 - **Promoting a nightly to a release**: dispatch `.github/workflows/release.yml` with `macos_run_id` set to the nightly run ID. `fetch-macos-nightly` validates the run ID, workflow path, `success` conclusion, and exact **`head_sha == github.sha`** before reusing the 3 DMGs alongside fresh Windows and Linux builds.
 - **Release checksums & notes**: `publish-release` emits per-file `*.sha256` checksums plus verified `SHA256SUMS.txt`, extracts the matching `## [<version>]` section from `CHANGELOG.md`, and appends macOS Gatekeeper, Windows SmartScreen, and Linux AppImage install notes.
 - **Dependabot auto-merge** (`.github/workflows/dependabot-auto-merge.yml`): automatically squash-merges **patch** updates (`semver-patch`) once CI passes; minor/major updates wait for manual review.
-- **Toolchain & lockfiles**: Rust **1.95+** (`rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require 1.95, and `parlance` is pinned to 0.1.1 in `Cargo.lock` because 0.1.2 requires Rust 1.96). CI/nightly/release pin toolchain `1.95`. `package-lock.json` is committed (`0.0.6`, 0 vulnerabilities); `Cargo.lock` must be regenerated locally via `cargo generate-lockfile` when missing before `--locked` CI/release runs. GitHub repository settings are configured like Nuflow/Nufolio: **Actions → Read and write permissions**, **Allow auto-merge**, and **Automatically delete head branches** are enabled, and branch protection on `main` requires `Rust & Packaging (Windows)`, `Rust & AppImage Packaging (x86_64)`, `Rust & AppImage Packaging (aarch64)`, and `Preview App (Web)` (excluding macOS so queued macOS runners never block merges).
+- **Toolchain & lockfiles**: Rust **1.95+** (`rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require 1.95, and `parlance` is pinned to 0.1.1 in `Cargo.lock` because 0.1.2 requires Rust 1.96). CI/nightly/release pin toolchain `1.95`. `package-lock.json` is committed (`0.1.0`, 0 vulnerabilities); `Cargo.lock` must be regenerated locally via `cargo generate-lockfile` when missing before `--locked` CI/release runs. GitHub repository settings are configured like Nuflow/Nufolio: **Actions → Read and write permissions**, **Allow auto-merge**, and **Automatically delete head branches** are enabled, and branch protection on `main` requires `Rust & Packaging (Windows)`, `Rust & AppImage Packaging (x86_64)`, `Rust & AppImage Packaging (aarch64)`, and `Preview App (Web)` (excluding macOS so queued macOS runners never block merges).
 
 ## Important Implementation Notes
 
 - **`.cb7`/`.cbt`**: real 7z (pure-Rust `sevenz-rust2`, features `aes256,bzip2,compress,deflate,ppmd`) and tar (`tar`, GNU header for long filenames, no xattr) in both directions, same caps/NR-06 pre-filter/noclobber atomic writes as ZIP; used-zip-fallback stays CBR-only. Generic `.zip`/`.rar`/`.7z`/`.tar` extensions are intentionally not accepted as input.
 - **`.cbr` writing**: Because RAR creation is proprietary, pure Rust writes ZIP archives (Stored for JPEG/WebP/PNG pages, DEFLATE-9 for text/XML). If a user selects `.cbr`, `write_comic_archive` invokes the system `rar` CLI when installed; otherwise it writes ZIP bytes with the `.cbr` extension (noted in console details).
-- **Web preview**: The interactive web preview in `src/preview/` (`nuframe_prefs_v0_0_5` with `v0_0_4`/`v0_0_1` fallback, validated via `sanitizePrefs`, strict TypeScript) showcases the exact E-Ink UI, 44-language localization across queue/console/modals/explorer, dual themes with WCAG AA disabled contrast, modal focus traps + `Escape` + keyboard language listbox navigation + ARIA tablist arrow-key navigation, `.eink-focus` rings, settings validation, dry-run console simulation (with `ComicInfo.xml` preservation, natural sorting, warning styling, `1.0` stored/tar container factor, and explicit `[Simulated]` disclosure for dropped files and demo output-folder selection), real canvas 4-level E-Ink grayscale/image compression demo, About dialog, and Rust repository source explorer.
+- **Web preview**: The interactive web preview in `src/preview/` (`nuframe_prefs_v0_1_0` with `v0_0_6`/`v0_0_5`/`v0_0_4`/`v0_0_1` fallback, validated via `sanitizePrefs`, strict TypeScript) showcases the exact E-Ink UI, 44-language localization across queue/console/modals/explorer, dual themes with WCAG AA disabled contrast, modal focus traps + `Escape` + keyboard language listbox navigation + ARIA tablist arrow-key navigation, `.eink-focus` rings, settings validation, dry-run console simulation (with `ComicInfo.xml` preservation, natural sorting, warning styling, `1.0` stored/tar container factor, and explicit `[Simulated]` disclosure for dropped files and demo output-folder selection), real canvas 4-level E-Ink grayscale/image compression demo, About dialog, and Rust repository source explorer.
 - **Fuzz targets (`fuzz/`)**: 7 separate nightly-only `cargo-fuzz` targets (`path_predicate`, `zip_reader`, `sevenz_reader`, `tar_reader`, `rar_listing`, `image_decode`, `image_headers`); excluded from stable CI builds.
 - **Environment verification**: Rust tests compile and run via local Rust 1.95+ or GitHub Actions CI.
