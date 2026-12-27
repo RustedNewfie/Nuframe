@@ -160,213 +160,218 @@ impl NuframeApp {
             .resizable(false)
             .open(&mut open)
             .show(ctx, |ui| {
-              ui.add_enabled_ui(!self.show_about, |ui| {
-                ui.set_min_width(360.0);
-                ui.horizontal(|ui| {
-                    draw_icon(ui, self.icons.as_ref().map(|i| &i.image_resizer), 17.0);
-                    ui.heading(tr.label_max_dimensions);
-                });
-                let live_check =
-                    types::validate_dimensions(&self.settings_width, &self.settings_height);
-                let (w_invalid, h_invalid) = dimension_error_flags(&live_check);
-                dimension_inputs_row(
-                    ui,
-                    &mut self.settings_width,
-                    &mut self.settings_height,
-                    tr.label_max_dimensions,
-                    65.0,
-                    w_invalid,
-                    h_invalid,
-                    self.theme.is_dark(),
-                );
-                if live_check.is_ok() {
-                    ui.small(format!(
-                        "{}–{} × {}–{} px",
-                        types::MIN_WIDTH,
-                        types::MAX_WIDTH,
-                        types::MIN_HEIGHT,
-                        types::MAX_HEIGHT
-                    ));
-                }
-                ui.add_space(8.0);
-                ui.separator();
-                ui.horizontal(|ui| {
-                    draw_icon(ui, self.icons.as_ref().map(|i| &i.translate), 17.0);
-                    ui.heading(tr.settings_lang_heading);
-                });
-                ui.label(tr.settings_lang_desc);
-                ui.horizontal(|ui| {
-                    let filter_lbl = ui.small(self.lang.label_lang_filter()).id;
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.settings_lang_filter)
-                            .desired_width(110.0),
-                    )
-                    .labelled_by(filter_lbl)
-                    .on_hover_text(self.lang.label_lang_filter());
-                });
-                ui.horizontal(|ui| {
-                    let lang_label = ui.label(tr.label_app_language).id;
-                    paint_flag_icon(ui, self.settings_lang);
-                    egui::ComboBox::from_id_salt("nuframe_lang_combo")
-                        .width(210.0)
-                        .height(260.0)
-                        .selected_text(self.settings_lang.native_name())
-                        .show_ui(ui, |ui| {
-                            ui.with_layout(
-                                egui::Layout::top_down_justified(egui::Align::LEFT),
-                                |ui| {
-                                    let mut shown = 0usize;
-                                    for candidate in i18n::Language::ALL {
-                                        if !language_matches_filter(
-                                            candidate,
-                                            &self.settings_lang_filter,
-                                        ) {
-                                            continue;
-                                        }
-                                        shown += 1;
-                                        let selected = self.settings_lang == candidate;
-                                        let mut job = egui::text::LayoutJob::default();
-                                        let fg = if selected {
-                                            ui.visuals().selection.stroke.color
-                                        } else {
-                                            ui.visuals().text_color()
-                                        };
-                                        job.append(
-                                            &format!(
-                                                "[{}] ",
-                                                candidate.code().to_ascii_uppercase()
-                                            ),
-                                            0.0,
-                                            egui::TextFormat {
-                                                font_id: egui::FontId::new(
-                                                    10.0,
-                                                    egui::FontFamily::Monospace,
+                ui.add_enabled_ui(!self.show_about, |ui| {
+                    ui.set_min_width(360.0);
+                    ui.horizontal(|ui| {
+                        draw_icon(ui, self.icons.as_ref().map(|i| &i.image_resizer), 17.0);
+                        ui.heading(tr.label_max_dimensions);
+                    });
+                    let live_check =
+                        types::validate_dimensions(&self.settings_width, &self.settings_height);
+                    let (w_invalid, h_invalid) = dimension_error_flags(&live_check);
+                    dimension_inputs_row(
+                        ui,
+                        &mut self.settings_width,
+                        &mut self.settings_height,
+                        tr.label_max_dimensions,
+                        65.0,
+                        w_invalid,
+                        h_invalid,
+                        self.theme.is_dark(),
+                    );
+                    if live_check.is_ok() {
+                        ui.small(format!(
+                            "{}–{} × {}–{} px",
+                            types::MIN_WIDTH,
+                            types::MAX_WIDTH,
+                            types::MIN_HEIGHT,
+                            types::MAX_HEIGHT
+                        ));
+                    }
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        draw_icon(ui, self.icons.as_ref().map(|i| &i.translate), 17.0);
+                        ui.heading(tr.settings_lang_heading);
+                    });
+                    ui.label(tr.settings_lang_desc);
+                    ui.horizontal(|ui| {
+                        let filter_lbl = ui.small(self.lang.label_lang_filter()).id;
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.settings_lang_filter)
+                                .desired_width(110.0),
+                        )
+                        .labelled_by(filter_lbl)
+                        .on_hover_text(self.lang.label_lang_filter());
+                    });
+                    ui.horizontal(|ui| {
+                        let lang_label = ui.label(tr.label_app_language).id;
+                        paint_flag_icon(ui, self.settings_lang);
+                        egui::ComboBox::from_id_salt("nuframe_lang_combo")
+                            .width(210.0)
+                            .height(260.0)
+                            .selected_text(self.settings_lang.native_name())
+                            .show_ui(ui, |ui| {
+                                ui.with_layout(
+                                    egui::Layout::top_down_justified(egui::Align::LEFT),
+                                    |ui| {
+                                        let mut shown = 0usize;
+                                        for candidate in i18n::Language::ALL {
+                                            if !language_matches_filter(
+                                                candidate,
+                                                &self.settings_lang_filter,
+                                            ) {
+                                                continue;
+                                            }
+                                            shown += 1;
+                                            let selected = self.settings_lang == candidate;
+                                            let mut job = egui::text::LayoutJob::default();
+                                            let fg = if selected {
+                                                ui.visuals().selection.stroke.color
+                                            } else {
+                                                ui.visuals().text_color()
+                                            };
+                                            job.append(
+                                                &format!(
+                                                    "[{}] ",
+                                                    candidate.code().to_ascii_uppercase()
                                                 ),
-                                                color: fg,
-                                                ..Default::default()
-                                            },
-                                        );
-                                        job.append(
-                                            candidate.native_name(),
-                                            0.0,
-                                            egui::TextFormat {
-                                                font_id: egui::FontId::new(
-                                                    12.5,
-                                                    egui::FontFamily::Proportional,
-                                                ),
-                                                color: fg,
-                                                ..Default::default()
-                                            },
-                                        );
-                                        // Single selectable_label per row avoids duplicate AccessKit/click nodes.
-                                        if ui.selectable_label(selected, job).clicked() {
-                                            self.settings_lang = candidate;
-                                            self.settings_status = None;
+                                                0.0,
+                                                egui::TextFormat {
+                                                    font_id: egui::FontId::new(
+                                                        10.0,
+                                                        egui::FontFamily::Monospace,
+                                                    ),
+                                                    color: fg,
+                                                    ..Default::default()
+                                                },
+                                            );
+                                            job.append(
+                                                candidate.native_name(),
+                                                0.0,
+                                                egui::TextFormat {
+                                                    font_id: egui::FontId::new(
+                                                        12.5,
+                                                        egui::FontFamily::Proportional,
+                                                    ),
+                                                    color: fg,
+                                                    ..Default::default()
+                                                },
+                                            );
+                                            // Single selectable_label per row avoids duplicate AccessKit/click nodes.
+                                            if ui.selectable_label(selected, job).clicked() {
+                                                self.settings_lang = candidate;
+                                                self.settings_status = None;
+                                            }
                                         }
-                                    }
-                                    if shown == 0 {
-                                        ui.small("—");
-                                    }
-                                },
-                            );
-                        })
-                        .response
-                        .labelled_by(lang_label);
-                });
-                ui.add_space(8.0);
-                ui.separator();
-                ui.horizontal(|ui| {
-                    draw_icon(ui, self.icons.as_ref().map(|i| &i.layout), 17.0);
-                    ui.heading(self.lang.appearance_heading());
-                });
-                ui.label(self.lang.appearance_desc());
-                ui.horizontal(|ui| {
-                    for candidate in types::AppTheme::ALL {
+                                        if shown == 0 {
+                                            ui.small("—");
+                                        }
+                                    },
+                                );
+                            })
+                            .response
+                            .labelled_by(lang_label);
+                    });
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        draw_icon(ui, self.icons.as_ref().map(|i| &i.layout), 17.0);
+                        ui.heading(self.lang.appearance_heading());
+                    });
+                    ui.label(self.lang.appearance_desc());
+                    ui.horizontal(|ui| {
+                        for candidate in types::AppTheme::ALL {
+                            if ui
+                                .selectable_label(
+                                    self.settings_theme == candidate,
+                                    candidate.label(self.lang),
+                                )
+                                .clicked()
+                            {
+                                self.settings_theme = candidate;
+                                self.settings_status = None;
+                            }
+                        }
+                    });
+                    ui.add_space(6.0);
+                    if let Some(msg) = &self.modal_drop_notice {
+                        ui.colored_label(
+                            log_line_color(LogKind::Warning, self.theme.is_dark()),
+                            msg,
+                        );
+                    } else if let Err(err) = &live_check {
+                        ui.colored_label(
+                            log_line_color(LogKind::Error, self.theme.is_dark()),
+                            err.localized(self.lang),
+                        );
+                    } else if let Some((ok, msg)) = &self.settings_status {
+                        let kind = if *ok {
+                            LogKind::Success
+                        } else {
+                            LogKind::Error
+                        };
+                        ui.colored_label(log_line_color(kind, self.theme.is_dark()), msg);
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        let save_enabled = !self.show_about && live_check.is_ok();
                         if ui
-                            .selectable_label(
-                                self.settings_theme == candidate,
-                                candidate.label(self.lang),
+                            .add_enabled(
+                                live_check.is_ok(),
+                                primary_icon_button(None, tr.btn_save_default, ui, save_enabled),
                             )
                             .clicked()
                         {
-                            self.settings_theme = candidate;
-                            self.settings_status = None;
-                        }
-                    }
-                });
-                ui.add_space(6.0);
-                if let Some(msg) = &self.modal_drop_notice {
-                    ui.colored_label(log_line_color(LogKind::Warning, self.theme.is_dark()), msg);
-                } else if let Err(err) = &live_check {
-                    ui.colored_label(
-                        log_line_color(LogKind::Error, self.theme.is_dark()),
-                        err.localized(self.lang),
-                    );
-                } else if let Some((ok, msg)) = &self.settings_status {
-                    let kind = if *ok {
-                        LogKind::Success
-                    } else {
-                        LogKind::Error
-                    };
-                    ui.colored_label(log_line_color(kind, self.theme.is_dark()), msg);
-                }
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    let save_enabled = !self.show_about && live_check.is_ok();
-                    if ui
-                        .add_enabled(
-                            live_check.is_ok(),
-                            primary_icon_button(None, tr.btn_save_default, ui, save_enabled),
-                        )
-                        .clicked()
-                    {
-                        let width = self.settings_width.clone();
-                        let height = self.settings_height.clone();
-                        let lang = self.settings_lang;
-                        let theme = self.settings_theme;
-                        let save_result = types::resolve_settings_path()
-                            .ok_or_else(|| {
-                                crate::error::NuframeError::SettingsLocationUnknown.into()
-                            })
-                            .and_then(|path| {
-                                self.save_and_commit_settings(&path, &width, &height, lang, theme)
-                            });
-                        match save_result {
-                            Ok(()) => {
-                                ctx.set_visuals(eink_visuals(self.theme));
-                                self.sync_menu_language();
-                                self.sync_window_title(ctx);
-                                self.settings_status =
-                                    Some((true, self.lang.status_settings_saved().into()));
-                            }
-                            Err(err) => {
-                                self.settings_status = Some((
-                                    false,
-                                    format!(
-                                        "{}: {}",
-                                        self.lang.status_settings_save_failed(),
-                                        crate::error::localize_error(&err, self.lang)
-                                    ),
-                                ));
+                            let width = self.settings_width.clone();
+                            let height = self.settings_height.clone();
+                            let lang = self.settings_lang;
+                            let theme = self.settings_theme;
+                            let save_result = types::resolve_settings_path()
+                                .ok_or_else(|| {
+                                    crate::error::NuframeError::SettingsLocationUnknown.into()
+                                })
+                                .and_then(|path| {
+                                    self.save_and_commit_settings(
+                                        &path, &width, &height, lang, theme,
+                                    )
+                                });
+                            match save_result {
+                                Ok(()) => {
+                                    ctx.set_visuals(eink_visuals(self.theme));
+                                    self.sync_menu_language();
+                                    self.sync_window_title(ctx);
+                                    self.settings_status =
+                                        Some((true, self.lang.status_settings_saved().into()));
+                                }
+                                Err(err) => {
+                                    self.settings_status = Some((
+                                        false,
+                                        format!(
+                                            "{}: {}",
+                                            self.lang.status_settings_save_failed(),
+                                            crate::error::localize_error(&err, self.lang)
+                                        ),
+                                    ));
+                                }
                             }
                         }
-                    }
-                    if ui.button(tr.btn_reset_defaults).clicked() {
-                        self.settings_width = types::DEFAULT_MAX_WIDTH.to_string();
-                        self.settings_height = types::DEFAULT_MAX_HEIGHT.to_string();
-                        self.settings_lang = i18n::Language::En;
-                        self.settings_theme = types::AppTheme::Light;
-                        self.settings_lang_filter.clear();
-                        self.settings_status =
-                            Some((true, i18n::Language::En.status_settings_reset().into()));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(tr.btn_close).clicked() {
-                            close_clicked = true;
+                        if ui.button(tr.btn_reset_defaults).clicked() {
+                            self.settings_width = types::DEFAULT_MAX_WIDTH.to_string();
+                            self.settings_height = types::DEFAULT_MAX_HEIGHT.to_string();
+                            self.settings_lang = i18n::Language::En;
+                            self.settings_theme = types::AppTheme::Light;
+                            self.settings_lang_filter.clear();
+                            self.settings_status =
+                                Some((true, i18n::Language::En.status_settings_reset().into()));
                         }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(tr.btn_close).clicked() {
+                                close_clicked = true;
+                            }
+                        });
                     });
                 });
-              });
             });
         self.show_settings = open && !close_clicked && !escape_pressed;
         if !self.show_settings {
@@ -425,10 +430,8 @@ pub fn dimension_inputs_row(
             .id;
         ui.scope(|ui| {
             if width_invalid {
-                ui.visuals_mut().widgets.inactive.bg_stroke =
-                    egui::Stroke::new(1.5_f32, err_color);
-                ui.visuals_mut().widgets.hovered.bg_stroke =
-                    egui::Stroke::new(2.0_f32, err_color);
+                ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.5_f32, err_color);
+                ui.visuals_mut().widgets.hovered.bg_stroke = egui::Stroke::new(2.0_f32, err_color);
             }
             ui.add(egui::TextEdit::singleline(width).desired_width(field_width))
                 .labelled_by(w_label)
@@ -441,10 +444,8 @@ pub fn dimension_inputs_row(
             .id;
         ui.scope(|ui| {
             if height_invalid {
-                ui.visuals_mut().widgets.inactive.bg_stroke =
-                    egui::Stroke::new(1.5_f32, err_color);
-                ui.visuals_mut().widgets.hovered.bg_stroke =
-                    egui::Stroke::new(2.0_f32, err_color);
+                ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.5_f32, err_color);
+                ui.visuals_mut().widgets.hovered.bg_stroke = egui::Stroke::new(2.0_f32, err_color);
             }
             ui.add(egui::TextEdit::singleline(height).desired_width(field_width))
                 .labelled_by(h_label)

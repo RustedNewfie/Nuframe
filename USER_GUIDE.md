@@ -45,7 +45,7 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 
 ## 2. Quick Start
 
-1. **Add comics**: Click **Add comics** or drag and drop `.cbz` / `.cbr` / `.cb7` / `.cbt` files into the scrollable queue.
+1. **Add comics**: Click **Add comics** or drag and drop `.cbz` / `.cbr` / `.cb7` / `.cbt` files into the scrollable queue. If the About or Settings dialog is open, a drop is blocked with a notice asking you to close the dialog first.
 2. **Choose output folder**: Click **Output folder** to select where optimized comics should be saved. The current destination is shown under the queue actions; **Reset output folder** returns to saving next to each source comic. Individual queue items can be removed with the **✕** button. Nuframe never overwrites existing files — if a filename already exists, it adds `-1`, `-2`, etc. Archives with no convertible pages fail without writing an empty output, page order is natural (`2` before `10`), and `ComicInfo.xml` metadata is preserved.
 3. **Select image format & quality** (see section 3).
 4. **Select output archive**: Choose **`.cbz (ZIP)`** (ZIP compression), **`.cbr`**, **`.cb7 (7z)`**, or **`.cbt (tar)`**. Input format is detected by content, so a misnamed archive still opens. Note: if the system `rar` command is not installed, `.cbr` output uses ZIP (Stored pages, DEFLATE-9 text/XML) with the `.cbr` extension, which modern readers open automatically.
@@ -82,7 +82,7 @@ Embedded ICC color profiles are not preserved: page pixels are treated as sRGB a
 
 Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; native macOS menus update immediately when you change language) to save your preferences atomically to `settings.cfg` (if validation or saving fails, live settings remain unchanged and the error is shown inline; **Reset defaults** restores default dimensions, language, and theme):
 - **Default max dimensions** (width `240–4,320 px`, height `320–7,680 px`)
-- **App language** (all 44 languages fully localized with live tooltips)
+- **App language** (all 44 languages fully localized with live tooltips; use the filter field above the picker to narrow the list by ISO code or native name)
 - **Appearance theme**: **Paper (Light)** or **Inverted (Dark)**
 
 ## 7. Troubleshooting & Known Limitations

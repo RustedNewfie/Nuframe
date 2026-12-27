@@ -202,10 +202,9 @@ impl NuframeApp {
         app.menu_rx = Some(menu_rx);
         app.menu_lang = prefs.language;
         app.title_lang = prefs.language;
-        cc.egui_ctx
-            .send_viewport_cmd(egui::ViewportCommand::Title(
-                prefs.language.tr().app_title.to_owned(),
-            ));
+        cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+            prefs.language.tr().app_title.to_owned(),
+        ));
         app
     }
 
@@ -814,465 +813,496 @@ impl eframe::App for NuframeApp {
         }
 
         let running = self.is_batch_running();
-        let files_hovering = !modal_open && !running && ctx.input(|i| !i.raw.hovered_files.is_empty());
+        let files_hovering =
+            !modal_open && !running && ctx.input(|i| !i.raw.hovered_files.is_empty());
         let dim_check = validate_dimensions(&self.max_width, &self.max_height);
         let dims_ok = dim_check.is_ok();
         egui::CentralPanel::default().show(ui, |ui| {
-          // Disable background panel interaction while Settings or About is open.
-          ui.add_enabled_ui(!modal_open, |ui| {
-            // Top bar
-            ui.horizontal(|ui| {
-                if let Some(tex) = &self.app_icon_texture {
-                    ui.add(egui::Image::from_texture(egui::load::SizedTexture::new(
-                        tex.id(),
-                        egui::vec2(26.0, 26.0),
-                    )));
-                }
-                ui.add(egui::Label::new(egui::RichText::new(tr.app_title).heading()).truncate());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.about),
-                            tr.btn_about,
-                            ui,
-                            !modal_open,
-                        ))
-                        .clicked()
-                    {
-                        self.show_about = true;
+            // Disable background panel interaction while Settings or About is open.
+            ui.add_enabled_ui(!modal_open, |ui| {
+                // Top bar
+                ui.horizontal(|ui| {
+                    if let Some(tex) = &self.app_icon_texture {
+                        ui.add(egui::Image::from_texture(egui::load::SizedTexture::new(
+                            tex.id(),
+                            egui::vec2(26.0, 26.0),
+                        )));
                     }
-                    let settings_enabled = !modal_open && !running;
-                    if ui
-                        .add_enabled(
-                            !running,
-                            secondary_icon_button(
-                                self.icons.as_ref().map(|i| &i.settings),
-                                tr.btn_settings,
-                                ui,
-                                settings_enabled,
-                            ),
-                        )
-                        .clicked()
-                    {
-                        self.open_settings_dialog();
-                    }
-                });
-            });
-            ui.separator();
-
-            egui::ScrollArea::vertical()
-                .id_salt("main_scroll")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-            let (queue_max_h, console_max_h) = compute_panel_heights(ui.available_height());
-            // Mutating controls are locked while a batch runs (NR-08): the
-            // worker holds a settings snapshot, so live edits would lie.
-            ui.add_enabled_ui(!running, |ui| {
-                let controls_enabled = !modal_open && !running;
-                // Queue actions
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add(primary_icon_button(
-                            self.icons.as_ref().map(|i| &i.add_files),
-                            tr.btn_add_comics,
-                            ui,
-                            controls_enabled,
-                        ))
-                        .on_hover_text(tr.tooltip_add_comics)
-                        .clicked()
-                    {
-                        self.open_comics_dialog();
-                    }
-                    if ui
-                        .add(secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.folder),
-                            tr.btn_output_folder,
-                            ui,
-                            controls_enabled,
-                        ))
-                        .on_hover_text(tr.tooltip_output_folder)
-                        .clicked()
-                    {
-                        if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                            self.output_dir = Some(folder);
-                        }
-                    }
-                    let can_clear = controls_enabled && !self.queue.is_empty();
-                    if ui
-                        .add_enabled(
-                            !self.queue.is_empty(),
-                            secondary_icon_button(
-                                self.icons.as_ref().map(|i| &i.clear),
-                                tr.btn_clear,
-                                ui,
-                                can_clear,
-                            ),
-                        )
-                        .clicked()
-                    {
-                        self.clear_queue();
-                    }
-                    if let Some(count) = self
-                        .last_cleared_queue
-                        .as_ref()
-                        .map(Vec::len)
-                        .filter(|&c| c > 0)
-                    {
-                        let undo_label = format!("↶ ({count})");
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(tr.app_title).heading()).truncate(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(undo_label)
-                            .on_hover_text(format!("{}: {count}", self.lang.btn_undo()))
+                            .add(secondary_icon_button(
+                                self.icons.as_ref().map(|i| &i.about),
+                                tr.btn_about,
+                                ui,
+                                !modal_open,
+                            ))
                             .clicked()
                         {
-                            self.undo_clear_queue();
+                            self.show_about = true;
                         }
-                    }
-                });
-
-                // Current output destination + reset to next-to-source (NR-12)
-                ui.horizontal_wrapped(|ui| {
-                    let dest = self
-                        .output_dir
-                        .as_ref()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_else(|| tr.label_output_next_to_source.to_string());
-                    let label_text = format!("{}: {dest}", tr.btn_output_folder);
-                    ui.add(egui::Label::new(label_text).truncate())
-                        .on_hover_text(dest);
-                    let can_reset_out = controls_enabled && self.output_dir.is_some();
-                    if ui
-                        .add_enabled(
-                            self.output_dir.is_some(),
-                            secondary_icon_button(
-                                None,
-                                tr.btn_reset_output_folder,
-                                ui,
-                                can_reset_out,
-                            ),
-                        )
-                        .clicked()
-                    {
-                        self.reset_output_dir();
-                    }
-                });
-
-                // Scrollable queue with per-item remove (NR-12), basename display & drag-over highlight
-                let mut remove_index = None;
-                let queue_stroke = if files_hovering {
-                    egui::Stroke::new(2.0_f32, ui.visuals().text_color())
-                } else {
-                    let border_gray = if self.theme.is_dark() { 96 } else { 150 };
-                    egui::Stroke::new(1.0_f32, egui::Color32::from_gray(border_gray))
-                };
-                egui::Frame::NONE
-                    .stroke(queue_stroke)
-                    .inner_margin(egui::Margin::same(4))
-                    .show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("queue_scroll")
-                            .max_height(queue_max_h)
-                            .show(ui, |ui| {
-                                if self.queue.is_empty() {
-                                    ui.label(tr.drop_prompt);
-                                } else {
-                                    for (idx, p) in self.queue.iter().enumerate() {
-                                        let name = console::display_file_name(p);
-                                        let full = p.display().to_string();
-                                        ui.horizontal(|ui| {
-                                            let remove_tip = format!("{}: {name}", tr.btn_remove);
-                                            if ui.button("✕").on_hover_text(remove_tip).clicked() {
-                                                remove_index = Some(idx);
-                                            }
-                                            ui.add(egui::Label::new(name).truncate())
-                                                .on_hover_text(full);
-                                        });
-                                    }
-                                }
-                            });
-                    });
-                if let Some(idx) = remove_index {
-                    self.remove_queue_item(idx);
-                }
-                ui.separator();
-
-                // Selectable output format directly above the quality slider
-                ui.horizontal_wrapped(|ui| {
-                    draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 15.0);
-                    ui.label(tr.label_image_format)
-                        .on_hover_text(tr.tooltip_image_format);
-                    for fmt in OutputFormat::ALL {
-                        ui.selectable_value(&mut self.format, fmt, fmt.label());
-                    }
-                });
-                // Keep quality row mounted on PNG to prevent vertical layout shift.
-                ui.horizontal_wrapped(|ui| {
-                    let quality_label = ui
-                        .label(tr.label_quality)
-                        .on_hover_text(tr.tooltip_quality)
-                        .id;
-                    let is_png = self.format == OutputFormat::Png;
-                    let enabled = !is_png && !(self.format == OutputFormat::Webp && self.lossless);
-                    ui.add_enabled(
-                        enabled,
-                        egui::Slider::new(&mut self.quality, 10.0..=100.0)
-                            .step_by(1.0)
-                            .show_value(!is_png),
-                    )
-                    .labelled_by(quality_label);
-                    if is_png {
-                        ui.small(self.lang.label_lossless());
-                    } else if self.format == OutputFormat::Webp {
-                        ui.checkbox(&mut self.lossless, tr.chk_lossless);
-                    }
-                });
-
-                // Output archive format & resize limits
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(tr.label_archive_format)
-                        .on_hover_text(tr.tooltip_archive_format);
-                    for af in ArchiveFormat::ALL {
-                        ui.selectable_value(&mut self.archive_format, af, af.label());
-                    }
-                });
-                let (w_invalid, h_invalid) = dialogs::dimension_error_flags(&dim_check);
-                ui.label(tr.label_max_dimensions);
-                dialogs::dimension_inputs_row(
-                    ui,
-                    &mut self.max_width,
-                    &mut self.max_height,
-                    tr.label_max_dimensions,
-                    60.0,
-                    w_invalid,
-                    h_invalid,
-                    self.theme.is_dark(),
-                );
-                if let Err(err) = &dim_check {
-                    ui.colored_label(
-                        console::log_line_color(console::LogKind::Error, self.theme.is_dark()),
-                        err.localized(self.lang),
-                    );
-                } else {
-                    ui.small(format!(
-                        "{}–{} × {}–{} px",
-                        crate::types::MIN_WIDTH,
-                        crate::types::MAX_WIDTH,
-                        crate::types::MIN_HEIGHT,
-                        crate::types::MAX_HEIGHT
-                    ));
-                }
-
-                ui.checkbox(&mut self.remove_os_junk, tr.chk_remove_os_junk)
-                    .on_hover_text(tr.tooltip_os_junk);
-                ui.checkbox(&mut self.flatten_to_root, tr.chk_flatten_root)
-                    .on_hover_text(tr.tooltip_flatten);
-                ui.checkbox(&mut self.grayscale, tr.chk_grayscale)
-                    .on_hover_text(tr.tooltip_grayscale);
-            });
-            ui.separator();
-
-            let valid = !running && dims_ok && !self.queue.is_empty();
-            let valid_visual = !modal_open && valid;
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(
-                        valid,
-                        secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.preview),
-                            tr.btn_preview,
-                            ui,
-                            valid_visual,
-                        ),
-                    )
-                    .on_hover_text(tr.tooltip_preview)
-                    .clicked()
-                {
-                    self.start_batch(true, ctx.clone());
-                }
-                if ui
-                    .add_enabled(
-                        valid,
-                        primary_icon_button(
-                            self.icons.as_ref().map(|i| &i.compress),
-                            tr.btn_convert,
-                            ui,
-                            valid_visual,
-                        ),
-                    )
-                    .on_hover_text(tr.tooltip_convert)
-                    .clicked()
-                {
-                    self.start_batch(false, ctx.clone());
-                }
-                if let Some(job) = &self.active_job {
-                    // Combined archive + per-page progress (NR-08).
-                    let page_frac = if job.page_total > 0 {
-                        job.page_done as f32 / job.page_total as f32
-                    } else {
-                        0.0
-                    };
-                    let frac = if job.total > 0 {
-                        (job.completed as f32 + page_frac) / job.total as f32
-                    } else {
-                        0.0
-                    };
-                    let cancelling = job.cancel.load(Ordering::Relaxed);
-                    let cancel_label = if cancelling {
-                        format!("{}…", self.lang.btn_cancel())
-                    } else {
-                        self.lang.btn_cancel().to_string()
-                    };
-                    let label = if cancelling {
-                        cancel_label.clone()
-                    } else if job.page_total > 0 {
-                        format!(
-                            "{}/{} · {} {}/{}",
-                            job.completed, job.total, job.current, job.page_done, job.page_total
-                        )
-                    } else if !job.current.is_empty() {
-                        format!("{}/{} · {}", job.completed, job.total, job.current)
-                    } else {
-                        format!("{}/{}", job.completed, job.total)
-                    };
-                    ui.add(
-                        egui::ProgressBar::new(frac)
-                            .desired_width(220.0)
-                            .text(label),
-                    );
-                    if ui
-                        .add_enabled(
-                            !cancelling,
-                            secondary_icon_button(
-                                None,
-                                &cancel_label,
-                                ui,
-                                !modal_open && !cancelling,
-                            ),
-                        )
-                        .clicked()
-                    {
-                        self.cancel_batch();
-                        ctx.request_repaint();
-                    }
-                }
-            });
-
-            // Copyable read-only styled console
-            ui.add_space(6.0);
-            if self.cached_log_rev != self.log_revision {
-                console::trim_log_lines(&mut self.log_lines);
-                self.cached_log_text = self
-                    .log_lines
-                    .iter()
-                    .map(|l| l.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                self.cached_log_rev = self.log_revision;
-                self.cached_galley = None;
-            }
-            let copied_recently = self
-                .console_copied_at
-                .is_some_and(|t| t.elapsed() < Duration::from_millis(1500));
-            if !copied_recently {
-                self.console_copied_at = None;
-            }
-            let mut copy_clicked = false;
-            let console_label = ui
-                .horizontal(|ui| {
-                    let lbl = ui
-                        .label(tr.heading_console)
-                        .on_hover_text(tr.tooltip_console)
-                        .id;
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let copy_label = if copied_recently {
-                            self.lang.btn_copied()
-                        } else {
-                            self.lang.btn_copy_log()
-                        };
-                        let can_copy = !self.cached_log_text.is_empty();
+                        let settings_enabled = !modal_open && !running;
                         if ui
                             .add_enabled(
-                                can_copy,
+                                !running,
                                 secondary_icon_button(
-                                    None,
-                                    copy_label,
+                                    self.icons.as_ref().map(|i| &i.settings),
+                                    tr.btn_settings,
                                     ui,
-                                    !modal_open && can_copy,
+                                    settings_enabled,
                                 ),
                             )
                             .clicked()
                         {
-                            copy_clicked = true;
+                            self.open_settings_dialog();
                         }
                     });
-                    lbl
-                })
-                .inner;
-            if copy_clicked {
-                ctx.copy_text(self.cached_log_text.clone());
-                self.console_copied_at = Some(Instant::now());
-                ctx.request_repaint_after(Duration::from_millis(1550));
-            }
-            let log_text = self.cached_log_text.as_str();
-            let lines = &self.log_lines;
-            let is_dark = self.theme.is_dark();
-            let log_rev = self.log_revision;
-            let cached_galley = &mut self.cached_galley;
-            let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
-                let width_bits = wrap_width.to_bits();
-                let is_live_buf = buf.as_str() == log_text;
-                if is_live_buf {
-                    if let Some((rev, dark, wb, galley)) = cached_galley.as_ref() {
-                        if *rev == log_rev && *dark == is_dark && *wb == width_bits {
-                            return Arc::clone(galley);
-                        }
-                    }
-                }
-                let mono_size = ui
-                    .style()
-                    .text_styles
-                    .get(&egui::TextStyle::Monospace)
-                    .map(|f| f.size)
-                    .unwrap_or(12.0);
-                let base_font = egui::FontId::new(mono_size, egui::FontFamily::Monospace);
-                let bold_font =
-                    egui::FontId::new(mono_size, egui::FontFamily::Name("BitterBold".into()));
-                let job = if is_live_buf {
-                    build_console_layout_job(lines, is_dark, base_font, bold_font, wrap_width)
-                } else {
-                    let mut job = egui::text::LayoutJob::single_section(
-                        buf.as_str().to_owned(),
-                        egui::TextFormat {
-                            font_id: base_font,
-                            color: console::log_line_color(console::LogKind::Info, is_dark),
-                            ..Default::default()
-                        },
-                    );
-                    job.wrap.max_width = wrap_width;
-                    job
-                };
-                let galley = ui.fonts_mut(|f| f.layout_job(job));
-                if is_live_buf {
-                    *cached_galley = Some((log_rev, is_dark, width_bits, Arc::clone(&galley)));
-                }
-                galley
-            };
-            let mut log_str = log_text;
-            egui::ScrollArea::vertical()
-                .id_salt("console_scroll")
-                .max_height(console_max_h)
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut log_str)
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(4)
-                            .layouter(&mut layouter),
-                    )
-                    .labelled_by(console_label);
                 });
+                ui.separator();
+
+                egui::ScrollArea::vertical()
+                    .id_salt("main_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let (queue_max_h, console_max_h) =
+                            compute_panel_heights(ui.available_height());
+                        // Mutating controls are locked while a batch runs (NR-08): the
+                        // worker holds a settings snapshot, so live edits would lie.
+                        ui.add_enabled_ui(!running, |ui| {
+                            let controls_enabled = !modal_open && !running;
+                            // Queue actions
+                            ui.horizontal_wrapped(|ui| {
+                                if ui
+                                    .add(primary_icon_button(
+                                        self.icons.as_ref().map(|i| &i.add_files),
+                                        tr.btn_add_comics,
+                                        ui,
+                                        controls_enabled,
+                                    ))
+                                    .on_hover_text(tr.tooltip_add_comics)
+                                    .clicked()
+                                {
+                                    self.open_comics_dialog();
+                                }
+                                if ui
+                                    .add(secondary_icon_button(
+                                        self.icons.as_ref().map(|i| &i.folder),
+                                        tr.btn_output_folder,
+                                        ui,
+                                        controls_enabled,
+                                    ))
+                                    .on_hover_text(tr.tooltip_output_folder)
+                                    .clicked()
+                                {
+                                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                                        self.output_dir = Some(folder);
+                                    }
+                                }
+                                let can_clear = controls_enabled && !self.queue.is_empty();
+                                if ui
+                                    .add_enabled(
+                                        !self.queue.is_empty(),
+                                        secondary_icon_button(
+                                            self.icons.as_ref().map(|i| &i.clear),
+                                            tr.btn_clear,
+                                            ui,
+                                            can_clear,
+                                        ),
+                                    )
+                                    .clicked()
+                                {
+                                    self.clear_queue();
+                                }
+                                if let Some(count) = self
+                                    .last_cleared_queue
+                                    .as_ref()
+                                    .map(Vec::len)
+                                    .filter(|&c| c > 0)
+                                {
+                                    let undo_label = format!("↶ ({count})");
+                                    if ui
+                                        .button(undo_label)
+                                        .on_hover_text(format!("{}: {count}", self.lang.btn_undo()))
+                                        .clicked()
+                                    {
+                                        self.undo_clear_queue();
+                                    }
+                                }
+                            });
+
+                            // Current output destination + reset to next-to-source (NR-12)
+                            ui.horizontal_wrapped(|ui| {
+                                let dest = self
+                                    .output_dir
+                                    .as_ref()
+                                    .map(|p| p.display().to_string())
+                                    .unwrap_or_else(|| tr.label_output_next_to_source.to_string());
+                                let label_text = format!("{}: {dest}", tr.btn_output_folder);
+                                ui.add(egui::Label::new(label_text).truncate())
+                                    .on_hover_text(dest);
+                                let can_reset_out = controls_enabled && self.output_dir.is_some();
+                                if ui
+                                    .add_enabled(
+                                        self.output_dir.is_some(),
+                                        secondary_icon_button(
+                                            None,
+                                            tr.btn_reset_output_folder,
+                                            ui,
+                                            can_reset_out,
+                                        ),
+                                    )
+                                    .clicked()
+                                {
+                                    self.reset_output_dir();
+                                }
+                            });
+
+                            // Scrollable queue with per-item remove (NR-12), basename display & drag-over highlight
+                            let mut remove_index = None;
+                            let queue_stroke = if files_hovering {
+                                egui::Stroke::new(2.0_f32, ui.visuals().text_color())
+                            } else {
+                                let border_gray = if self.theme.is_dark() { 96 } else { 150 };
+                                egui::Stroke::new(1.0_f32, egui::Color32::from_gray(border_gray))
+                            };
+                            egui::Frame::NONE
+                                .stroke(queue_stroke)
+                                .inner_margin(egui::Margin::same(4))
+                                .show(ui, |ui| {
+                                    egui::ScrollArea::vertical()
+                                        .id_salt("queue_scroll")
+                                        .max_height(queue_max_h)
+                                        .show(ui, |ui| {
+                                            if self.queue.is_empty() {
+                                                ui.label(tr.drop_prompt);
+                                            } else {
+                                                for (idx, p) in self.queue.iter().enumerate() {
+                                                    let name = console::display_file_name(p);
+                                                    let full = p.display().to_string();
+                                                    ui.horizontal(|ui| {
+                                                        let remove_tip =
+                                                            format!("{}: {name}", tr.btn_remove);
+                                                        if ui
+                                                            .button("✕")
+                                                            .on_hover_text(remove_tip)
+                                                            .clicked()
+                                                        {
+                                                            remove_index = Some(idx);
+                                                        }
+                                                        ui.add(egui::Label::new(name).truncate())
+                                                            .on_hover_text(full);
+                                                    });
+                                                }
+                                            }
+                                        });
+                                });
+                            if let Some(idx) = remove_index {
+                                self.remove_queue_item(idx);
+                            }
+                            ui.separator();
+
+                            // Selectable output format directly above the quality slider
+                            ui.horizontal_wrapped(|ui| {
+                                draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 15.0);
+                                ui.label(tr.label_image_format)
+                                    .on_hover_text(tr.tooltip_image_format);
+                                for fmt in OutputFormat::ALL {
+                                    ui.selectable_value(&mut self.format, fmt, fmt.label());
+                                }
+                            });
+                            // Keep quality row mounted on PNG to prevent vertical layout shift.
+                            ui.horizontal_wrapped(|ui| {
+                                let quality_label = ui
+                                    .label(tr.label_quality)
+                                    .on_hover_text(tr.tooltip_quality)
+                                    .id;
+                                let is_png = self.format == OutputFormat::Png;
+                                let enabled = !(is_png
+                                    || (self.format == OutputFormat::Webp && self.lossless));
+                                ui.add_enabled(
+                                    enabled,
+                                    egui::Slider::new(&mut self.quality, 10.0..=100.0)
+                                        .step_by(1.0)
+                                        .show_value(!is_png),
+                                )
+                                .labelled_by(quality_label);
+                                if is_png {
+                                    ui.small(self.lang.label_lossless());
+                                } else if self.format == OutputFormat::Webp {
+                                    ui.checkbox(&mut self.lossless, tr.chk_lossless);
+                                }
+                            });
+
+                            // Output archive format & resize limits
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(tr.label_archive_format)
+                                    .on_hover_text(tr.tooltip_archive_format);
+                                for af in ArchiveFormat::ALL {
+                                    ui.selectable_value(&mut self.archive_format, af, af.label());
+                                }
+                            });
+                            let (w_invalid, h_invalid) = dialogs::dimension_error_flags(&dim_check);
+                            ui.label(tr.label_max_dimensions);
+                            dialogs::dimension_inputs_row(
+                                ui,
+                                &mut self.max_width,
+                                &mut self.max_height,
+                                tr.label_max_dimensions,
+                                60.0,
+                                w_invalid,
+                                h_invalid,
+                                self.theme.is_dark(),
+                            );
+                            if let Err(err) = &dim_check {
+                                ui.colored_label(
+                                    console::log_line_color(
+                                        console::LogKind::Error,
+                                        self.theme.is_dark(),
+                                    ),
+                                    err.localized(self.lang),
+                                );
+                            } else {
+                                ui.small(format!(
+                                    "{}–{} × {}–{} px",
+                                    crate::types::MIN_WIDTH,
+                                    crate::types::MAX_WIDTH,
+                                    crate::types::MIN_HEIGHT,
+                                    crate::types::MAX_HEIGHT
+                                ));
+                            }
+
+                            ui.checkbox(&mut self.remove_os_junk, tr.chk_remove_os_junk)
+                                .on_hover_text(tr.tooltip_os_junk);
+                            ui.checkbox(&mut self.flatten_to_root, tr.chk_flatten_root)
+                                .on_hover_text(tr.tooltip_flatten);
+                            ui.checkbox(&mut self.grayscale, tr.chk_grayscale)
+                                .on_hover_text(tr.tooltip_grayscale);
+                        });
+                        ui.separator();
+
+                        let valid = !running && dims_ok && !self.queue.is_empty();
+                        let valid_visual = !modal_open && valid;
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(
+                                    valid,
+                                    secondary_icon_button(
+                                        self.icons.as_ref().map(|i| &i.preview),
+                                        tr.btn_preview,
+                                        ui,
+                                        valid_visual,
+                                    ),
+                                )
+                                .on_hover_text(tr.tooltip_preview)
+                                .clicked()
+                            {
+                                self.start_batch(true, ctx.clone());
+                            }
+                            if ui
+                                .add_enabled(
+                                    valid,
+                                    primary_icon_button(
+                                        self.icons.as_ref().map(|i| &i.compress),
+                                        tr.btn_convert,
+                                        ui,
+                                        valid_visual,
+                                    ),
+                                )
+                                .on_hover_text(tr.tooltip_convert)
+                                .clicked()
+                            {
+                                self.start_batch(false, ctx.clone());
+                            }
+                            if let Some(job) = &self.active_job {
+                                // Combined archive + per-page progress (NR-08).
+                                let page_frac = if job.page_total > 0 {
+                                    job.page_done as f32 / job.page_total as f32
+                                } else {
+                                    0.0
+                                };
+                                let frac = if job.total > 0 {
+                                    (job.completed as f32 + page_frac) / job.total as f32
+                                } else {
+                                    0.0
+                                };
+                                let cancelling = job.cancel.load(Ordering::Relaxed);
+                                let cancel_label = if cancelling {
+                                    format!("{}…", self.lang.btn_cancel())
+                                } else {
+                                    self.lang.btn_cancel().to_string()
+                                };
+                                let label = if cancelling {
+                                    cancel_label.clone()
+                                } else if job.page_total > 0 {
+                                    format!(
+                                        "{}/{} · {} {}/{}",
+                                        job.completed,
+                                        job.total,
+                                        job.current,
+                                        job.page_done,
+                                        job.page_total
+                                    )
+                                } else if !job.current.is_empty() {
+                                    format!("{}/{} · {}", job.completed, job.total, job.current)
+                                } else {
+                                    format!("{}/{}", job.completed, job.total)
+                                };
+                                ui.add(
+                                    egui::ProgressBar::new(frac)
+                                        .desired_width(220.0)
+                                        .text(label),
+                                );
+                                if ui
+                                    .add_enabled(
+                                        !cancelling,
+                                        secondary_icon_button(
+                                            None,
+                                            &cancel_label,
+                                            ui,
+                                            !modal_open && !cancelling,
+                                        ),
+                                    )
+                                    .clicked()
+                                {
+                                    self.cancel_batch();
+                                    ctx.request_repaint();
+                                }
+                            }
+                        });
+
+                        // Copyable read-only styled console
+                        ui.add_space(6.0);
+                        if self.cached_log_rev != self.log_revision {
+                            console::trim_log_lines(&mut self.log_lines);
+                            self.cached_log_text = self
+                                .log_lines
+                                .iter()
+                                .map(|l| l.text.as_str())
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            self.cached_log_rev = self.log_revision;
+                            self.cached_galley = None;
+                        }
+                        let copied_recently = self
+                            .console_copied_at
+                            .is_some_and(|t| t.elapsed() < Duration::from_millis(1500));
+                        if !copied_recently {
+                            self.console_copied_at = None;
+                        }
+                        let mut copy_clicked = false;
+                        let console_label = ui
+                            .horizontal(|ui| {
+                                let lbl = ui
+                                    .label(tr.heading_console)
+                                    .on_hover_text(tr.tooltip_console)
+                                    .id;
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let copy_label = if copied_recently {
+                                            self.lang.btn_copied()
+                                        } else {
+                                            self.lang.btn_copy_log()
+                                        };
+                                        let can_copy = !self.cached_log_text.is_empty();
+                                        if ui
+                                            .add_enabled(
+                                                can_copy,
+                                                secondary_icon_button(
+                                                    None,
+                                                    copy_label,
+                                                    ui,
+                                                    !modal_open && can_copy,
+                                                ),
+                                            )
+                                            .clicked()
+                                        {
+                                            copy_clicked = true;
+                                        }
+                                    },
+                                );
+                                lbl
+                            })
+                            .inner;
+                        if copy_clicked {
+                            ctx.copy_text(self.cached_log_text.clone());
+                            self.console_copied_at = Some(Instant::now());
+                            ctx.request_repaint_after(Duration::from_millis(1550));
+                        }
+                        let log_text = self.cached_log_text.as_str();
+                        let lines = &self.log_lines;
+                        let is_dark = self.theme.is_dark();
+                        let log_rev = self.log_revision;
+                        let cached_galley = &mut self.cached_galley;
+                        let mut layouter =
+                            |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+                                let width_bits = wrap_width.to_bits();
+                                let is_live_buf = buf.as_str() == log_text;
+                                if is_live_buf {
+                                    if let Some((rev, dark, wb, galley)) = cached_galley.as_ref() {
+                                        if *rev == log_rev && *dark == is_dark && *wb == width_bits
+                                        {
+                                            return Arc::clone(galley);
+                                        }
+                                    }
+                                }
+                                let mono_size = ui
+                                    .style()
+                                    .text_styles
+                                    .get(&egui::TextStyle::Monospace)
+                                    .map(|f| f.size)
+                                    .unwrap_or(12.0);
+                                let base_font =
+                                    egui::FontId::new(mono_size, egui::FontFamily::Monospace);
+                                let bold_font = egui::FontId::new(
+                                    mono_size,
+                                    egui::FontFamily::Name("BitterBold".into()),
+                                );
+                                let job = if is_live_buf {
+                                    build_console_layout_job(
+                                        lines, is_dark, base_font, bold_font, wrap_width,
+                                    )
+                                } else {
+                                    let mut job = egui::text::LayoutJob::single_section(
+                                        buf.as_str().to_owned(),
+                                        egui::TextFormat {
+                                            font_id: base_font,
+                                            color: console::log_line_color(
+                                                console::LogKind::Info,
+                                                is_dark,
+                                            ),
+                                            ..Default::default()
+                                        },
+                                    );
+                                    job.wrap.max_width = wrap_width;
+                                    job
+                                };
+                                let galley = ui.fonts_mut(|f| f.layout_job(job));
+                                if is_live_buf {
+                                    *cached_galley =
+                                        Some((log_rev, is_dark, width_bits, Arc::clone(&galley)));
+                                }
+                                galley
+                            };
+                        let mut log_str = log_text;
+                        egui::ScrollArea::vertical()
+                            .id_salt("console_scroll")
+                            .max_height(console_max_h)
+                            .stick_to_bottom(true)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut log_str)
+                                        .font(egui::TextStyle::Monospace)
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(4)
+                                        .layouter(&mut layouter),
+                                )
+                                .labelled_by(console_label);
+                            });
+                    });
             });
-          });
         });
 
         self.show_settings_dialog(&ctx);
