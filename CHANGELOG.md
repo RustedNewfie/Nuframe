@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Bumped version to 0.0.6 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
 
 ### Fixed
+- DMG background regenerated from the shared companion template (660×440) for visual parity; Finder icon size aligned to 96 (was 128, Nuflow/Nufolio use 96). Window bounds already matched (660×468 including title bar).
 - Security Audit: added `.cargo/audit.toml` ignoring RUSTSEC-2026-0724 (zbus 5.19.0, medium) — zbus is transitive via eframe/accesskit_unix for Linux accessibility and the patched zbus >=6.9.0 is not yet reachable upstream; remove the ignore once it is.
 - **CI repair (2026-12-27):** `package-lock.json` root version had regressed to `0.0.5` and `scripts/check-version-sync.sh` still expected literal `0.0.6` strings in `AboutModal.tsx`/`NuframePreview.tsx` after the switch to the `APP_VERSION` constant, failing the macOS/Linux version-sync step; the script now checks `APP_VERSION` in `nuframeEngine.ts` plus its use in both components. Applied `cargo fmt` (`src/app/dialogs.rs`, `src/app/mod.rs`, `tests/app_tests.rs`) and fixed the new `panel_heights_clamp_cleanly_across_window_sizes` test to compare f32 heights with an epsilon (`400.0 * 0.30 == 120.00001` in f32, so exact equality failed on every platform).
 

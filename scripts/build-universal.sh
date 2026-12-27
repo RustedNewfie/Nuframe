@@ -110,7 +110,7 @@ tell application "Finder"
     set the bounds of container window to {100, 100, 760, 568}
     set viewOptions to the icon view options of container window
     set arrangement of viewOptions to not arranged
-    set icon size of viewOptions to 128
+    set icon size of viewOptions to 96
     set text size of viewOptions to 12
     set background picture of viewOptions to file ".background:dmg_background.png"
     set position of item "Nuframe.app" of container window to {176, 210}
