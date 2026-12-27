@@ -6,13 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.1.0] - Unreleased
 
+### Changed
+- Bumped version to 0.1.0 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
+
+## [0.0.6] - Unreleased
+
 ### Added
 - Modal drop warnings: dropping files while the About/Settings dialog is open shows a localized `batch_drop_modal_blocked` notice (all 44 languages, desktop + web preview) instead of silently ignoring the drop; Settings gains a language filter field matching ISO code or native name, queue removal/clearing supports single-step undo, and the companion-apps label, copy-log/copied, undo, lossless, and settings-reset strings are localized across all 44 languages. Preview version now comes from a single `APP_VERSION` constant in `src/preview/nuframeEngine.ts`, pinned to the Cargo/package manifests by test. Expanded tests to **112 Rust** (2 ignored) + **27 web-preview**.
 - README release and downloads shields.io badges, matching Nuflow/Nufolio (after CI, before license).
 - README i18n badge (`i18n | 44 languages`, shields.io flat-square), matching the companion apps.
 
 ### Changed
-- Bumped version to 0.1.0 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
+- Bumped version to 0.0.6 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
 
 ### Fixed
 - DMG background regenerated from the shared companion template (660×440) for visual parity; Finder icon size aligned to 96 (was 128, Nuflow/Nufolio use 96). Window bounds already matched (660×468 including title bar).
