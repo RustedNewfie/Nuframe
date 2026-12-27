@@ -37,9 +37,19 @@ fn forty_four_unique_languages_match_nuflow_set() {
         assert!(!lang.status_settings_reset().is_empty());
         assert!(!lang.btn_copy_log().is_empty());
         assert!(!lang.btn_copied().is_empty());
+        assert!(!lang.btn_undo().is_empty());
+        assert!(!lang.label_lossless().is_empty());
+        assert!(!lang.batch_duplicate_drop().is_empty());
+        assert!(!lang.batch_drop_modal_blocked().is_empty());
+        assert!(!lang.label_lang_filter().is_empty());
         assert!(
             lang.batch_unsupported_drop().contains("{count}"),
             "missing {{count}} placeholder for {:?}",
+            lang
+        );
+        assert!(
+            lang.batch_duplicate_drop().contains("{count}"),
+            "missing {{count}} duplicate placeholder for {:?}",
             lang
         );
         assert!(
@@ -127,6 +137,18 @@ fn forty_four_unique_languages_match_nuflow_set() {
                 lang.batch_unsupported_drop(),
                 Language::En.batch_unsupported_drop(),
                 "untranslated batch_unsupported_drop for {:?}",
+                lang
+            );
+            assert_ne!(
+                lang.batch_duplicate_drop(),
+                Language::En.batch_duplicate_drop(),
+                "untranslated batch_duplicate_drop for {:?}",
+                lang
+            );
+            assert_ne!(
+                lang.batch_drop_modal_blocked(),
+                Language::En.batch_drop_modal_blocked(),
+                "untranslated batch_drop_modal_blocked for {:?}",
                 lang
             );
         }

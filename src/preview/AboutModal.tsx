@@ -87,7 +87,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
     >
       <div
         ref={panelRef}
-        className={`border-[1.5px] max-w-md w-full rounded-none font-eink ${t.frameClass}`}
+        className={`border-[1.5px] max-w-md w-full max-h-[calc(100vh-2rem)] overflow-y-auto rounded-none font-eink ${t.frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={`px-5 py-3.5 border-b flex items-center justify-between ${t.dividerClass}`}>
@@ -109,20 +109,17 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
           <div className="flex items-start gap-4">
             <img
               src="/icon.png"
-              alt="Nuframe Newfoundland dog compressing comic books icon"
+              alt={tr.hero_title}
               referrerPolicy="no-referrer"
               className={`w-16 h-16 border object-contain bg-white shrink-0 ${t.panelBorder}`}
             />
             <div>
-              <h3 className="text-sm font-bold">Nuframe — Comic Optimizer</h3>
+              <h3 className="text-sm font-bold">{tr.hero_title}</h3>
               <p className={`text-xs font-mono tabular-nums mt-0.5 ${t.mutedClass}`}>
                 {tr.label_version} {APP_VERSION} (MIT License)
               </p>
               <p className={`text-xs mt-1.5 leading-relaxed ${t.mutedClass}`}>
-                Native macOS, Windows &amp; Linux Rust GUI (eframe/egui) for CBZ, CBR, CB7 (7z), and
-                CBT (tar) archives with Nuflow&apos;s E-Ink Bitter Pro typography, 44 languages,
-                JPEG/WebP/PNG conversion, root flattening, OS junk scrubbing, and 4-level E-Ink
-                grayscale.
+                {tr.about_description}
               </p>
             </div>
           </div>

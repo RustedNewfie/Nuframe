@@ -664,7 +664,12 @@ export function summarizeQueueRow(item: ComicQueueItem): QueueRowMeta {
 /** Format an accurate status notice for added, duplicate, and unsupported file drops. */
 export function formatDropNotice(
   counts: { added: number; skippedDuplicate: number; skippedUnsupported: number },
-  labels: { notice_added_files: string; notice_unsupported_files: string },
+  labels: {
+    notice_added_files: string;
+    notice_unsupported_files: string;
+    notice_duplicate_files?: string;
+    notice_unsupported_count?: string;
+  },
 ): string | null {
   const { added, skippedDuplicate, skippedUnsupported } = counts;
   if (added === 0 && skippedDuplicate === 0 && skippedUnsupported === 0) {
@@ -675,12 +680,15 @@ export function formatDropNotice(
     parts.push(labels.notice_added_files.replace('{count}', String(added)));
   }
   if (skippedDuplicate > 0) {
-    parts.push(`Skipped ${skippedDuplicate} duplicate(s) already in queue.`);
+    const dupTpl =
+      labels.notice_duplicate_files ?? 'Skipped {count} duplicate(s) already in queue.';
+    parts.push(dupTpl.replace('{count}', String(skippedDuplicate)));
   }
   if (skippedUnsupported > 0) {
+    const unsupTpl = labels.notice_unsupported_count ?? '{count} unsupported file(s) skipped.';
     parts.push(
       added > 0 || skippedDuplicate > 0
-        ? `${skippedUnsupported} unsupported file(s) skipped.`
+        ? unsupTpl.replace('{count}', String(skippedUnsupported))
         : labels.notice_unsupported_files,
     );
   }

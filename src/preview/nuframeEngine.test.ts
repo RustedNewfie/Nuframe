@@ -426,6 +426,18 @@ test('formatDropNotice accurately distinguishes duplicate-only, unsupported-only
     formatDropNotice({ added: 1, skippedDuplicate: 2, skippedUnsupported: 3 }, labels),
     'Added 1 comic archive(s) to queue. Skipped 2 duplicate(s) already in queue. 3 unsupported file(s) skipped.',
   );
+  assert.equal(
+    formatDropNotice(
+      { added: 1, skippedDuplicate: 2, skippedUnsupported: 3 },
+      {
+        ...labels,
+        notice_added_files: '{count} ajouté(s).',
+        notice_duplicate_files: '{count} doublon(s).',
+        notice_unsupported_count: '{count} ignoré(s).',
+      },
+    ),
+    '1 ajouté(s). 2 doublon(s). 3 ignoré(s).',
+  );
 });
 
 test('summarizeQueueRow and APP_VERSION match workspace manifests', () => {

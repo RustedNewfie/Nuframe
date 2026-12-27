@@ -95,6 +95,11 @@ pub struct LocaleExtras {
     pub status_settings_reset: &'static str,
     pub btn_copy_log: &'static str,
     pub btn_copied: &'static str,
+    pub btn_undo: &'static str,
+    pub label_lossless: &'static str,
+    pub batch_duplicate_drop: &'static str,
+    pub batch_drop_modal_blocked: &'static str,
+    pub label_lang_filter: &'static str,
 }
 
 impl LocaleExtras {
@@ -143,6 +148,11 @@ impl LocaleExtras {
             status_settings_reset: "Defaults restored. Click Save defaults to persist.",
             btn_copy_log: "Copy log",
             btn_copied: "Copied",
+            btn_undo: "Undo",
+            label_lossless: "Lossless",
+            batch_duplicate_drop: "{count} duplicate(s) skipped.",
+            batch_drop_modal_blocked: "Close the open dialog before dropping files.",
+            label_lang_filter: "Filter",
         }
     }
 }
@@ -386,6 +396,26 @@ impl Language {
 
     pub fn btn_copied(self) -> &'static str {
         self.extras().btn_copied
+    }
+
+    pub fn btn_undo(self) -> &'static str {
+        self.extras().btn_undo
+    }
+
+    pub fn label_lossless(self) -> &'static str {
+        self.extras().label_lossless
+    }
+
+    pub fn batch_duplicate_drop(self) -> &'static str {
+        self.extras().batch_duplicate_drop
+    }
+
+    pub fn batch_drop_modal_blocked(self) -> &'static str {
+        self.extras().batch_drop_modal_blocked
+    }
+
+    pub fn label_lang_filter(self) -> &'static str {
+        self.extras().label_lang_filter
     }
 
     pub fn tr(self) -> Translations {

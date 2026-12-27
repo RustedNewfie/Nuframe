@@ -128,11 +128,18 @@ impl NuframeApp {
                     ui.visuals().text_color(),
                 ));
                 ui.add_space(8.0);
+                if let Some(msg) = &self.modal_drop_notice {
+                    ui.colored_label(log_line_color(LogKind::Warning, self.theme.is_dark()), msg);
+                    ui.add_space(4.0);
+                }
                 if ui.button(tr.btn_close).clicked() {
                     close_clicked = true;
                 }
             });
         self.show_about = open && !close_clicked && !escape_pressed;
+        if !self.show_about && !self.show_settings {
+            self.modal_drop_notice = None;
+        }
     }
 
     pub fn show_settings_dialog(&mut self, ctx: &egui::Context) {
@@ -153,6 +160,7 @@ impl NuframeApp {
             .resizable(false)
             .open(&mut open)
             .show(ctx, |ui| {
+              ui.add_enabled_ui(!self.show_about, |ui| {
                 ui.set_min_width(360.0);
                 ui.horizontal(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.image_resizer), 17.0);
@@ -188,6 +196,15 @@ impl NuframeApp {
                 });
                 ui.label(tr.settings_lang_desc);
                 ui.horizontal(|ui| {
+                    let filter_lbl = ui.small(self.lang.label_lang_filter()).id;
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.settings_lang_filter)
+                            .desired_width(110.0),
+                    )
+                    .labelled_by(filter_lbl)
+                    .on_hover_text(self.lang.label_lang_filter());
+                });
+                ui.horizontal(|ui| {
                     let lang_label = ui.label(tr.label_app_language).id;
                     paint_flag_icon(ui, self.settings_lang);
                     egui::ComboBox::from_id_salt("nuframe_lang_combo")
@@ -198,7 +215,15 @@ impl NuframeApp {
                             ui.with_layout(
                                 egui::Layout::top_down_justified(egui::Align::LEFT),
                                 |ui| {
+                                    let mut shown = 0usize;
                                     for candidate in i18n::Language::ALL {
+                                        if !language_matches_filter(
+                                            candidate,
+                                            &self.settings_lang_filter,
+                                        ) {
+                                            continue;
+                                        }
+                                        shown += 1;
                                         let selected = self.settings_lang == candidate;
                                         let mut job = egui::text::LayoutJob::default();
                                         let fg = if selected {
@@ -239,6 +264,9 @@ impl NuframeApp {
                                             self.settings_status = None;
                                         }
                                     }
+                                    if shown == 0 {
+                                        ui.small("—");
+                                    }
                                 },
                             );
                         })
@@ -267,7 +295,9 @@ impl NuframeApp {
                     }
                 });
                 ui.add_space(6.0);
-                if let Err(err) = &live_check {
+                if let Some(msg) = &self.modal_drop_notice {
+                    ui.colored_label(log_line_color(LogKind::Warning, self.theme.is_dark()), msg);
+                } else if let Err(err) = &live_check {
                     ui.colored_label(
                         log_line_color(LogKind::Error, self.theme.is_dark()),
                         err.localized(self.lang),
@@ -282,10 +312,11 @@ impl NuframeApp {
                 }
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
+                    let save_enabled = !self.show_about && live_check.is_ok();
                     if ui
                         .add_enabled(
                             live_check.is_ok(),
-                            primary_icon_button(None, tr.btn_save_default, ui, live_check.is_ok()),
+                            primary_icon_button(None, tr.btn_save_default, ui, save_enabled),
                         )
                         .clicked()
                     {
@@ -304,6 +335,7 @@ impl NuframeApp {
                             Ok(()) => {
                                 ctx.set_visuals(eink_visuals(self.theme));
                                 self.sync_menu_language();
+                                self.sync_window_title(ctx);
                                 self.settings_status =
                                     Some((true, self.lang.status_settings_saved().into()));
                             }
@@ -324,6 +356,7 @@ impl NuframeApp {
                         self.settings_height = types::DEFAULT_MAX_HEIGHT.to_string();
                         self.settings_lang = i18n::Language::En;
                         self.settings_theme = types::AppTheme::Light;
+                        self.settings_lang_filter.clear();
                         self.settings_status =
                             Some((true, i18n::Language::En.status_settings_reset().into()));
                     }
@@ -333,9 +366,25 @@ impl NuframeApp {
                         }
                     });
                 });
+              });
             });
         self.show_settings = open && !close_clicked && !escape_pressed;
+        if !self.show_settings {
+            self.settings_lang_filter.clear();
+            if !self.show_about {
+                self.modal_drop_notice = None;
+            }
+        }
     }
+}
+
+/// Filter languages by ISO code or native name (case-insensitive).
+pub fn language_matches_filter(lang: i18n::Language, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    lang.code().to_lowercase().contains(&q) || lang.native_name().to_lowercase().contains(&q)
 }
 
 /// Determine per-field invalid flags from a dimension validation result.

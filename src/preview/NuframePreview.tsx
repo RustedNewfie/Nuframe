@@ -41,7 +41,11 @@ import {
 import { getEInkTokens } from './themeTokens';
 
 const SourceExplorerView = lazy(() =>
-  import('./SourceExplorerView').then((m) => ({ default: m.SourceExplorerView })),
+  Promise.all([import('./SourceExplorerView'), import('./rustFiles')]).then(([m, r]) => ({
+    default: (props: { isDark: boolean; lang?: string }) => (
+      <m.SourceExplorerView {...props} files={r.REPO_FILES} />
+    ),
+  })),
 );
 
 const PREFS_STORAGE_KEY = 'nuframe_prefs_v0_0_6';
@@ -101,6 +105,7 @@ export function NuframePreview() {
   const pulseTimerRef = useRef<number | null>(null);
   const removeBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const restoreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const undoBtnRef = useRef<HTMLButtonElement | null>(null);
   const seqRef = useRef(0);
   const isDark = prefs.theme === 'dark';
   const t = getEInkTokens(isDark);
@@ -414,13 +419,15 @@ export function NuframePreview() {
               {prefs.theme === 'dark' ? tr.theme_dark_label : tr.theme_light_label}
             </p>
           </div>
-          {notice && (
-            <div
-              role="status"
-              aria-live="polite"
-              className={`inline-flex items-center gap-2 text-xs font-mono ${isDark ? 'text-neutral-200' : 'text-neutral-700'}`}
-            >
-              <span>{notice}</span>
+          <div
+            role="status"
+            aria-live="polite"
+            className={`inline-flex items-center gap-2 text-xs font-mono ${
+              notice ? '' : 'sr-only'
+            } ${isDark ? 'text-neutral-200' : 'text-neutral-700'}`}
+          >
+            <span>{notice ?? ''}</span>
+            {notice && (
               <button
                 type="button"
                 aria-label={tr.btn_close}
@@ -429,8 +436,8 @@ export function NuframePreview() {
               >
                 <X className="w-3 h-3" />
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {activeTab === 'source' ? (
@@ -539,17 +546,27 @@ export function NuframePreview() {
                         setLastClearedQueue(queue);
                         setQueue([]);
                         setNotice(tr.notice_queue_cleared);
+                        window.requestAnimationFrame(() => {
+                          (undoBtnRef.current ?? restoreBtnRef.current)?.focus();
+                        });
                       }}
                       className={`px-3 py-1.5 text-xs border rounded-none inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:cursor-not-allowed ${t.secondaryBtn}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>{tr.btn_clear}</span>
                     </button>
-                    {queue.length === 0 && lastClearedQueue && lastClearedQueue.length > 0 && (
+                    {lastClearedQueue && lastClearedQueue.length > 0 && (
                       <button
+                        ref={undoBtnRef}
                         type="button"
-                        aria-label={`Restore ${lastClearedQueue.length} cleared item(s)`}
-                        title={`Restore ${lastClearedQueue.length} cleared item(s)`}
+                        aria-label={tr.btn_undo_restore.replace(
+                          '{count}',
+                          String(lastClearedQueue.length),
+                        )}
+                        title={tr.btn_undo_restore.replace(
+                          '{count}',
+                          String(lastClearedQueue.length),
+                        )}
                         onClick={() => {
                           setQueue(lastClearedQueue);
                           setLastClearedQueue(null);
@@ -669,11 +686,12 @@ export function NuframePreview() {
                                   aria-label={`${tr.btn_remove} ${item.name}`}
                                   onClick={() =>
                                     setQueue((prev) => {
+                                      setLastClearedQueue(prev);
                                       const next = prev.filter((q) => q.id !== item.id);
                                       removeBtnRefs.current.length = next.length;
                                       window.requestAnimationFrame(() => {
                                         if (next.length === 0) {
-                                          restoreBtnRef.current?.focus();
+                                          (undoBtnRef.current ?? restoreBtnRef.current)?.focus();
                                         } else {
                                           const targetIdx = Math.min(idx, next.length - 1);
                                           removeBtnRefs.current[targetIdx]?.focus();
@@ -873,7 +891,10 @@ export function NuframePreview() {
                       <input
                         type="checkbox"
                         checked={lossless}
-                        onChange={(e) => setLossless(e.target.checked)}
+                        onChange={(e) => {
+                          setLossless(e.target.checked);
+                          setNotice(null);
+                        }}
                         className="accent-current w-4 h-4 rounded-none eink-focus"
                       />
                       <span>{tr.chk_lossless}</span>
@@ -941,7 +962,10 @@ export function NuframePreview() {
                     aria-invalid={Boolean(validation.widthInvalid)}
                     aria-describedby={!validation.ok ? 'opt-dims-error' : undefined}
                     value={maxWidth}
-                    onChange={(e) => setMaxWidth(e.target.value)}
+                    onChange={(e) => {
+                      setMaxWidth(e.target.value);
+                      setNotice(null);
+                    }}
                     title={tr.tooltip_dimensions}
                     className={`w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
                       validation.widthInvalid ? 'border-red-600 dark:border-red-400 ' : ''
@@ -960,7 +984,10 @@ export function NuframePreview() {
                     aria-invalid={Boolean(validation.heightInvalid)}
                     aria-describedby={!validation.ok ? 'opt-dims-error' : undefined}
                     value={maxHeight}
-                    onChange={(e) => setMaxHeight(e.target.value)}
+                    onChange={(e) => {
+                      setMaxHeight(e.target.value);
+                      setNotice(null);
+                    }}
                     title={tr.tooltip_dimensions}
                     className={`w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${
                       validation.heightInvalid ? 'border-red-600 dark:border-red-400 ' : ''
@@ -989,7 +1016,10 @@ export function NuframePreview() {
                   <input
                     type="checkbox"
                     checked={removeOsJunk}
-                    onChange={(e) => setRemoveOsJunk(e.target.checked)}
+                    onChange={(e) => {
+                      setRemoveOsJunk(e.target.checked);
+                      setNotice(null);
+                    }}
                     className="mt-0.5 accent-current w-4 h-4 shrink-0 eink-focus"
                   />
                   <span>{tr.chk_remove_os_junk}</span>
@@ -999,26 +1029,33 @@ export function NuframePreview() {
                   <input
                     type="checkbox"
                     checked={flattenToRoot}
-                    onChange={(e) => setFlattenToRoot(e.target.checked)}
+                    onChange={(e) => {
+                      setFlattenToRoot(e.target.checked);
+                      setNotice(null);
+                    }}
                     className="mt-0.5 accent-current w-4 h-4 shrink-0 eink-focus"
                   />
                   <span>{tr.chk_flatten_root}</span>
                 </label>
 
-                <label className="flex items-start gap-2.5 text-xs cursor-pointer" title={tr.tooltip_grayscale}>
-                  <input
-                    type="checkbox"
-                    checked={grayscale}
-                    onChange={(e) => setGrayscale(e.target.checked)}
-                    className="mt-0.5 accent-current w-4 h-4 shrink-0 eink-focus"
-                  />
-                  <span>
-                    <span className="block">{tr.chk_grayscale}</span>
-                    <span className={`block text-[11px] mt-0.5 ${t.mutedClass}`}>
-                      {tr.label_grayscale_hint}
-                    </span>
-                  </span>
-                </label>
+                <div className="space-y-0.5" title={tr.tooltip_grayscale}>
+                  <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={grayscale}
+                      aria-describedby="opt-grayscale-hint"
+                      onChange={(e) => {
+                        setGrayscale(e.target.checked);
+                        setNotice(null);
+                      }}
+                      className="mt-0.5 accent-current w-4 h-4 shrink-0 eink-focus"
+                    />
+                    <span>{tr.chk_grayscale}</span>
+                  </label>
+                  <p id="opt-grayscale-hint" className={`pl-6 text-[11px] ${t.mutedClass}`}>
+                    {tr.label_grayscale_hint}
+                  </p>
+                </div>
 
                 {/* Live 4-level luminance ramp canvas */}
                 <div className="pt-1 space-y-1">

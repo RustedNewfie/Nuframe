@@ -399,3 +399,47 @@ fn dimension_error_flags_isolate_invalid_axis() {
     assert_eq!(dimension_error_flags(&validate_dimensions("800", "xyz")), (false, true));
     assert_eq!(dimension_error_flags(&validate_dimensions("800", "100")), (false, true));
 }
+
+#[test]
+fn panel_heights_clamp_cleanly_across_window_sizes() {
+    use nuframe_comic_optimizer::app::compute_panel_heights;
+    assert_eq!(compute_panel_heights(0.0), (110.0, 120.0));
+    assert_eq!(compute_panel_heights(400.0), (120.0, 320.0));
+    assert_eq!(compute_panel_heights(1200.0), (260.0, 320.0));
+}
+
+#[test]
+fn language_filter_matches_code_and_native_name() {
+    use nuframe_comic_optimizer::app::dialogs::language_matches_filter;
+    assert!(language_matches_filter(Language::Uk, ""));
+    assert!(language_matches_filter(Language::Uk, "UK"));
+    assert!(language_matches_filter(Language::Es, "español"));
+    assert!(!language_matches_filter(Language::En, "zzz"));
+}
+
+#[test]
+fn remove_queue_item_supports_single_step_undo_and_initial_item_progress() {
+    use nuframe_comic_optimizer::app::{apply_monotonic_page_progress, NuframeApp};
+    let dir = tempfile::TempDir::new().unwrap();
+    let a = dir.path().join("a.cbz");
+    let b = dir.path().join("b.cbz");
+    std::fs::write(&a, b"x").unwrap();
+    std::fs::write(&b, b"x").unwrap();
+
+    let mut app = NuframeApp::default();
+    app.add_paths(vec![a.clone(), b.clone()]);
+    app.remove_queue_item(0);
+    assert_eq!(app.queue, vec![b.clone()]);
+    assert!(app.undo_clear_queue());
+    assert_eq!(app.queue, vec![a.clone(), b]);
+
+    // Pre-page 0/0 update sets active filename cleanly before page 1 decodes.
+    let mut current = String::new();
+    let mut done = 0usize;
+    let mut total = 0usize;
+    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, &a, 0, 0));
+    assert_eq!((current.as_str(), done, total), ("a.cbz", 0, 0));
+    assert!(apply_monotonic_page_progress(&mut current, &mut done, &mut total, &a, 1, 5));
+    assert_eq!((current.as_str(), done, total), ("a.cbz", 1, 5));
+}
+

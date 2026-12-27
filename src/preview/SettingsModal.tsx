@@ -17,14 +17,48 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
+export function shouldOpenListboxUpward(
+  rectBottom: number,
+  rectTop: number,
+  viewportHeight: number,
+  menuMaxHeight = 250,
+): boolean {
+  const spaceBelow = viewportHeight - rectBottom;
+  return spaceBelow < menuMaxHeight && rectTop > spaceBelow;
+}
+
+export function findLanguageTypeaheadIndex(
+  languages: ReadonlyArray<{ code: string; nativeName: string }>,
+  query: string,
+  currentIdx: number,
+): number {
+  const needle = query.trim().toLowerCase();
+  if (!needle || languages.length === 0) return -1;
+  const total = languages.length;
+  const start = needle.length === 1 ? (currentIdx + 1) % total : Math.max(0, currentIdx);
+  for (let offset = 0; offset < total; offset += 1) {
+    const idx = (start + offset) % total;
+    const item = languages[idx];
+    if (
+      item.nativeName.toLowerCase().startsWith(needle) ||
+      item.code.toLowerCase().startsWith(needle)
+    ) {
+      return idx;
+    }
+  }
+  return -1;
+}
+
 export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalProps) {
   const [draftWidth, setDraftWidth] = useState(String(prefs.maxWidth));
   const [draftHeight, setDraftHeight] = useState(String(prefs.maxHeight));
   const [draftLang, setDraftLang] = useState(prefs.language);
   const [draftTheme, setDraftTheme] = useState(prefs.theme);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [listboxUpward, setListboxUpward] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const typeaheadRef = useRef({ buf: '', time: 0 });
 
   const panelRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -167,12 +201,33 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
       if (picked) commitLanguage(picked.code);
       return;
     }
+    const moveHighlight = (nextIndex: number) => {
+      setHighlightedIdx(nextIndex);
+      const opts = listboxRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]');
+      opts?.[nextIndex]?.scrollIntoView({ block: 'nearest' });
+      opts?.[nextIndex]?.focus();
+    };
     if (
       e.key !== 'ArrowDown' &&
       e.key !== 'ArrowUp' &&
       e.key !== 'Home' &&
       e.key !== 'End'
     ) {
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const now = Date.now();
+        const prev = typeaheadRef.current;
+        const ch = e.key.toLowerCase();
+        const nextBuf =
+          now - prev.time < 650 && !(prev.buf.length === 1 && prev.buf === ch)
+            ? prev.buf + ch
+            : ch;
+        typeaheadRef.current = { buf: nextBuf, time: now };
+        const matched = findLanguageTypeaheadIndex(LANGUAGES, nextBuf, highlightedIdx);
+        if (matched >= 0) {
+          moveHighlight(matched);
+        }
+      }
       return;
     }
     e.preventDefault();
@@ -181,10 +236,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
     else if (e.key === 'ArrowUp') nextIndex = (nextIndex - 1 + LANGUAGES.length) % LANGUAGES.length;
     else if (e.key === 'Home') nextIndex = 0;
     else if (e.key === 'End') nextIndex = LANGUAGES.length - 1;
-    setHighlightedIdx(nextIndex);
-    const opts = listboxRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]');
-    opts?.[nextIndex]?.scrollIntoView({ block: 'nearest' });
-    opts?.[nextIndex]?.focus();
+    moveHighlight(nextIndex);
   };
 
   return (
@@ -197,7 +249,7 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
     >
       <div
         ref={panelRef}
-        className={`border-[1.5px] max-w-lg w-full rounded-none font-eink ${t.frameClass}`}
+        className={`border-[1.5px] max-w-lg w-full max-h-[calc(100vh-2rem)] overflow-y-auto rounded-none font-eink ${t.frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={`px-5 py-3.5 border-b flex items-center justify-between ${t.dividerClass}`}>
@@ -298,7 +350,18 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                   aria-controls="nuframe-lang-listbox"
                   aria-labelledby="settings-lang-label settings-lang-value"
                   title={tr.tooltip_app_language}
-                  onClick={() => setLangMenuOpen((v) => !v)}
+                  onClick={() => {
+                    setLangMenuOpen((v) => {
+                      const next = !v;
+                      if (next && langBtnRef.current && typeof window !== 'undefined') {
+                        const rect = langBtnRef.current.getBoundingClientRect();
+                        setListboxUpward(
+                          shouldOpenListboxUpward(rect.bottom, rect.top, window.innerHeight),
+                        );
+                      }
+                      return next;
+                    });
+                  }}
                   className={`min-w-[230px] max-w-full px-3 py-1.5 text-xs border rounded-none flex items-center justify-between gap-2 cursor-pointer transition-colors ${t.secondaryBtn}`}
                 >
                   <span id="settings-lang-value" className="inline-flex items-center gap-2">
@@ -319,7 +382,9 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
                     aria-label={tr.label_app_language}
                     aria-activedescendant={`nuframe-lang-opt-${LANGUAGES[highlightedIdx]?.code ?? draftLang}`}
                     onKeyDown={handleListboxKeyDown}
-                    className={`absolute left-0 top-full mt-1 w-[250px] max-w-[calc(100vw-3rem)] max-h-[min(240px,45vh)] overflow-y-auto border-[1.5px] z-20 ${t.frameClass}`}
+                    className={`absolute left-0 ${
+                      listboxUpward ? 'bottom-full mb-1' : 'top-full mt-1'
+                    } w-[250px] max-w-[calc(100vw-3rem)] max-h-[min(240px,45vh)] overflow-y-auto border-[1.5px] z-20 ${t.frameClass}`}
                   >
                     {LANGUAGES.map((lang, idx) => {
                       const selected = lang.code === draftLang;
@@ -399,15 +464,17 @@ export function SettingsModal({ open, prefs, onSave, onClose }: SettingsModalPro
             </div>
           </div>
 
-          {statusMsg && (
-            <p
-              role="status"
-              aria-live="polite"
-              className={`text-xs font-bold ${isDark ? 'text-green-400' : 'text-green-700'}`}
-            >
-              {statusMsg}
-            </p>
-          )}
+          <p
+            role="status"
+            aria-live="polite"
+            className={
+              statusMsg
+                ? `text-xs font-bold ${isDark ? 'text-green-400' : 'text-green-700'}`
+                : 'sr-only'
+            }
+          >
+            {statusMsg ?? ''}
+          </p>
 
           <div className={`pt-4 border-t flex flex-wrap items-center justify-between gap-2 ${t.dividerClass}`}>
             <div className="flex items-center gap-2">

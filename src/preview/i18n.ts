@@ -175,6 +175,13 @@ export interface UITranslations {
   log_junk_removed: string;
   log_grayscale: string;
   log_issues: string;
+  btn_undo_restore: string;
+  notice_duplicate_files: string;
+  notice_unsupported_count: string;
+  placeholder_filter_files: string;
+  empty_filter_files: string;
+  btn_clear_filter: string;
+  about_description: string;
 }
 
 const EN: UITranslations = {
@@ -297,6 +304,14 @@ const EN: UITranslations = {
   log_junk_removed: 'junk scrubbed',
   log_grayscale: 'grayscale',
   log_issues: 'issues',
+  btn_undo_restore: 'Restore {count} item(s)',
+  notice_duplicate_files: 'Skipped {count} duplicate(s) already in queue.',
+  notice_unsupported_count: '{count} unsupported file(s) skipped.',
+  placeholder_filter_files: 'Filter files…',
+  empty_filter_files: 'No matching files found.',
+  btn_clear_filter: 'Clear filter',
+  about_description:
+    'Native macOS, Windows & Linux Rust GUI (eframe/egui) for CBZ, CBR, CB7 (7z), and CBT (tar) archives with Bitter Pro typography, 44 languages, JPEG/WebP/PNG conversion, root flattening, OS junk scrubbing, and 4-level E-Ink grayscale.',
 };
 
 const OVERRIDES: Record<string, Partial<UITranslations>> = {

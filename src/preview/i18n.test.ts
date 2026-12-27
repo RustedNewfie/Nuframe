@@ -39,6 +39,16 @@ test('all 44 preview languages have unique codes, native names, and full localiz
       assert.notEqual(tr.tooltip_preview, en.tooltip_preview, `untranslated tooltip_preview: ${lang.code}`);
       assert.notEqual(tr.theme_light_label, en.theme_light_label, `untranslated theme_light_label: ${lang.code}`);
       assert.notEqual(tr.appearance_desc, en.appearance_desc, `untranslated appearance_desc: ${lang.code}`);
+      assert.notEqual(tr.btn_clear_filter, en.btn_clear_filter, `untranslated btn_clear_filter: ${lang.code}`);
+      assert.notEqual(tr.about_description, en.about_description, `untranslated about_description: ${lang.code}`);
+    }
+
+    for (const key of [
+      'btn_undo_restore',
+      'notice_duplicate_files',
+      'notice_unsupported_count',
+    ] as const) {
+      assert.ok(tr[key].includes('{count}'), `missing {count} in ${key} for ${lang.code}`);
     }
 
     for (const key of [

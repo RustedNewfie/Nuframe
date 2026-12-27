@@ -92,7 +92,9 @@ pub struct NuframeApp {
     pub settings_height: String,
     pub settings_lang: Language,
     pub settings_theme: AppTheme,
+    pub settings_lang_filter: String,
     pub settings_status: Option<(bool, String)>,
+    pub modal_drop_notice: Option<String>,
     saved_default_archive_format: ArchiveFormat,
     saved_default_format: OutputFormat,
     last_cleared_queue: Option<Vec<PathBuf>>,
@@ -101,6 +103,7 @@ pub struct NuframeApp {
     native_menu: Option<NativeMenu>,
     menu_rx: Option<mpsc::Receiver<MenuAction>>,
     menu_lang: Language,
+    title_lang: Language,
     log_revision: u64,
     cached_log_text: String,
     cached_log_rev: u64,
@@ -132,7 +135,9 @@ impl Default for NuframeApp {
             settings_height: DEFAULT_MAX_HEIGHT.to_string(),
             settings_lang: Language::En,
             settings_theme: AppTheme::Light,
+            settings_lang_filter: String::new(),
             settings_status: None,
+            modal_drop_notice: None,
             saved_default_archive_format: ArchiveFormat::Cbz,
             saved_default_format: OutputFormat::Jpeg,
             last_cleared_queue: None,
@@ -141,6 +146,7 @@ impl Default for NuframeApp {
             native_menu: None,
             menu_rx: None,
             menu_lang: Language::En,
+            title_lang: Language::En,
             log_revision: 0,
             cached_log_text: String::new(),
             cached_log_rev: u64::MAX,
@@ -195,6 +201,11 @@ impl NuframeApp {
         app.native_menu = native_menu;
         app.menu_rx = Some(menu_rx);
         app.menu_lang = prefs.language;
+        app.title_lang = prefs.language;
+        cc.egui_ctx
+            .send_viewport_cmd(egui::ViewportCommand::Title(
+                prefs.language.tr().app_title.to_owned(),
+            ));
         app
     }
 
@@ -299,10 +310,14 @@ impl NuframeApp {
             });
         }
         if duplicates > 0 {
+            let dup_msg = self
+                .lang
+                .batch_duplicate_drop()
+                .replace("{count}", &duplicates.to_string());
             let info_text = if added > 0 {
-                format!("ℹ +{added} · {duplicates} duplicate(s) skipped.")
+                format!("ℹ +{added} · {dup_msg}")
             } else {
-                format!("ℹ {duplicates} duplicate(s) skipped.")
+                format!("ℹ {dup_msg}")
             };
             self.push_log_line(LogLine {
                 kind: console::LogKind::Info,
@@ -312,9 +327,10 @@ impl NuframeApp {
         }
     }
 
-    /// Remove one queued comic by index (NR-12); out-of-range is a no-op.
+    /// Remove one queued comic by index (NR-12); snapshots queue for Undo, out-of-range is a no-op.
     pub fn remove_queue_item(&mut self, index: usize) {
         if index < self.queue.len() {
+            self.last_cleared_queue = Some(self.queue.clone());
             self.queue.remove(index);
         }
     }
@@ -333,6 +349,15 @@ impl NuframeApp {
         }
     }
 
+    pub fn sync_window_title(&mut self, ctx: &egui::Context) {
+        if self.lang != self.title_lang {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+                self.lang.tr().app_title.to_owned(),
+            ));
+            self.title_lang = self.lang;
+        }
+    }
+
     fn open_comics_dialog(&mut self) {
         if let Some(files) = rfd::FileDialog::new()
             .add_filter("Comic Archives", &["cbz", "cbr", "cb7", "cbt"])
@@ -348,7 +373,9 @@ impl NuframeApp {
         self.settings_height = self.max_height.clone();
         self.settings_lang = self.lang;
         self.settings_theme = self.theme;
+        self.settings_lang_filter.clear();
         self.settings_status = None;
+        self.modal_drop_notice = None;
         self.show_settings = true;
     }
 
@@ -547,6 +574,12 @@ impl NuframeApp {
                         progress_ctx.request_repaint();
                     }
                 };
+                let _ = tx.send(BatchEvent::PageProgress {
+                    path: path.clone(),
+                    done: 0,
+                    total: 0,
+                });
+                ctx.request_repaint();
                 let raw_result = process_comic_with_progress(
                     &path,
                     output_dir.as_deref(),
@@ -750,6 +783,7 @@ impl eframe::App for NuframeApp {
         self.poll_menu();
         self.poll_batch();
         self.sync_menu_language();
+        self.sync_window_title(&ctx);
         // Handle drag-and-drop comic files
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -760,6 +794,9 @@ impl eframe::App for NuframeApp {
         });
         let tr = self.lang.tr();
         let modal_open = self.show_settings || self.show_about;
+        if !modal_open {
+            self.modal_drop_notice = None;
+        }
         if !dropped.is_empty() {
             if self.is_batch_running() {
                 self.push_log_line(LogLine {
@@ -768,16 +805,8 @@ impl eframe::App for NuframeApp {
                     bold_range: None,
                 });
             } else if modal_open {
-                let blocking = if self.show_about {
-                    tr.btn_about
-                } else {
-                    tr.btn_settings
-                };
-                self.push_log_line(LogLine {
-                    kind: console::LogKind::Warning,
-                    text: format!("⚠ {blocking} — {}", tr.btn_close),
-                    bold_range: None,
-                });
+                self.modal_drop_notice =
+                    Some(format!("⚠ {}", self.lang.batch_drop_modal_blocked()));
             } else {
                 let (added, duplicates, unsupported) = self.add_paths_classified(dropped);
                 self.log_drop_result(added, duplicates, unsupported);
@@ -786,6 +815,8 @@ impl eframe::App for NuframeApp {
 
         let running = self.is_batch_running();
         let files_hovering = !modal_open && !running && ctx.input(|i| !i.raw.hovered_files.is_empty());
+        let dim_check = validate_dimensions(&self.max_width, &self.max_height);
+        let dims_ok = dim_check.is_ok();
         egui::CentralPanel::default().show(ui, |ui| {
           // Disable background panel interaction while Settings or About is open.
           ui.add_enabled_ui(!modal_open, |ui| {
@@ -804,12 +835,13 @@ impl eframe::App for NuframeApp {
                             self.icons.as_ref().map(|i| &i.about),
                             tr.btn_about,
                             ui,
-                            true,
+                            !modal_open,
                         ))
                         .clicked()
                     {
                         self.show_about = true;
                     }
+                    let settings_enabled = !modal_open && !running;
                     if ui
                         .add_enabled(
                             !running,
@@ -817,7 +849,7 @@ impl eframe::App for NuframeApp {
                                 self.icons.as_ref().map(|i| &i.settings),
                                 tr.btn_settings,
                                 ui,
-                                !running,
+                                settings_enabled,
                             ),
                         )
                         .clicked()
@@ -828,9 +860,15 @@ impl eframe::App for NuframeApp {
             });
             ui.separator();
 
+            egui::ScrollArea::vertical()
+                .id_salt("main_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+            let (queue_max_h, console_max_h) = compute_panel_heights(ui.available_height());
             // Mutating controls are locked while a batch runs (NR-08): the
             // worker holds a settings snapshot, so live edits would lie.
             ui.add_enabled_ui(!running, |ui| {
+                let controls_enabled = !modal_open && !running;
                 // Queue actions
                 ui.horizontal_wrapped(|ui| {
                     if ui
@@ -838,7 +876,7 @@ impl eframe::App for NuframeApp {
                             self.icons.as_ref().map(|i| &i.add_files),
                             tr.btn_add_comics,
                             ui,
-                            true,
+                            controls_enabled,
                         ))
                         .on_hover_text(tr.tooltip_add_comics)
                         .clicked()
@@ -850,7 +888,7 @@ impl eframe::App for NuframeApp {
                             self.icons.as_ref().map(|i| &i.folder),
                             tr.btn_output_folder,
                             ui,
-                            true,
+                            controls_enabled,
                         ))
                         .on_hover_text(tr.tooltip_output_folder)
                         .clicked()
@@ -859,6 +897,7 @@ impl eframe::App for NuframeApp {
                             self.output_dir = Some(folder);
                         }
                     }
+                    let can_clear = controls_enabled && !self.queue.is_empty();
                     if ui
                         .add_enabled(
                             !self.queue.is_empty(),
@@ -866,23 +905,26 @@ impl eframe::App for NuframeApp {
                                 self.icons.as_ref().map(|i| &i.clear),
                                 tr.btn_clear,
                                 ui,
-                                !self.queue.is_empty(),
+                                can_clear,
                             ),
                         )
                         .clicked()
                     {
                         self.clear_queue();
                     }
-                    if self.queue.is_empty() {
-                        if let Some(count) = self.last_cleared_queue.as_ref().map(Vec::len) {
-                            let undo_label = format!("↶ ({count})");
-                            if ui
-                                .button(undo_label)
-                                .on_hover_text(format!("{}: {count}", tr.btn_add_comics))
-                                .clicked()
-                            {
-                                self.undo_clear_queue();
-                            }
+                    if let Some(count) = self
+                        .last_cleared_queue
+                        .as_ref()
+                        .map(Vec::len)
+                        .filter(|&c| c > 0)
+                    {
+                        let undo_label = format!("↶ ({count})");
+                        if ui
+                            .button(undo_label)
+                            .on_hover_text(format!("{}: {count}", self.lang.btn_undo()))
+                            .clicked()
+                        {
+                            self.undo_clear_queue();
                         }
                     }
                 });
@@ -897,6 +939,7 @@ impl eframe::App for NuframeApp {
                     let label_text = format!("{}: {dest}", tr.btn_output_folder);
                     ui.add(egui::Label::new(label_text).truncate())
                         .on_hover_text(dest);
+                    let can_reset_out = controls_enabled && self.output_dir.is_some();
                     if ui
                         .add_enabled(
                             self.output_dir.is_some(),
@@ -904,7 +947,7 @@ impl eframe::App for NuframeApp {
                                 None,
                                 tr.btn_reset_output_folder,
                                 ui,
-                                self.output_dir.is_some(),
+                                can_reset_out,
                             ),
                         )
                         .clicked()
@@ -915,15 +958,15 @@ impl eframe::App for NuframeApp {
 
                 // Scrollable queue with per-item remove (NR-12), basename display & drag-over highlight
                 let mut remove_index = None;
-                let queue_max_h = (ui.available_height() * 0.30).clamp(110.0, 260.0);
                 let queue_stroke = if files_hovering {
                     egui::Stroke::new(2.0_f32, ui.visuals().text_color())
                 } else {
-                    egui::Stroke::NONE
+                    let border_gray = if self.theme.is_dark() { 96 } else { 150 };
+                    egui::Stroke::new(1.0_f32, egui::Color32::from_gray(border_gray))
                 };
                 egui::Frame::NONE
                     .stroke(queue_stroke)
-                    .inner_margin(egui::Margin::same(if files_hovering { 4 } else { 0 }))
+                    .inner_margin(egui::Margin::same(4))
                     .show(ui, |ui| {
                         egui::ScrollArea::vertical()
                             .id_salt("queue_scroll")
@@ -977,7 +1020,7 @@ impl eframe::App for NuframeApp {
                     )
                     .labelled_by(quality_label);
                     if is_png {
-                        ui.small("PNG");
+                        ui.small(self.lang.label_lossless());
                     } else if self.format == OutputFormat::Webp {
                         ui.checkbox(&mut self.lossless, tr.chk_lossless);
                     }
@@ -991,7 +1034,6 @@ impl eframe::App for NuframeApp {
                         ui.selectable_value(&mut self.archive_format, af, af.label());
                     }
                 });
-                let dim_check = validate_dimensions(&self.max_width, &self.max_height);
                 let (w_invalid, h_invalid) = dialogs::dimension_error_flags(&dim_check);
                 ui.label(tr.label_max_dimensions);
                 dialogs::dimension_inputs_row(
@@ -1004,7 +1046,7 @@ impl eframe::App for NuframeApp {
                     h_invalid,
                     self.theme.is_dark(),
                 );
-                if let Err(err) = dim_check {
+                if let Err(err) = &dim_check {
                     ui.colored_label(
                         console::log_line_color(console::LogKind::Error, self.theme.is_dark()),
                         err.localized(self.lang),
@@ -1028,9 +1070,8 @@ impl eframe::App for NuframeApp {
             });
             ui.separator();
 
-            let valid = !running
-                && validate_dimensions(&self.max_width, &self.max_height).is_ok()
-                && !self.queue.is_empty();
+            let valid = !running && dims_ok && !self.queue.is_empty();
+            let valid_visual = !modal_open && valid;
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
@@ -1039,7 +1080,7 @@ impl eframe::App for NuframeApp {
                             self.icons.as_ref().map(|i| &i.preview),
                             tr.btn_preview,
                             ui,
-                            valid,
+                            valid_visual,
                         ),
                     )
                     .on_hover_text(tr.tooltip_preview)
@@ -1054,7 +1095,7 @@ impl eframe::App for NuframeApp {
                             self.icons.as_ref().map(|i| &i.compress),
                             tr.btn_convert,
                             ui,
-                            valid,
+                            valid_visual,
                         ),
                     )
                     .on_hover_text(tr.tooltip_convert)
@@ -1100,11 +1141,17 @@ impl eframe::App for NuframeApp {
                     if ui
                         .add_enabled(
                             !cancelling,
-                            secondary_icon_button(None, &cancel_label, ui, !cancelling),
+                            secondary_icon_button(
+                                None,
+                                &cancel_label,
+                                ui,
+                                !modal_open && !cancelling,
+                            ),
                         )
                         .clicked()
                     {
                         self.cancel_batch();
+                        ctx.request_repaint();
                     }
                 }
             });
@@ -1145,7 +1192,12 @@ impl eframe::App for NuframeApp {
                         if ui
                             .add_enabled(
                                 can_copy,
-                                secondary_icon_button(None, copy_label, ui, can_copy),
+                                secondary_icon_button(
+                                    None,
+                                    copy_label,
+                                    ui,
+                                    !modal_open && can_copy,
+                                ),
                             )
                             .clicked()
                         {
@@ -1205,7 +1257,6 @@ impl eframe::App for NuframeApp {
                 galley
             };
             let mut log_str = log_text;
-            let console_max_h = (ui.available_height() - 8.0).max(120.0);
             egui::ScrollArea::vertical()
                 .id_salt("console_scroll")
                 .max_height(console_max_h)
@@ -1220,12 +1271,20 @@ impl eframe::App for NuframeApp {
                     )
                     .labelled_by(console_label);
                 });
+            });
           });
         });
 
         self.show_settings_dialog(&ctx);
         self.show_about_dialog(&ctx);
     }
+}
+
+/// Compute clamped `(queue_max_h, console_max_h)` from available panel height.
+pub fn compute_panel_heights(available_h: f32) -> (f32, f32) {
+    let queue_max_h = (available_h * 0.30).clamp(110.0, 260.0);
+    let console_max_h = (available_h - 8.0).clamp(120.0, 320.0);
+    (queue_max_h, console_max_h)
 }
 
 /// Monotonically apply a `PageProgress` update so out-of-order worker messages
