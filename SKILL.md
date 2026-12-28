@@ -3,7 +3,7 @@ name: "nuframe-comic-optimizer"
 description: "Architecture, conventions, CBZ/CBR/CB7/CBT archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.1.0."
 ---
 
-# Nuframe Engineering Guide (`v0.1.0`)
+# Nuframe - Comic Optimizer Engineering Guide (`v0.1.0`)
 
 Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitter Pro typography, Lucide icon licensing, About dialog, 44-language framework, and 3-DMG + Windows + Linux AppImage release pipeline of **`RustedNewfie/Nuflow`** and **`RustedNewfie/Nufolio`**.
 

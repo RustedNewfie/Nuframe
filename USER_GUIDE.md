@@ -1,6 +1,6 @@
-# Nuframe User Guide (`v0.1.0`)
+# Nuframe - Comic Optimizer User Guide (`v0.1.0`)
 
-Welcome to **Nuframe - Comic Optimizer**, a batch comic book optimizer designed for e-readers and compact comic libraries, styled with the monochrome E-Ink interface shared by [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Nuframe never modifies your source archives: optimized comics are written to a folder you choose, and a safe dry-run **Preview** shows exactly what will change before you convert.
+Welcome to **Nuframe - Comic Optimizer**, a batch comic book optimizer designed for e-readers and compact comic libraries, styled with the monochrome E-Ink interface shared by [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Version `0.1.0` is unreleased (the latest published release is `v0.0.6`, so downloaded artifact names carry that version until `0.1.0` ships). Nuframe never modifies your source archives: optimized comics are written to a folder you choose, and a safe dry-run **Preview** shows exactly what will change before you convert.
 
 ## 1. Installation & Launching (macOS, Windows & Linux)
 
@@ -45,17 +45,17 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 
 ## 2. Quick Start
 
-1. **Add comics**: Click **Add comics**, drag and drop `.cbz` / `.cbr` / `.cb7` / `.cbt` files into the scrollable queue, or open comics with Nuframe from your file manager: **Open With → Nuframe** in Finder (macOS, works whether Nuframe is already running or not) or Explorer (Windows, with the optional installer task above); on Windows/Linux, comic paths passed on the command line also start in the queue. Files opened while a batch is running or a dialog is open are buffered and queued once Nuframe is idle; duplicates and unsupported files are reported in the log. If the About or Settings dialog is open, a drag-and-drop is blocked with a notice asking you to close the dialog first.
+1. **Add comics**: Click **Add comics**, drag and drop `.cbz` / `.cbr` / `.cb7` / `.cbt` files into the scrollable queue, or open comics with Nuframe from your file manager: **Open With → Nuframe** in Finder (macOS, works whether Nuframe is already running or not) or Explorer (Windows, with the optional installer task above); comic paths passed on the command line (Windows/Linux, or a macOS terminal launch) also start in the queue. Files opened while a batch is running or a dialog is open are buffered and queued once Nuframe is idle; duplicates and unsupported files are reported in the log. If the About or Settings dialog is open, a drag-and-drop is blocked with a notice asking you to close the dialog first.
 2. **Choose output folder**: Click **Output folder** to select where optimized comics should be saved. The current destination is shown under the queue actions; **Reset output folder** returns to saving next to each source comic. Individual queue items can be removed with their **Remove** button (single-step undo restores them). Nuframe never overwrites existing files — if a filename already exists, it adds `-1`, `-2`, etc. Archives with no convertible pages fail without writing an empty output, page order is natural (`2` before `10`), and `ComicInfo.xml` metadata is preserved.
 3. **Select image format & quality** (see section 3).
-4. **Select output archive**: Choose **`.cbz (ZIP)`** (ZIP compression), **`.cbr`**, **`.cb7 (7z)`**, or **`.cbt (tar)`**. Input format is detected by content, so a misnamed archive still opens. Note: if the system `rar` command is not installed, `.cbr` output uses ZIP (Stored pages, DEFLATE-9 text/XML) with the `.cbr` extension, which modern readers open automatically.
+4. **Select output archive**: Choose **`.cbz (ZIP)`** (Stored pages, DEFLATE-9 text/XML), **`.cbr`**, **`.cb7 (7z)`**, or **`.cbt (tar)`**. Input format is detected by content, so a misnamed archive still opens. Note: if the system `rar` command is not installed, `.cbr` output uses ZIP (Stored pages, DEFLATE-9 text/XML) with the `.cbr` extension, which modern readers open automatically.
 5. **Resize & cleanup options** (see section 4).
 6. **Preview safely**: Click **Preview** to run the full pipeline inside temporary storage without writing output files (see section 5).
 7. **Convert**: Click **Convert** to save the optimized comic archives.
 
 ## 3. Output Image Formats & Quality
 
-- **JPEG** *(default, quality `80`)* — best balance of size and compatibility; transparent areas are composited over white.
+- **JPEG** *(default, quality `80`, slider range `10`–`100`)* — best balance of size and compatibility; transparent areas are composited over white.
 - **WebP** *(lossy quality `80` or **Lossless WebP**)* — smallest comic file sizes for modern readers.
 - **PNG** — lossless encoding (`gray8`/`LA8`/`RGB8`/`RGBA8`); ideal with 4-level E-Ink grayscale.
 - **Convert to 4-level E-Ink grayscale** *(optional, off by default)* — quantizes luminance to exact levels `0, 85, 170, 255` while preserving alpha. Pair with **Lossless WebP** or **PNG** to preserve exact levels; JPEG and lossy WebP will shift them.

@@ -19,5 +19,5 @@ cargo +nightly fuzz run image_decode
 cargo +nightly fuzz run image_headers
 ```
 
-Coverage is measured informationally in CI (`cargo llvm-cov`, job
-"Coverage (informational)", `continue-on-error`) — it is not a gate.
+There is no CI coverage job or gate (the informational `cargo llvm-cov`
+job was removed in 0.0.5); these targets are also not built by stable CI.
