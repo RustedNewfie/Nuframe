@@ -12,9 +12,9 @@
   <a href="https://github.com/RustedNewfie/Nuframe/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RustedNewfie/Nuframe/ci.yml?style=flat-square&label=CI&color=black" alt="CI"></a> <a href="https://github.com/RustedNewfie/Nuframe/releases/latest"><img src="https://img.shields.io/github/v/release/RustedNewfie/Nuframe?style=flat-square&label=release&color=black" alt="Latest release"></a> <a href="https://github.com/RustedNewfie/Nuframe/releases"><img src="https://img.shields.io/github/downloads/RustedNewfie/Nuframe/total?style=flat-square&label=downloads&color=grey" alt="Downloads"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black?style=flat-square" alt="License: MIT"></a> <img src="https://img.shields.io/badge/Rust-1.95%2B-black?style=flat-square" alt="Rust"> <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-grey?style=flat-square" alt="macOS, Windows, Linux"> <img src="https://img.shields.io/badge/i18n-44_languages-black?style=flat-square" alt="44 languages">
 </p>
 
-A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbz`, `.cbr`, `.cb7`, and `.cbt` comic book archives for e-readers: queue comics via button, drag-and-drop, or your file manager's **Open With** menu (Finder on macOS; command-line paths on Windows/Linux), re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)), `.cbr`, `.cb7` (7z), or `.cbt` (tar) — all non-destructively, with a safe dry-run **Preview** before you convert.
+A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbz`, `.cbr`, `.cb7`, and `.cbt` comic book archives for e-readers: queue comics via button, drag-and-drop, or your file manager's **Open With** menu (Finder on macOS; command-line paths on Windows/Linux, and also when launched from a terminal on macOS), re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)), `.cbr`, `.cb7` (7z), or `.cbt` (tar) — all non-destructively, with a safe dry-run **Preview** before you convert.
 
-> **v0.1.0:** Adds CB7 (7z) and CBT (tar) support alongside CBZ/CBR, bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (116 Rust integration + 28 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.1.0 (unreleased; latest published release is v0.0.6):** CLI / "Open With" hardening (CB7 (7z) and CBT (tar) support alongside CBZ/CBR landed in v0.0.3), bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (116 Rust integration + 28 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -24,7 +24,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
   - Persisted in `settings.cfg` alongside default dimensions and language.
 - **Batch Queue & Selectable Output Format:**
   - Add one or many `.cbz`/`.cbr`/`.cb7`/`.cbt` archives via button or drag-and-drop into a scrollable queue; dropping files while the About/Settings dialog is open shows a localized notice to close the dialog first instead of silently ignoring the drop, and queue removal/clearing supports single-step undo.
-  - **Open With / command line:** on macOS, Finder **Open With → Nuframe** queues comics whether Nuframe is already running or cold-launched (files arriving during a batch or modal dialog are buffered until idle); on Windows the installer offers an optional "Register Nuframe in the Open With menu" task that never changes extension defaults, and on Windows/Linux comic paths passed on the command line start in the queue. Duplicate and unsupported paths are reported in the log.
+  - **Open With / command line:** on macOS, Finder **Open With → Nuframe** queues comics whether Nuframe is already running or cold-launched (files arriving during a batch or modal dialog are buffered until idle); on Windows the installer offers an optional "Register Nuframe in the Open With menu" task that never changes extension defaults, and comic paths passed on the command line (Windows/Linux "Open With", or a macOS terminal launch) start in the queue. Duplicate and unsupported paths are reported in the log.
   - **JPEG** *(default)* — quality `80`, alpha composited over white.
   - **WebP** — lossy quality `80` or optional lossless encoding.
   - **PNG** — lossless encoding (`gray8`/`LA8`/`RGB8`/`RGBA8`, Best compression).
@@ -46,7 +46,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
   - Supports all 44 Nuflow languages with automatic OS/browser locale detection, native-script dropdown with painted vector flags and a filter field (matches ISO code or native name), hover tooltips, live macOS menu refresh, and `settings.cfg` persistence.
 - **Custom Newfoundland Dog Icon & Native Integration:**
   - 512×512 monochrome line-art icon depicting a fluffy Newfoundland dog with its paws on a stack of comics (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
-  - Native macOS menu bar via `muda` (`About`, `Settings…`).
+  - Native macOS menu bar via `muda` (app menu with `About`, `Settings…`, and Quit, plus **File → Add comics…**).
   - Nuflow-style About dialog with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, `Lucide Icons (ISC)`, and `Made with ♥ by RustedNewfie`.
 
 ## Archive and image handling
@@ -59,6 +59,14 @@ The optimizer rewrites each comic archive page by page:
 4. The output archive is written as `.cbz` with ZIP (Stored pages, DEFLATE-9 text/XML), as `.cbr` via the system `rar` CLI when available (otherwise ZIP with the `.cbr` extension), as `.cb7` (7z/LZMA2), or as `.cbt` (tar, GNU header for long filenames, zeroed mtimes).
 5. Corrupt pages are skipped and reported in the log (localized) instead of aborting the archive; the archive fails only when zero pages convert. EXIF orientation is applied so pages appear as authored; animated GIF/PNG/WebP and multi-page TIFF pages convert from the first frame/page with a warning. **Color handling:** embedded ICC profiles are not preserved — pixels are treated as sRGB, CMYK JPEGs are converted to RGB by the decoder, and output carries no ICC profile; a warning is logged when an ICC profile is dropped.
 6. Output is non-destructive: results land in the chosen output folder with `-1`, `-2`, ... suffixes instead of overwriting existing files, and **Preview** runs the identical pipeline in temporary storage first.
+
+## Download & install
+
+Pre-built artifacts are published on the [Releases page](https://github.com/RustedNewfie/Nuframe/releases/latest) (7 files per release: 3 macOS `.dmg`, Windows setup `.exe` + portable `.zip`, and 2 Linux `.AppImage`, plus `SHA256SUMS.txt` and per-file `*.sha256` checksums; verify downloads against them). Artifact names carry the release version, e.g. `Nuframe-<version>-universal.dmg`. See [USER_GUIDE.md](USER_GUIDE.md#1-installation--launching-macos-windows--linux) for per-platform steps.
+
+- **macOS (ad-hoc signed):** drag **Nuframe.app** into **Applications**. If Gatekeeper blocks the first launch, on macOS 15+ open **System Settings → Privacy & Security** and click **Open Anyway** (right-click → **Open** no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
+- **Windows (unsigned):** if SmartScreen warns, click **More info** → **Run anyway**. The setup installer offers an optional "Open With" registration task that never changes extension defaults.
+- **Linux:** `chmod +x Nuframe-<version>-linux-<arch>.AppImage`, then launch it.
 
 ## Requirements and building on macOS, Windows & Linux
 
@@ -130,7 +138,7 @@ The codebase includes **116 standalone integration tests** across 10 per-module 
 - `tests/cb7_cbt_tests.rs` (12 tests): CB7/CBT write+read round-trips, GNU-tar long-filename round-trip, noclobber suffixes, in-code 7z/tar fixtures with junk filtering + solid-block skipped byte cap, magic-over-extension routing, per-entry/total caps, unsafe-path and tar symlink rejection, format key/prefs round-trips, and pipeline CB7→CBZ / CBT→CB7 conversion.
 - `tests/corpus_tests.rs` (5 tests, 1 ignored): corpus inventory and license docs, nested-junk flattening/collision/scrubbing, alpha + E-Ink grayscale level preservation with PNG and lossless WebP plus JPEG white-compositing, mixed-format `.webp` decoding/flat/small/empty/dry-run and `.cbr` fixtures, and an optional ignored external corpus dry-run (`NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --ignored --nocapture`, read-only).
 
-GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
+GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix (full Rust suite on macOS/Windows; Linux runs a slim release-profile suite of 9 of the 10 integration files — 98 tests, skipping `audit_wave2_tests` — plus the web-preview and Security Audit jobs); Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
 Run checks locally before creating release `v0.1.0`:
 
@@ -157,12 +165,16 @@ bash scripts/check-version-sync.sh
 Nuframe/
 ├── .github/
 │   ├── workflows/
-│   │   ├── ci.yml            # Windows & Linux (x86_64/aarch64) Rust CI + web preview CI
+│   │   ├── ci.yml            # macOS/Windows/Linux (x86_64/aarch64) Rust CI + web preview + Security Audit
 │   │   ├── release.yml       # Release workflow (3 macOS DMGs + Windows Setup/ZIP + 2 Linux AppImages; optional macos_run_id nightly promotion)
 │   │   ├── nightly-macos.yml # Nightly macOS-only DMG build, non-public artifacts kept 30 days
 │   │   └── dependabot-auto-merge.yml # Auto-merges Dependabot patch updates after green CI
 │   └── dependabot.yml        # Weekly Cargo/npm/GitHub Actions dependency updates
+├── .cargo/audit.toml         # cargo-audit ignore list (RUSTSEC-2026-0724, transitive zbus)
 ├── build.rs                  # Windows-only icon/VERSIONINFO resource embedder (rc.exe / windres)
+├── index.html                # Web preview entry page
+├── vite.config.ts            # Web preview Vite config (tsconfig.json alongside)
+├── public/                   # Web preview static assets (icon.png, fonts/)
 ├── Cargo.toml                # Defines [lib] nuframe_comic_optimizer + [[bin]] nuframe-comic-optimizer
 ├── Cargo.lock                # Pinned Rust dependencies for reproducible builds (generate locally if missing)
 ├── package.json              # Web preview dependencies & scripts (version synced with Cargo.toml)
@@ -197,6 +209,7 @@ Nuframe/
 ├── fuzz/                       # Separate nightly-only cargo-fuzz workspace (7 targets)
 ├── src/
 │   ├── lib.rs                      # Library crate root exposing modules for binary & standalone tests
+│   ├── App.tsx / main.tsx / index.css # Web preview React entry + styles
 │   ├── main.rs                     # Thin launcher delegating to app::run()
 │   ├── error.rs                    # Typed localizable NuframeError (single-pass {token} substitution)
 │   ├── app/                        # Modularized egui GUI (mod.rs, console.rs, theme.rs, dialogs.rs, flags.rs)
@@ -218,7 +231,8 @@ Nuframe/
     ├── i18n_tests.rs               # 44-language schema and locale alias tests
     ├── imaging_tests.rs            # Grayscale, resize & JPEG alpha compositing tests
     ├── pipeline_tests.rs           # Dry-run/convert end-to-end tests
-    └── types_tests.rs              # Defaults, bounds, aliases, traversal guards & prefs tests
+    ├── types_tests.rs              # Defaults, bounds, aliases, traversal guards & prefs tests
+    └── corpus/                     # CC0 sample comics + CORPUS.md / LICENSE-CORPUS.md
 ```
 
 ## Documentation
@@ -226,6 +240,8 @@ Nuframe/
 - [USER_GUIDE.md](USER_GUIDE.md) — End-user guide for batch-optimizing CBZ/CBR/CB7/CBT comics, formats, and themes.
 - [CHANGELOG.md](CHANGELOG.md) — Version history and release notes.
 - [SKILL.md](SKILL.md) — Architecture, conventions, and contributor/agent reference.
+- [fuzz/README.md](fuzz/README.md) — Nightly-only cargo-fuzz targets.
+- [tests/corpus/CORPUS.md](tests/corpus/CORPUS.md) — CC0 sample comic test corpus.
 
 ## License
 

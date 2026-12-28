@@ -17,9 +17,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **macOS "Open With" now works:** the app bundle declares the comic archive document type (CBZ/CBR/CB7/CBT, Editor role, exported UTIs `io.github.rustednewfie.nuframe.*`) in `Info.plist`, so LaunchServices no longer rejects comics opened from Finder. Finder delivers opened files as a `kAEOpenDocuments` Apple Event (not argv), so a macOS-only `NSAppleEventManager` handler (`src/macos_open.rs`, objc2) queues the paths and the UI adds them to the batch queue through the same guards as drag-and-drop — including opening more comics while Nuframe is already running. The Windows installer gains an optional "Register Nuframe in the Open With menu" task (single `Nuframe.ComicArchive` ProgID, `OpenWithProgids` + Capabilities/RegisteredApplications; extension defaults are never touched), and comic paths passed on the command line (Windows/Linux "Open With") now start in the batch queue.
 
 ### Changed
+- Documentation audit sync: corrected release dates/skipped versions below (only v0.0.3, v0.0.5, and v0.0.6 were published), removed the stale CI coverage claim from `fuzz/README.md` (job removed in 0.0.5), stopped attributing CB7/CBT support to 0.1.0 (landed in 0.0.3), marked 0.1.0 as unreleased in README/USER_GUIDE, and added a README Download & install section (Gatekeeper/SmartScreen/AppImage, checksums).
 - Bumped version to 0.1.0 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
 
-## [0.0.6] - Unreleased
+## [0.0.6] - 2026-12-27
 
 ### Added
 - Modal drop warnings: dropping files while the About/Settings dialog is open shows a localized `batch_drop_modal_blocked` notice (all 44 languages, desktop + web preview) instead of silently ignoring the drop; Settings gains a language filter field matching ISO code or native name, queue removal/clearing supports single-step undo, and the companion-apps label, copy-log/copied, undo, lossless, and settings-reset strings are localized across all 44 languages. Preview version now comes from a single `APP_VERSION` constant in `src/preview/nuframeEngine.ts`, pinned to the Cargo/package manifests by test. Expanded tests to **112 Rust** (2 ignored) + **27 web-preview**.
@@ -34,7 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Security Audit: added `.cargo/audit.toml` ignoring RUSTSEC-2026-0724 (zbus 5.19.0, medium) — zbus is transitive via eframe/accesskit_unix for Linux accessibility and the patched zbus >=6.9.0 is not yet reachable upstream; remove the ignore once it is.
 - **CI repair (2026-12-27):** `package-lock.json` root version had regressed to `0.0.5` and `scripts/check-version-sync.sh` still expected literal `0.0.6` strings in `AboutModal.tsx`/`NuframePreview.tsx` after the switch to the `APP_VERSION` constant, failing the macOS/Linux version-sync step; the script now checks `APP_VERSION` in `nuframeEngine.ts` plus its use in both components. Applied `cargo fmt` (`src/app/dialogs.rs`, `src/app/mod.rs`, `tests/app_tests.rs`) and fixed the new `panel_heights_clamp_cleanly_across_window_sizes` test to compare f32 heights with an epsilon (`400.0 * 0.30 == 120.00001` in f32, so exact equality failed on every platform).
 
-## [0.0.5] - Unreleased
+## [0.0.5] - 2026-12-26
 
 ### Changed
 - Bumped version to 0.0.5 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
@@ -51,7 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Review hardening (`RV-01..RV-17`):** removed stray `bun.lock` and synced `package-lock.json` to `0.0.5`; added UTF-8 char-boundary and leading-space guards in `parse_bsdtar_listing`; switched disabled icon buttons to `ui.add_enabled` in desktop GUI; tracked incomplete subprocess stdout and `/bin/kill` non-zero exit fallback in `run_with_timeout`; required full 10-byte WebP `VP8X` chunk before checking animation flags; enabled `"strict": true` in `tsconfig.json`; capped declared skipped junk bytes in solid 7z archives at `4× max_total_bytes`; checked `rar` availability on `PATH` before staging and rejected case-insensitive file/directory prefix collisions in `prepare_rar_staging_entries`; added `Drop` worker cancel/join on `NuframeApp` and poisoned mutex recovery in progress reporting; sanitized non-finite JPEG/WebP quality values; fixed single-pass PNG pixel classification with preallocated buffers, TIFF self-looping IFD termination, full-content console log hash caching, `checked_add` collision counter guards, and independent `max_width`/`max_height` loading in `parse_prefs`; propagated `read_magic_header` and tar `entry.path()` errors; aligned desktop warning log prefix/kind (`⚠` / `LogKind::Warning`) and cancelled 0-success summary kind (`LogKind::Info`) with web preview; removed misleading `labelled_by` on individual option buttons; fixed Settings modal theme-aware error borders, language trigger `aria-labelledby`, and preview tablist ARIA/keyboard semantics; bumped preview prefs key to `nuframe_prefs_v0_0_5` (with `v0_0_4`/`v0_0_1` fallback), used `isInSubfolder`, set stored/tar preview container factor to `1.0`, localized 8 remaining preview strings across all 44 languages; switched `release.yml` changelog awk matching to literal `index()`, added `CURRENT_RW_DMG` trap cleanup in `build-universal.sh`, and added `npm test`. Expanded tests to **97 Rust** (2 ignored; 74 of 97 in slim Linux CI) + **15 web-preview**.
 - **CI repair (2026-12-25):** synced `Cargo.lock` root version to `0.0.4`, applied `cargo fmt`, fixed redundant `log_text.as_str()` (E0658) and `trim_zeros` closure lifetime in natural sort.
 
-## [0.0.4] - 2026-12-24
+## [0.0.4] - Skipped (never released)
 
 ### Added
 - Four new `cargo-fuzz` targets in `fuzz/` (`sevenz_reader`, `tar_reader`, `rar_listing`, `image_headers`), bringing the separate nightly-only fuzz workspace to 7 targets (`NA-15`).
@@ -87,7 +88,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Notes
 - `Cargo.lock` is not present in this checkout and could not be generated in the build container (no `cargo`/`rustc`); run `cargo generate-lockfile` (or `cargo check`) locally with Rust 1.95+ before running `--locked` CI/releases (`NA-01`, `AUD-01`).
 
-## [0.0.3] - Unreleased
+## [0.0.3] - 2026-12-24
 
 ### Added
 - CB7 (7z) and CBT (tar) as input and output formats alongside CBZ/CBR: magic-byte container detection (ZIP → 7z → tar ustar, extension fallback incl. v7 tar), pure-Rust `sevenz-rust2` and `tar` readers/writers with the same entry/total/count caps, NR-06 name pre-filter, unsafe-path and link-entry rejection, and atomic noclobber writes as ZIP/RAR. Encrypted 7z archives fail with a clean error. GUI file filter and format selector, 44-language strings, and the web preview cover all four formats; 10 new integration tests in `tests/cb7_cbt_tests.rs`.
@@ -102,7 +103,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Audit Wave 2 (NR-01/05/07/08/11/14): RAR extraction is bounded before it starts — `unrar lt`/`bsdtar -tvf` listings are checked for entry count, per-entry/total uncompressed size, unsafe paths, and link entries before any byte is extracted; listing/extraction/`rar` staging run under wall-clock timeouts with kill-on-expiry; extracted files are canonical-path verified inside the temp dir and hard links are rejected. Corrupt pages are skipped and reported as localized warnings instead of aborting the archive (failure only when zero pages convert). EXIF orientation is applied, animated GIF/PNG/WebP and multi-page TIFF convert from the first frame/page with a warning, and dropped ICC profiles are reported (pixels treated as sRGB). Cancel is checked per page, mutating controls lock during a batch, progress shows archive + page counts, and the worker thread is joined. Core errors are typed (`NuframeError`) and rendered in all 44 languages. Added `proptest` property tests (path predicate, natural sort), generated stored RAR4/RAR5 fixtures (extracted when a system `unrar`/`bsdtar` exists), `fuzz/` cargo-fuzz targets (path predicate, ZIP reader, image decoder; separate workspace, nightly-only), and an informational coverage CI job.
 - Audit Wave 1 (NR-02/03/04/09/12/13/15/16): zero-page archives now fail without writing an empty output; pages use natural numeric ordering (`2.jpg` before `10.jpg`); `ComicInfo.xml` is preserved at the root by default; ZIP entries store already-compressed JPEG/WebP/PNG pages (DEFLATE-9 kept for text/XML) and PNG uses Best compression with gray8/LA8/RGB8 when alpha allows; the output folder is shown with a reset-to-source control, queue items can be removed individually, and queue dedup is canonical (44-language strings); GitHub Actions are SHA-pinned, CI declares `permissions: contents: read` and runs `cargo audit`/`npm audit`; duplicate/case-variant entries are deduped in all modes and Windows reserved/ADS/trailing-dot names are rejected; disabled/success text meets WCAG AA 4.5:1 contrast and dimension/quality controls are label-associated for AccessKit.
 
-## [0.0.2] - 2026-12-22
+## [0.0.2] - Skipped (never released)
 
 ### Added
 - Background batch worker thread in the desktop GUI (`std::thread`, `mpsc`, `AtomicBool`) with live progress bar and **Cancel** button so Preview/Convert never freezes the UI thread (NF-09).
@@ -136,7 +137,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Ignored empty or relative `XDG_CONFIG_HOME` values in Linux `resolve_settings_path` via `resolve_settings_path_linux`, falling back to `$HOME/.config/nuframe/settings.cfg` (NF-20).
 - Updated Settings Save (`src/app/mod.rs`, `src/app/dialogs.rs`) to validate and persist `settings.cfg` via `save_and_commit_settings` before mutating live app state, visuals, or native menu, and made **Reset defaults** also reset the draft language (NF-21).
 
-## [0.0.1] - 2026-12-22
+## [0.0.1] - Skipped (never released)
 
 ### Added
 - Initial **Rust + egui (`eframe 0.38`)** desktop application architecture mirroring `RustedNewfie/Nuflow` and `RustedNewfie/Nufolio`.

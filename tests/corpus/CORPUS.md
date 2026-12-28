@@ -1,4 +1,4 @@
-# Nuframe Sample Comic Test Corpus
+# Nuframe - Comic Optimizer Sample Comic Test Corpus
 
 This directory contains **6 tiny synthetic comic book fixtures** (~20 KB total) exercised by `tests/corpus_tests.rs`.
 
