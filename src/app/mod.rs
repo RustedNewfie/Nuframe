@@ -204,6 +204,16 @@ impl NuframeApp {
         app.menu_rx = Some(menu_rx);
         app.menu_lang = prefs.language;
         app.title_lang = prefs.language;
+        // Files passed on the command line (Windows Explorer "Open With",
+        // Linux file managers) start in the batch queue.
+        let argv_comics: Vec<PathBuf> = std::env::args_os()
+            .skip(1)
+            .map(PathBuf::from)
+            .filter(|path| crate::types::is_supported_comic(path) && path.is_file())
+            .collect();
+        if !argv_comics.is_empty() {
+            app.add_paths(argv_comics);
+        }
         cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Title(
             prefs.language.tr().app_title.to_owned(),
         ));
