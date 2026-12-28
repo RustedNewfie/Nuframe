@@ -170,7 +170,14 @@ impl Drop for NuframeApp {
 impl NuframeApp {
     fn new(cc: &eframe::CreationContext<'_>, window_icon: Arc<egui::IconData>) -> Self {
         #[cfg(target_os = "macos")]
-        crate::macos_open::set_repaint_ctx(cc.egui_ctx.clone());
+        {
+            // Re-register the Open Documents handler: AppKit overwrites the
+            // one installed before run_native during NSApplication launch,
+            // which made Finder report "cannot open files in the ... format"
+            // despite the correct Info.plist (same fix as Nufolio #52).
+            crate::macos_open::install();
+            crate::macos_open::set_repaint_ctx(cc.egui_ctx.clone());
+        }
         load_app_fonts(&cc.egui_ctx);
         let prefs = resolve_settings_path()
             .map(|p| load_prefs(&p))

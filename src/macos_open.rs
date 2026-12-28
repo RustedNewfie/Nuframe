@@ -8,6 +8,10 @@
 //! the background still loads it. The bundle must additionally declare the
 //! comic archive document type in `Info.plist` (see `scripts/build-universal.sh`),
 //! otherwise LaunchServices refuses the open before any event is sent.
+//!
+//! Timing matters: AppKit overwrites the `odoc` handler registered before
+//! `run_native` during `NSApplication` launch, so `install()` is called both
+//! early and again from the app constructor.
 
 use eframe::egui;
 use objc2::{define_class, msg_send, rc::Retained, sel, AnyThread};
@@ -93,7 +97,12 @@ define_class!(
     }
 );
 
-/// Register the `kAEOpenDocuments` handler. Call once, before `run_native`.
+/// Register the `kAEOpenDocuments` handler.
+///
+/// Call before `run_native` AND again from the app constructor: AppKit
+/// installs its own handler during `NSApplication` launch, overwriting an
+/// early registration, so the constructor call is the one that sticks.
+/// Idempotent — re-registering replaces the previous handler.
 pub fn install() {
     static HANDLER: OnceLock<Retained<OpenDocumentsHandler>> = OnceLock::new();
     let handler = HANDLER.get_or_init(|| unsafe { msg_send![OpenDocumentsHandler::alloc(), init] });
