@@ -169,6 +169,8 @@ impl Drop for NuframeApp {
 
 impl NuframeApp {
     fn new(cc: &eframe::CreationContext<'_>, window_icon: Arc<egui::IconData>) -> Self {
+        #[cfg(target_os = "macos")]
+        crate::macos_open::set_repaint_ctx(cc.egui_ctx.clone());
         load_app_fonts(&cc.egui_ctx);
         let prefs = resolve_settings_path()
             .map(|p| load_prefs(&p))
@@ -202,6 +204,16 @@ impl NuframeApp {
         app.menu_rx = Some(menu_rx);
         app.menu_lang = prefs.language;
         app.title_lang = prefs.language;
+        // Files passed on the command line (Windows Explorer "Open With",
+        // Linux file managers) start in the batch queue.
+        let argv_comics: Vec<PathBuf> = std::env::args_os()
+            .skip(1)
+            .map(PathBuf::from)
+            .filter(|path| crate::types::is_supported_comic(path) && path.is_file())
+            .collect();
+        if !argv_comics.is_empty() {
+            app.add_paths(argv_comics);
+        }
         cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Title(
             prefs.language.tr().app_title.to_owned(),
         ));
@@ -783,14 +795,20 @@ impl eframe::App for NuframeApp {
         self.poll_batch();
         self.sync_menu_language();
         self.sync_window_title(&ctx);
-        // Handle drag-and-drop comic files
-        let dropped: Vec<PathBuf> = ctx.input(|i| {
+        // Handle drag-and-drop comic files, plus files Finder opened with
+        // Nuframe on macOS (Apple Event queue; same guards and logging).
+        #[cfg(target_os = "macos")]
+        let opened_with = crate::macos_open::take_pending();
+        #[cfg(not(target_os = "macos"))]
+        let opened_with: Vec<PathBuf> = Vec::new();
+        let mut dropped: Vec<PathBuf> = opened_with;
+        dropped.extend(ctx.input(|i| {
             i.raw
                 .dropped_files
                 .iter()
                 .map(|f| f.path().to_path_buf())
-                .collect()
-        });
+                .collect::<Vec<_>>()
+        }));
         let tr = self.lang.tr();
         let modal_open = self.show_settings || self.show_about;
         if !modal_open {
@@ -1346,6 +1364,9 @@ pub fn is_cancelled_error(err: &anyhow::Error) -> bool {
 }
 
 pub fn run() -> eframe::Result<()> {
+    // Finder delivers opened comics as an Apple Event, not argv (macOS only).
+    #[cfg(target_os = "macos")]
+    crate::macos_open::install();
     let window_icon = load_window_icon();
     let app_icon = Arc::clone(&window_icon);
     let viewport = egui::ViewportBuilder::default()

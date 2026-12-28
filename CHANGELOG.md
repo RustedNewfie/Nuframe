@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.1.0] - Unreleased
 
+### Fixed
+- **macOS "Open With" now works:** the app bundle declares the comic archive document type (CBZ/CBR/CB7/CBT, Editor role, exported UTIs `io.github.rustednewfie.nuframe.*`) in `Info.plist`, so LaunchServices no longer rejects comics opened from Finder. Finder delivers opened files as a `kAEOpenDocuments` Apple Event (not argv), so a macOS-only `NSAppleEventManager` handler (`src/macos_open.rs`, objc2) queues the paths and the UI adds them to the batch queue through the same guards as drag-and-drop — including opening more comics while Nuframe is already running. The Windows installer gains an optional "Register Nuframe in the Open With menu" task (single `Nuframe.ComicArchive` ProgID, `OpenWithProgids` + Capabilities/RegisteredApplications; extension defaults are never touched), and comic paths passed on the command line (Windows/Linux "Open With") now start in the batch queue.
+
 ### Changed
 - Bumped version to 0.1.0 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`.
 
