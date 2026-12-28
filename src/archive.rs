@@ -1110,10 +1110,10 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
         enforce_listing_limits_filtered(&listed, filter_junk)?;
         if tool == "bsdtar"
             && listed.iter().any(|e| {
-                !e.is_dir
-                    && !e.is_link
-                    && e.size.is_none()
-                    && !(filter_junk && is_name_filtered_entry(&e.name))
+                !(e.is_dir
+                    || e.is_link
+                    || e.size.is_some()
+                    || filter_junk && is_name_filtered_entry(&e.name))
             })
         {
             errors.push("bsdtar list omitted entry sizes; refusing blind extraction".to_string());

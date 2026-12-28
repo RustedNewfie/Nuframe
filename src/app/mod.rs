@@ -963,7 +963,7 @@ impl eframe::App for NuframeApp {
                                     {
                                         (
                                             format!("↶ {undo_word}"),
-                                            format!("{undo_word}: {tr.btn_remove}"),
+                                            format!("{undo_word}: {}", tr.btn_remove),
                                         )
                                     } else {
                                         (

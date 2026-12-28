@@ -310,10 +310,7 @@ mod tests {
 
     #[test]
     fn fallback_path_accepts_absolute_and_file_urls_only() {
-        assert_eq!(
-            validate_fallback_path("/tmp/issue%201.cbz"),
-            None
-        );
+        assert_eq!(validate_fallback_path("/tmp/issue%201.cbz"), None);
         assert_eq!(
             validate_fallback_path("file:///tmp/issue%201.cbz"),
             Some(PathBuf::from("/tmp/issue 1.cbz"))

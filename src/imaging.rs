@@ -115,8 +115,10 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             let mut rgb = image::RgbImage::new(w, h);
             for (src, dst) in rgba
                 .as_raw()
-                .chunks_exact(4)
-                .zip(rgb.as_raw_mut().chunks_exact_mut(3))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(rgb.as_mut().as_chunks_mut::<3>().0.iter_mut())
             {
                 let a = src[3] as u32;
                 let inv = 255 - a;
@@ -146,7 +148,11 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
                 }
                 DynamicImage::ImageLuma8(_) => {
                     rgb_owned = img.to_rgb8();
-                    webp::Encoder::from_rgb(rgb_owned.as_raw(), rgb_owned.width(), rgb_owned.height())
+                    webp::Encoder::from_rgb(
+                        rgb_owned.as_raw(),
+                        rgb_owned.width(),
+                        rgb_owned.height(),
+                    )
                 }
                 other => {
                     rgba_owned = other.to_rgba8();

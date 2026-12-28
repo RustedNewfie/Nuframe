@@ -562,7 +562,10 @@ fn rar_loader_refuses_empty_or_unsized_bsdtar_listing_without_extracting() {
     let fake_unrar = dir.path().join("empty-unrar.sh");
     std::fs::write(
         &fake_unrar,
-        format!("#!/bin/sh\nif [ \"$1\" = \"lt\" ]; then exit 0; fi\ntouch \"{}\"\nexit 0\n", extracted_flag.display()),
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"lt\" ]; then exit 0; fi\ntouch \"{}\"\nexit 0\n",
+            extracted_flag.display()
+        ),
     )
     .unwrap();
     std::fs::set_permissions(&fake_unrar, std::fs::Permissions::from_mode(0o755)).unwrap();
