@@ -19,7 +19,7 @@ cargo run --release
 ```
 
 ### Windows 11 / 10 (x64) — Option A: Standard Setup `.exe` Installer
-Run `Nuframe-0.1.0-windows-x64-setup.exe` (Inno Setup). The installer is unsigned, so SmartScreen may warn on first launch — click **More info** → **Run anyway**.
+Run `Nuframe-0.1.0-windows-x64-setup.exe` (Inno Setup). The installer is unsigned, so SmartScreen may warn on first launch — click **More info** → **Run anyway**. An optional installer task, **Register Nuframe in the "Open With" menu for comic archives**, adds Nuframe to Explorer's Open With menu for `.cbz`/`.cbr`/`.cb7`/`.cbt` without ever changing your default apps.
 
 ### Windows 11 / 10 (x64) — Option B: Portable `.zip`
 Extract `Nuframe-0.1.0-windows-x64-portable.zip` anywhere and launch the executable; no installation required.
@@ -45,8 +45,8 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 
 ## 2. Quick Start
 
-1. **Add comics**: Click **Add comics** or drag and drop `.cbz` / `.cbr` / `.cb7` / `.cbt` files into the scrollable queue. If the About or Settings dialog is open, a drop is blocked with a notice asking you to close the dialog first.
-2. **Choose output folder**: Click **Output folder** to select where optimized comics should be saved. The current destination is shown under the queue actions; **Reset output folder** returns to saving next to each source comic. Individual queue items can be removed with the **✕** button. Nuframe never overwrites existing files — if a filename already exists, it adds `-1`, `-2`, etc. Archives with no convertible pages fail without writing an empty output, page order is natural (`2` before `10`), and `ComicInfo.xml` metadata is preserved.
+1. **Add comics**: Click **Add comics**, drag and drop `.cbz` / `.cbr` / `.cb7` / `.cbt` files into the scrollable queue, or open comics with Nuframe from your file manager: **Open With → Nuframe** in Finder (macOS, works whether Nuframe is already running or not) or Explorer (Windows, with the optional installer task above); on Windows/Linux, comic paths passed on the command line also start in the queue. Files opened while a batch is running or a dialog is open are buffered and queued once Nuframe is idle; duplicates and unsupported files are reported in the log. If the About or Settings dialog is open, a drag-and-drop is blocked with a notice asking you to close the dialog first.
+2. **Choose output folder**: Click **Output folder** to select where optimized comics should be saved. The current destination is shown under the queue actions; **Reset output folder** returns to saving next to each source comic. Individual queue items can be removed with their **Remove** button (single-step undo restores them). Nuframe never overwrites existing files — if a filename already exists, it adds `-1`, `-2`, etc. Archives with no convertible pages fail without writing an empty output, page order is natural (`2` before `10`), and `ComicInfo.xml` metadata is preserved.
 3. **Select image format & quality** (see section 3).
 4. **Select output archive**: Choose **`.cbz (ZIP)`** (ZIP compression), **`.cbr`**, **`.cb7 (7z)`**, or **`.cbt (tar)`**. Input format is detected by content, so a misnamed archive still opens. Note: if the system `rar` command is not installed, `.cbr` output uses ZIP (Stored pages, DEFLATE-9 text/XML) with the `.cbr` extension, which modern readers open automatically.
 5. **Resize & cleanup options** (see section 4).

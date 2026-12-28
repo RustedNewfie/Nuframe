@@ -70,9 +70,13 @@ pub fn process_comic_with_progress(
             .to_path_buf();
         // Probe destination directory writability before decoding the archive
         // so read-only mounts or missing folders fail immediately.
-        let probe = tempfile::NamedTempFile::new_in(&path).map_err(|err| NuframeError::Generic {
-            detail: format!("Output directory is not writable ({}): {err}", path.display()),
-        })?;
+        let probe =
+            tempfile::NamedTempFile::new_in(&path).map_err(|err| NuframeError::Generic {
+                detail: format!(
+                    "Output directory is not writable ({}): {err}",
+                    path.display()
+                ),
+            })?;
         drop(probe);
         (None, path)
     };
