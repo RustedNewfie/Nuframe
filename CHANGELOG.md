@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.1.0] - Unreleased
 
 ### Fixed
+- **macOS copy/paste in text fields:** removed the predefined Select All/Copy items (and the Edit menu holding them) from the native menu; they bound Cmd+A/C to AppKit selectors the egui/winit view does not implement, swallowing the shortcuts so copy/paste/select-all did nothing in text fields. The shortcuts now reach egui directly (same fix as Nufolio).
 - **macOS "Open With" handler timing:** the `kAEOpenDocuments` handler is now registered again in the app constructor; AppKit overwrote the pre-`run_native` registration during `NSApplication` launch, so Finder still reported "cannot open files in the ... format" despite the correct `Info.plist` (same fix as Nufolio #52).
 - **macOS build fix:** enabled the `objc2-core-services` feature on `objc2-foundation`; `NSAppleEventManager::setEventHandler...` and `NSAppleEventDescriptor::paramDescriptorForKeyword` are cfg-gated on it, so the Open With handler failed to compile on macOS (E0599).
 - **Settings language dropdown scrollbar alignment:** language rows now fill the popup width, so the scroll area matches the popup and its scrollbar sits at the right edge instead of floating inside it; the selected-language highlight spans the full row (same fix as Nufolio #49).
