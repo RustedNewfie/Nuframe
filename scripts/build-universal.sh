@@ -75,6 +75,79 @@ package_dmg() {
   <key>CFBundleIconFile</key><string>icon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Comic book archive</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>cbz</string>
+        <string>cbr</string>
+        <string>cb7</string>
+        <string>cbt</string>
+      </array>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>io.github.rustednewfie.nuframe.cbz</string>
+        <string>io.github.rustednewfie.nuframe.cbr</string>
+        <string>io.github.rustednewfie.nuframe.cb7</string>
+        <string>io.github.rustednewfie.nuframe.cbt</string>
+      </array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>io.github.rustednewfie.nuframe.cbz</string>
+      <key>UTTypeDescription</key><string>Comic book archive (ZIP)</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.archive</string><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>cbz</string></array>
+        <key>public.mime-type</key>
+        <array><string>application/vnd.comicbook+zip</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>io.github.rustednewfie.nuframe.cbr</string>
+      <key>UTTypeDescription</key><string>Comic book archive (RAR)</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.archive</string><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>cbr</string></array>
+        <key>public.mime-type</key>
+        <array><string>application/vnd.comicbook-rar</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>io.github.rustednewfie.nuframe.cb7</string>
+      <key>UTTypeDescription</key><string>Comic book archive (7z)</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.archive</string><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>cb7</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>io.github.rustednewfie.nuframe.cbt</string>
+      <key>UTTypeDescription</key><string>Comic book archive (TAR)</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.archive</string><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>cbt</string></array>
+      </dict>
+    </dict>
+  </array>
 </dict></plist>
 EOF
 
