@@ -43,7 +43,6 @@ pub struct NativeMenu {
     settings_item: muda::MenuItem,
     file_menu: muda::Submenu,
     open_item: muda::MenuItem,
-    edit_menu: muda::Submenu,
 }
 
 #[cfg(target_os = "macos")]
@@ -54,7 +53,6 @@ impl NativeMenu {
         self.settings_item.set_text(&labels.settings);
         self.file_menu.set_text(labels.file);
         self.open_item.set_text(&labels.open);
-        self.edit_menu.set_text(labels.edit);
     }
 }
 
@@ -101,12 +99,13 @@ pub fn install_native_menu_localized(
     file_menu.append(&open_item).ok()?;
     menu.append(&file_menu).ok()?;
 
-    let edit_menu = Submenu::new(labels.edit, true);
-    edit_menu
-        .append(&PredefinedMenuItem::select_all(None))
-        .ok()?;
-    edit_menu.append(&PredefinedMenuItem::copy(None)).ok()?;
-    menu.append(&edit_menu).ok()?;
+    // Deliberately no Edit menu with predefined Cut/Copy/Paste/SelectAll
+    // items: those bind Cmd+X/C/V/A to AppKit selectors (cut:, copy:,
+    // paste:, selectAll:) that the egui/winit view does not implement, so
+    // the key equivalents are swallowed and copy/paste stops working in
+    // every text field. Without them the shortcuts reach egui directly.
+    // (Same fix as Nufolio; labels.edit is kept for i18n parity.)
+    let _ = labels.edit;
 
     menu.init_for_nsapp();
     let handler = Arc::new(move |ev: MenuEvent| match ev.id().as_ref() {
@@ -122,7 +121,6 @@ pub fn install_native_menu_localized(
         settings_item,
         file_menu,
         open_item,
-        edit_menu,
     })
 }
 
