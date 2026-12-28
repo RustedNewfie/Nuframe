@@ -533,3 +533,54 @@ fn collect_dir_entries_rejects_fifos() {
         Some(NuframeError::UnsafeLink { name }) if name == "named_pipe"
     ));
 }
+
+#[test]
+fn parse_unrar_listing_preserves_trailing_spaces_so_safety_check_catches_them() {
+    use nuframe_comic_optimizer::archive::parse_unrar_listing;
+    let output = "        Name: page.jpg \n        Type: File\n        Size: 12\n";
+    let listed = parse_unrar_listing(output);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, "page.jpg ");
+    assert!(enforce_listing_limits(&listed).is_err());
+
+    let crlf = "        Name: clean.jpg\r\n        Type: File\r\n        Size: 12\r\n";
+    let listed_crlf = parse_unrar_listing(crlf);
+    assert_eq!(listed_crlf[0].name, "clean.jpg");
+    assert!(enforce_listing_limits(&listed_crlf).is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn rar_loader_refuses_empty_or_unsized_bsdtar_listing_without_extracting() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new().unwrap();
+    let fake_archive = dir.path().join("opaque.cbr");
+    std::fs::write(&fake_archive, b"fake").unwrap();
+    let extracted_flag = dir.path().join("extracted");
+
+    let fake_unrar = dir.path().join("empty-unrar.sh");
+    std::fs::write(
+        &fake_unrar,
+        format!("#!/bin/sh\nif [ \"$1\" = \"lt\" ]; then exit 0; fi\ntouch \"{}\"\nexit 0\n", extracted_flag.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_unrar, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let fake_bsdtar = dir.path().join("unsized-bsdtar.sh");
+    std::fs::write(
+        &fake_bsdtar,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"-t\" ]; then\n  printf -- '-rw-r--r-- foo bar baz qux quux page.jpg\\n'\n  exit 0\nfi\ntouch \"{}\"\nexit 0\n",
+            extracted_flag.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_bsdtar, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(read_rar_entries_with_bins(&fake_archive, &fake_unrar, &fake_bsdtar).is_err());
+    assert!(
+        !extracted_flag.exists(),
+        "empty unrar or unsized bsdtar listing must not proceed to extraction"
+    );
+}

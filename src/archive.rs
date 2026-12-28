@@ -702,7 +702,7 @@ pub fn parse_unrar_listing(text: &str) -> Vec<ListedEntry> {
                 out.push(done);
             }
             current = Some(ListedEntry {
-                name: name.trim_end().to_string(),
+                name: name.trim_end_matches(['\r', '\n']).to_string(),
                 size: None,
                 is_dir: false,
                 is_link: false,
@@ -916,31 +916,34 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
         let _ = err_tx.send(buf);
     });
     let (status, timed_out) = loop {
-        match child.try_wait()? {
-            Some(status) => break (status, false),
-            None if Instant::now() >= deadline => {
+        match child.try_wait() {
+            Ok(Some(status)) => break (status, false),
+            Ok(None) if Instant::now() >= deadline => {
                 #[cfg(unix)]
                 {
-                    let pgid = format!("-{}", child.id());
-                    let spawned = Command::new("/bin/kill")
-                        .arg("-KILL")
-                        .arg(&pgid)
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status();
-                    if spawned.is_err() || spawned.is_ok_and(|s| !s.success()) {
-                        let _ = Command::new("kill")
-                            .arg("-KILL")
-                            .arg(&pgid)
-                            .stdout(Stdio::null())
-                            .stderr(Stdio::null())
-                            .status();
+                    extern "C" {
+                        fn kill(pid: i32, sig: i32) -> i32;
+                    }
+                    const SIGKILL: i32 = 9;
+                    if let Ok(pid) = i32::try_from(child.id()) {
+                        if pid > 0 {
+                            // SAFETY: `child` owns its own process group (`process_group(0)`),
+                            // and `pid > 0` ensures we never signal group 0 or -1.
+                            unsafe {
+                                let _ = kill(-pid, SIGKILL);
+                            }
+                        }
                     }
                 }
                 let _ = child.kill();
                 break (child.wait()?, true);
             }
-            None => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(err);
+            }
         }
     };
     // Bounded wait for pipe readers: a surviving grandchild must not
@@ -1054,9 +1057,12 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
         };
         // --- Pre-list and enforce caps before extracting anything. ---
         let mut list_cmd = Command::new(bin);
+        // Force English/C locale so tool field labels remain parseable.
+        list_cmd.env("LC_ALL", "C").env("LANG", "C");
         if tool == "unrar" {
             list_cmd.arg("lt").arg("-p-").arg("--").arg(&abs_path);
         } else {
+            // `-f` takes `&abs_path` directly as its operand (never parsed as a flag).
             list_cmd.arg("-t").arg("-v").arg("-f").arg(&abs_path);
         }
         let listed = match run_with_timeout(list_cmd, list_timeout) {
@@ -1095,9 +1101,24 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
                 continue;
             }
         };
+        if listed.is_empty() {
+            errors.push(format!("{tool} list returned no entries"));
+            continue;
+        }
         // A listing that violates caps is definitive for this archive:
         // do not fall through to the other extractor.
         enforce_listing_limits_filtered(&listed, filter_junk)?;
+        if tool == "bsdtar"
+            && listed.iter().any(|e| {
+                !e.is_dir
+                    && !e.is_link
+                    && e.size.is_none()
+                    && !(filter_junk && is_name_filtered_entry(&e.name))
+            })
+        {
+            errors.push("bsdtar list omitted entry sizes; refusing blind extraction".to_string());
+            continue;
+        }
 
         // --- Extract into a fresh temp dir under timeout. ---
         let tmp = TempDir::new().context("Create temp extraction directory")?;

@@ -19,7 +19,7 @@ use objc2_foundation::{
     NSString,
 };
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
 };
 
@@ -27,6 +27,8 @@ use std::{
 const K_CORE_EVENT_CLASS: u32 = 0x6165_7674; // 'aevt'
 const K_AE_OPEN_DOCUMENTS: u32 = 0x6f64_6f63; // 'odoc'
 const KEY_DIRECT_OBJECT: u32 = 0x2d2d_2d2d; // '----'
+const MAX_PENDING_PATHS: usize = 1024;
+const NS_APPLICATION_DELEGATE_REPLY_SUCCESS: usize = 0;
 
 static PENDING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static REPAINT_CTX: OnceLock<egui::Context> = OnceLock::new();
@@ -44,13 +46,62 @@ pub fn set_repaint_ctx(ctx: egui::Context) {
     let _ = REPAINT_CTX.set(ctx);
 }
 
+fn push_pending_bounded(queue: &mut Vec<PathBuf>, path: PathBuf, max: usize) {
+    if max == 0 {
+        return;
+    }
+    if queue.len() >= max {
+        let excess = queue.len() + 1 - max;
+        queue.drain(..excess);
+    }
+    queue.push(path);
+}
+
 fn queue_path(path: PathBuf) {
     if let Ok(mut queue) = PENDING.lock() {
-        queue.push(path);
+        push_pending_bounded(&mut queue, path, MAX_PENDING_PATHS);
     }
     if let Some(ctx) = REPAINT_CTX.get() {
         ctx.request_repaint();
     }
+}
+
+fn percent_decode(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn validate_fallback_path(raw: &str) -> Option<PathBuf> {
+    if let Some(rest) = raw.strip_prefix("file://") {
+        let path_part = if let Some(local) = rest.strip_prefix("localhost/") {
+            format!("/{local}")
+        } else if rest.starts_with('/') {
+            rest.to_string()
+        } else {
+            return None;
+        };
+        let decoded = percent_decode(&path_part)?;
+        let path = PathBuf::from(decoded);
+        return path.is_absolute().then_some(path);
+    }
+    let path = Path::new(raw);
+    path.is_absolute().then(|| path.to_path_buf())
 }
 
 fn descriptor_path(descriptor: &NSAppleEventDescriptor) -> Option<PathBuf> {
@@ -61,7 +112,7 @@ fn descriptor_path(descriptor: &NSAppleEventDescriptor) -> Option<PathBuf> {
     }
     descriptor
         .stringValue()
-        .map(|value| PathBuf::from(value.to_string()))
+        .and_then(|value| validate_fallback_path(&value.to_string()))
 }
 
 define_class!(
@@ -111,19 +162,25 @@ define_class!(
     }
 );
 
-fn handler() -> &'static Retained<OpenDocumentsHandler> {
-    static HANDLER: OnceLock<Retained<OpenDocumentsHandler>> = OnceLock::new();
-    HANDLER.get_or_init(|| unsafe { msg_send![OpenDocumentsHandler::alloc(), init] })
+fn handler() -> Option<&'static Retained<OpenDocumentsHandler>> {
+    static HANDLER: OnceLock<Option<Retained<OpenDocumentsHandler>>> = OnceLock::new();
+    HANDLER
+        .get_or_init(|| unsafe { msg_send![OpenDocumentsHandler::alloc(), init] })
+        .as_ref()
 }
 
 fn install_ae_handler() {
+    let Some(h) = handler() else {
+        eprintln!("nuframe: failed to allocate OpenDocumentsHandler");
+        return;
+    };
     // SAFETY: the handler object lives for the whole process (OnceLock) and
     // implements `handleOpenDocuments:withReplyEvent:` with the signature
     // NSAppleEventManager expects.
     unsafe {
         NSAppleEventManager::sharedAppleEventManager()
             .setEventHandler_andSelector_forEventClass_andEventID(
-                handler(),
+                h,
                 sel!(handleOpenDocuments:withReplyEvent:),
                 K_CORE_EVENT_CLASS,
                 K_AE_OPEN_DOCUMENTS,
@@ -138,14 +195,37 @@ extern "C" fn delegate_open_files(
     _app: &AnyObject,
     filenames: &AnyObject,
 ) {
-    // SAFETY: AppKit passes an NSArray<NSString*> of paths.
-    unsafe {
-        let count: usize = msg_send![filenames, count];
-        for index in 0..count {
-            let item: &NSString = msg_send![filenames, objectAtIndex: index];
-            queue_path(PathBuf::from(item.to_string()));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(ns_string_cls) = AnyClass::get(c"NSString") else {
+            return;
+        };
+        // SAFETY: AppKit passes an NSArray of paths; validate non-null and
+        // NSString class membership before dereferencing each element, and
+        // reply to AppKit when finished per NSApplicationDelegate contract.
+        unsafe {
+            let count: usize = msg_send![filenames, count];
+            for index in 0..count {
+                let item: *mut AnyObject = msg_send![filenames, objectAtIndex: index];
+                if item.is_null() {
+                    continue;
+                }
+                let is_string: Bool = msg_send![item, isKindOfClass: ns_string_cls];
+                if is_string == Bool::YES {
+                    let s = &*(item as *const NSString);
+                    queue_path(PathBuf::from(s.to_string()));
+                }
+            }
+            if let Some(ns_app_cls) = AnyClass::get(c"NSApplication") {
+                let ns_app: *mut AnyObject = msg_send![ns_app_cls, sharedApplication];
+                if !ns_app.is_null() {
+                    let _: () = msg_send![
+                        ns_app,
+                        replyToOpenOrPrint: NS_APPLICATION_DELEGATE_REPLY_SUCCESS
+                    ];
+                }
+            }
         }
-    }
+    }));
 }
 
 /// `application:openFile:` injected into winit's delegate class.
@@ -155,19 +235,23 @@ extern "C" fn delegate_open_file(
     _app: &AnyObject,
     filename: &NSString,
 ) -> Bool {
-    queue_path(PathBuf::from(filename.to_string()));
-    Bool::YES
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        queue_path(PathBuf::from(filename.to_string()));
+        Bool::YES
+    }))
+    .unwrap_or(Bool::NO)
 }
 
 fn inject_delegate_open_methods() {
     let Some(class) = AnyClass::get(c"WinitApplicationDelegate") else {
+        eprintln!("nuframe: WinitApplicationDelegate class not found; skipping open-file hook");
         return;
     };
     // SAFETY: signatures match NSApplicationDelegate's optional
     // application:openFiles: (v@:@@) and application:openFile: (B@:@@);
-    // class_addMethod is a no-op if the method already exists.
+    // class_addMethod returns Bool::NO if the method already exists.
     unsafe {
-        ffi::class_addMethod(
+        let added_files: Bool = ffi::class_addMethod(
             class as *const AnyClass as *mut AnyClass,
             sel!(application:openFiles:),
             std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &AnyObject), ffi::Imp>(
@@ -175,7 +259,10 @@ fn inject_delegate_open_methods() {
             ),
             c"v@:@@".as_ptr(),
         );
-        ffi::class_addMethod(
+        if added_files == Bool::NO {
+            eprintln!("nuframe: application:openFiles: already present on delegate");
+        }
+        let added_file: Bool = ffi::class_addMethod(
             class as *const AnyClass as *mut AnyClass,
             sel!(application:openFile:),
             std::mem::transmute::<
@@ -184,6 +271,9 @@ fn inject_delegate_open_methods() {
             >(delegate_open_file),
             c"B@:@@".as_ptr(),
         );
+        if added_file == Bool::NO {
+            eprintln!("nuframe: application:openFile: already present on delegate");
+        }
     }
 }
 
@@ -193,13 +283,16 @@ fn inject_delegate_open_methods() {
 /// during launch; re-registering after launch covers warm opens).
 pub fn install() {
     install_ae_handler();
+    let Some(h) = handler() else {
+        return;
+    };
     static OBSERVER: OnceLock<()> = OnceLock::new();
     OBSERVER.get_or_init(|| {
         // SAFETY: handler lives for the whole process and implements
         // `willFinishLaunching:`.
         unsafe {
             NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
-                handler(),
+                h,
                 sel!(willFinishLaunching:),
                 Some(&NSString::from_str(
                     "NSApplicationWillFinishLaunchingNotification",
@@ -208,4 +301,48 @@ pub fn install() {
             );
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fallback_path_accepts_absolute_and_file_urls_only() {
+        assert_eq!(
+            validate_fallback_path("/tmp/issue%201.cbz"),
+            None
+        );
+        assert_eq!(
+            validate_fallback_path("file:///tmp/issue%201.cbz"),
+            Some(PathBuf::from("/tmp/issue 1.cbz"))
+        );
+        assert_eq!(
+            validate_fallback_path("file://localhost/tmp/issue.cbz"),
+            Some(PathBuf::from("/tmp/issue.cbz"))
+        );
+        assert_eq!(validate_fallback_path("file://example.com/tmp/a.cbz"), None);
+        assert_eq!(validate_fallback_path("relative/a.cbz"), None);
+        assert_eq!(validate_fallback_path("file:///bad%ZZ.cbz"), None);
+        assert_eq!(
+            validate_fallback_path("/tmp/a.cbz"),
+            Some(PathBuf::from("/tmp/a.cbz"))
+        );
+    }
+
+    #[test]
+    fn push_pending_bounded_drops_oldest_when_full() {
+        let mut q = Vec::new();
+        for i in 0..5 {
+            push_pending_bounded(&mut q, PathBuf::from(format!("/{i}.cbz")), 3);
+        }
+        assert_eq!(
+            q,
+            vec![
+                PathBuf::from("/2.cbz"),
+                PathBuf::from("/3.cbz"),
+                PathBuf::from("/4.cbz")
+            ]
+        );
+    }
 }

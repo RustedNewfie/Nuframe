@@ -55,6 +55,28 @@ pub fn process_comic_with_progress(
         }
         .into());
     }
+    let (_temp_guard, out_root) = if dry_run {
+        let dir = TempDir::new()?;
+        let path = dir.path().to_path_buf();
+        (Some(dir), path)
+    } else {
+        let path = output_dir
+            .unwrap_or_else(|| {
+                source_path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."))
+            })
+            .to_path_buf();
+        // Probe destination directory writability before decoding the archive
+        // so read-only mounts or missing folders fail immediately.
+        let probe = tempfile::NamedTempFile::new_in(&path).map_err(|err| NuframeError::Generic {
+            detail: format!("Output directory is not writable ({}): {err}", path.display()),
+        })?;
+        drop(probe);
+        (None, path)
+    };
+
     let orig_bytes = meta.len();
     let raw_entries = read_comic_entries_filtered(source_path, settings.remove_os_junk)?;
     if raw_entries.is_empty() {
@@ -89,22 +111,6 @@ pub fn process_comic_with_progress(
     if stats.comicinfo_preserved > 0 {
         stats.add_detail("ComicInfo.xml", "preserved");
     }
-
-    let (_temp_guard, out_root) = if dry_run {
-        let dir = TempDir::new()?;
-        let path = dir.path().to_path_buf();
-        (Some(dir), path)
-    } else {
-        let path = output_dir
-            .unwrap_or_else(|| {
-                source_path
-                    .parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or_else(|| Path::new("."))
-            })
-            .to_path_buf();
-        (None, path)
-    };
 
     let (written_path, used_fallback) =
         write_comic_archive_noclobber(&out_root, source_path, &entries, settings.archive_format)?;

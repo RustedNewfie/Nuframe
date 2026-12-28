@@ -77,7 +77,9 @@ test('rustFiles manifest references valid existing source, localization, and rel
     assert.ok(fs.existsSync(resolved), `missing rustFiles target: ${rel}`);
   }
   for (const expected of [
+    '.cargo/audit.toml',
     'src/archive.rs',
+    'src/macos_open.rs',
     'src/i18n/locales_a.rs',
     'src/i18n/locales_b.rs',
     '.github/workflows/release.yml',

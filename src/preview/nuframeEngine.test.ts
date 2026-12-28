@@ -456,3 +456,36 @@ test('summarizeQueueRow and APP_VERSION match workspace manifests', () => {
   assert.equal(APP_VERSION, cargoVer);
 });
 
+test('simulateArchiveConversion lists kept non-images when removeOsJunk is false', () => {
+  const item = {
+    id: 'keep-notes',
+    name: 'keep-notes.cbz',
+    sourcePath: '~/Comics/keep-notes.cbz',
+    origBytes: 100_000,
+    format: 'cbz' as const,
+    entries: [
+      { path: 'ch1/001.png', bytes: 50_000, width: 800, height: 1200 },
+      { path: 'ch1/notes.txt', bytes: 1_000 },
+      { path: 'ch1/ComicInfo.xml', bytes: 500 },
+    ],
+  };
+  const res = simulateArchiveConversion(
+    item,
+    {
+      format: 'jpeg',
+      archiveFormat: 'cbz',
+      quality: 80,
+      lossless: false,
+      maxWidth: 800,
+      maxHeight: 1280,
+      removeOsJunk: false,
+      flattenToRoot: true,
+      grayscale: false,
+    },
+    new Set(),
+  );
+  assert.equal(res.stats.nonImagesRemoved, 0);
+  assert.equal(res.stats.flattened, 3);
+  assert.deepEqual(res.flattenedPreview, ['001.jpg', 'ComicInfo.xml', 'notes.txt']);
+});
+

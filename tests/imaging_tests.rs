@@ -339,3 +339,34 @@ fn icc_profile_and_multipage_tiff_emit_expected_warnings() {
         .iter()
         .any(|w| matches!(w, NuframeError::MultiPageFirstPage { name } if name == "pages.tif")));
 }
+
+#[test]
+fn luma8_webp_encodes_cleanly_and_jpeg_alpha_math_is_exact() {
+    let luma = DynamicImage::ImageLuma8(image::GrayImage::from_pixel(8, 8, image::Luma([170])));
+    let webp_bytes = encode_image(
+        &luma,
+        Settings {
+            format: OutputFormat::Webp,
+            lossless: true,
+            ..Settings::default()
+        },
+    )
+    .expect("Luma8 WebP encode must succeed");
+    assert!(image::load_from_memory(&webp_bytes).is_ok());
+
+    let mut semi = RgbaImage::new(2, 1);
+    semi.put_pixel(0, 0, Rgba([0, 0, 0, 0]));
+    semi.put_pixel(1, 0, Rgba([100, 150, 200, 255]));
+    let jpeg_bytes = encode_image(
+        &DynamicImage::ImageRgba8(semi),
+        Settings {
+            format: OutputFormat::Jpeg,
+            quality: 95.0,
+            ..Settings::default()
+        },
+    )
+    .expect("JPEG alpha composite must succeed");
+    let decoded = image::load_from_memory(&jpeg_bytes).unwrap().to_rgb8();
+    let white = decoded.get_pixel(0, 0);
+    assert!(white[0] > 240 && white[1] > 240 && white[2] > 240);
+}

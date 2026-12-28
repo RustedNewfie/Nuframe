@@ -64,7 +64,7 @@ The optimizer rewrites each comic archive page by page:
 ### macOS
 - **macOS** 11.0+ (Apple Silicon or Intel)
 - **Xcode Command Line Tools:** `xcode-select --install`
-- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.95+, per `rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require Rust 1.95; run `cargo generate-lockfile` locally to create `Cargo.lock` if absent)
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.95+, per `rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require Rust 1.95; CI and release builds require a committed `Cargo.lock` for `--locked` builds — run `cargo generate-lockfile` once locally if it is missing)
 - **Bundled font & E-Ink icon assets:** `assets/BitterPro-Bold.ttf`, `assets/BitterPro-Regular.ttf`, `assets/DejaVuSans.ttf` (`assets/FONT-LICENSE.txt`), monochrome Lucide PNG icons in `assets/icons/` (`assets/LUCIDE-LICENSE.txt`), `assets/icon.png` (macOS), and `assets/icon.ico` (Windows) are embedded at compile time.
 
 ```sh

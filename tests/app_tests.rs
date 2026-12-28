@@ -133,6 +133,8 @@ fn menu_labels_localize_across_all_languages() {
         let labels = MenuLabels::for_language(lang);
         assert_eq!(labels.app_name, "Nuframe");
         assert!(!labels.file.is_empty());
+        // `edit` is retained on MenuLabels for i18n parity; src/menu.rs omits
+        // the native Edit menu so Cmd+A/C/V/X reach egui text fields directly.
         assert!(!labels.edit.is_empty());
         assert!(labels.about.contains("Nuframe"));
         assert!(labels.settings.ends_with("..."));

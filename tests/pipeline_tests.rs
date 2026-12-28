@@ -223,3 +223,18 @@ fn process_comic_rejects_directory_and_missing_paths() {
     )
     .is_err());
 }
+
+#[test]
+fn process_comic_fails_fast_when_output_dir_is_missing() {
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("corrupt.cbz");
+    std::fs::write(&src, b"not-a-zip").unwrap();
+    let missing_out = tmp.path().join("does-not-exist");
+
+    let err = process_comic(&src, Some(&missing_out), Settings::default(), false)
+        .expect_err("missing output dir must fail before reading archive");
+    assert!(
+        err.to_string().contains("Output directory is not writable"),
+        "expected fast output dir error, got: {err}"
+    );
+}

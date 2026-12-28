@@ -447,6 +447,9 @@ export function simulateArchiveConversion(
         nonImagesRemoved += 1;
         continue;
       }
+      const normalized = entry.path.replace(/\\/g, '/');
+      if (opts.flattenToRoot && isInSubfolder(normalized)) flattened += 1;
+      keptNonImages.push(opts.flattenToRoot ? entryFileName(normalized) : normalized);
       newBytes += Math.round(entry.bytes * 0.72);
       continue;
     }

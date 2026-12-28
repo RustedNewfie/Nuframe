@@ -113,16 +113,18 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             let rgba = img.to_rgba8();
             let (w, h) = rgba.dimensions();
             let mut rgb = image::RgbImage::new(w, h);
-            for (x, y, px) in rgba.enumerate_pixels() {
-                let a = px[3] as f32 / 255.0;
-                let inv = 1.0 - a;
-                let r = (px[0] as f32 * a + 255.0 * inv).round().clamp(0.0, 255.0) as u8;
-                let g = (px[1] as f32 * a + 255.0 * inv).round().clamp(0.0, 255.0) as u8;
-                let b = (px[2] as f32 * a + 255.0 * inv).round().clamp(0.0, 255.0) as u8;
-                rgb.put_pixel(x, y, image::Rgb([r, g, b]));
+            for (src, dst) in rgba
+                .as_raw()
+                .chunks_exact(4)
+                .zip(rgb.as_raw_mut().chunks_exact_mut(3))
+            {
+                let a = src[3] as u32;
+                let inv = 255 - a;
+                dst[0] = ((src[0] as u32 * a + 255 * inv + 127) / 255) as u8;
+                dst[1] = ((src[1] as u32 * a + 255 * inv + 127) / 255) as u8;
+                dst[2] = ((src[2] as u32 * a + 255 * inv + 127) / 255) as u8;
             }
             let mut out = Vec::new();
-            let quality = sanitize_quality(settings.quality).round().clamp(1.0, 100.0) as u8;
             image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).write_image(
                 rgb.as_raw(),
                 w,
@@ -132,14 +134,19 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             Ok(out)
         }
         OutputFormat::Webp => {
-            // NR-06: encode RGB/RGBA buffers directly when already in shape.
+            // NR-06: encode RGB/RGBA buffers directly; avoid RGBA expansion for Luma8.
             let rgba_owned;
+            let rgb_owned;
             let encoder = match img {
                 DynamicImage::ImageRgba8(rgba) => {
                     webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height())
                 }
                 DynamicImage::ImageRgb8(rgb) => {
                     webp::Encoder::from_rgb(rgb.as_raw(), rgb.width(), rgb.height())
+                }
+                DynamicImage::ImageLuma8(_) => {
+                    rgb_owned = img.to_rgb8();
+                    webp::Encoder::from_rgb(rgb_owned.as_raw(), rgb_owned.width(), rgb_owned.height())
                 }
                 other => {
                     rgba_owned = other.to_rgba8();
@@ -484,6 +491,10 @@ pub const PAGE_WORKER_BUDGET_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Bounded worker count for `total_input_bytes` across `pages` (NR-10).
 pub fn page_worker_count(pages: usize, total_input_bytes: u64) -> usize {
+    page_worker_count_bounded(pages, total_input_bytes, 0)
+}
+
+fn page_worker_count_bounded(pages: usize, total_input_bytes: u64, max_page_bytes: u64) -> usize {
     if pages <= 1 {
         return 1;
     }
@@ -491,7 +502,10 @@ pub fn page_worker_count(pages: usize, total_input_bytes: u64) -> usize {
         .map(|n| n.get())
         .unwrap_or(1);
     let avg = (total_input_bytes / pages as u64).max(1);
-    let by_budget = (PAGE_WORKER_BUDGET_BYTES / avg).max(1) as usize;
+    // Use the larger of average and worst-case page size so one huge page
+    // mixed with many small pages does not over-subscribe decode memory.
+    let effective = avg.max(max_page_bytes);
+    let by_budget = (PAGE_WORKER_BUDGET_BYTES / effective).max(1) as usize;
     cores.min(MAX_PAGE_WORKERS).min(pages).min(by_budget).max(1)
 }
 
@@ -601,11 +615,11 @@ pub fn convert_image_entries_with_progress(
     }
 
     let page_names: Vec<String> = page_indices.iter().map(|&i| entries[i].0.clone()).collect();
-    let total_input: u64 = page_indices
-        .iter()
-        .map(|&i| estimate_decoded_bytes(&entries[i].1))
-        .fold(0u64, u64::saturating_add);
-    let workers = page_worker_count(total_pages, total_input);
+    let (total_input, max_page) = page_indices.iter().fold((0u64, 0u64), |(sum, peak), &i| {
+        let est = estimate_decoded_bytes(&entries[i].1);
+        (sum.saturating_add(est), peak.max(est))
+    });
+    let workers = page_worker_count_bounded(total_pages, total_input, max_page);
     let done = std::sync::atomic::AtomicUsize::new(0);
     let progress_lock = std::sync::Mutex::new(progress);
     let report = |done: &std::sync::atomic::AtomicUsize| {
@@ -723,4 +737,17 @@ pub fn convert_image_entries_with_progress(
     }
     sort_entries_natural(entries);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_count_caps_when_one_page_is_huge() {
+        let huge = PAGE_WORKER_BUDGET_BYTES;
+        let total = huge.saturating_add(50 * 1024 * 1024);
+        assert_eq!(page_worker_count_bounded(51, total, huge), 1);
+        assert_eq!(page_worker_count_bounded(1, total, huge), 1);
+    }
 }

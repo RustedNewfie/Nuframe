@@ -98,6 +98,8 @@ pub struct NuframeApp {
     saved_default_archive_format: ArchiveFormat,
     saved_default_format: OutputFormat,
     last_cleared_queue: Option<Vec<PathBuf>>,
+    last_undo_was_single_remove: bool,
+    pending_opened_with: Vec<PathBuf>,
     console_copied_at: Option<Instant>,
     active_job: Option<BatchJob>,
     native_menu: Option<NativeMenu>,
@@ -141,6 +143,8 @@ impl Default for NuframeApp {
             saved_default_archive_format: ArchiveFormat::Cbz,
             saved_default_format: OutputFormat::Jpeg,
             last_cleared_queue: None,
+            last_undo_was_single_remove: false,
+            pending_opened_with: Vec::new(),
             console_copied_at: None,
             active_job: None,
             native_menu: None,
@@ -212,14 +216,11 @@ impl NuframeApp {
         app.menu_lang = prefs.language;
         app.title_lang = prefs.language;
         // Files passed on the command line (Windows Explorer "Open With",
-        // Linux file managers) start in the batch queue.
-        let argv_comics: Vec<PathBuf> = std::env::args_os()
-            .skip(1)
-            .map(PathBuf::from)
-            .filter(|path| crate::types::is_supported_comic(path) && path.is_file())
-            .collect();
-        if !argv_comics.is_empty() {
-            app.add_paths(argv_comics);
+        // Linux file managers) start in the batch queue and report skips.
+        let argv_paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+        if !argv_paths.is_empty() {
+            let (added, duplicates, unsupported) = app.add_paths_classified(argv_paths);
+            app.log_drop_result(added, duplicates, unsupported);
         }
         cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Title(
             prefs.language.tr().app_title.to_owned(),
@@ -293,6 +294,7 @@ impl NuframeApp {
         }
         if added > 0 {
             self.last_cleared_queue = None;
+            self.last_undo_was_single_remove = false;
         }
         (added, duplicates, unsupported)
     }
@@ -301,6 +303,7 @@ impl NuframeApp {
     pub fn clear_queue(&mut self) {
         if !self.queue.is_empty() {
             self.last_cleared_queue = Some(std::mem::take(&mut self.queue));
+            self.last_undo_was_single_remove = false;
         }
     }
 
@@ -308,6 +311,7 @@ impl NuframeApp {
     pub fn undo_clear_queue(&mut self) -> bool {
         if let Some(prev) = self.last_cleared_queue.take() {
             self.queue = prev;
+            self.last_undo_was_single_remove = false;
             return true;
         }
         false
@@ -349,6 +353,7 @@ impl NuframeApp {
     pub fn remove_queue_item(&mut self, index: usize) {
         if index < self.queue.len() {
             self.last_cleared_queue = Some(self.queue.clone());
+            self.last_undo_was_single_remove = true;
             self.queue.remove(index);
         }
     }
@@ -802,24 +807,31 @@ impl eframe::App for NuframeApp {
         self.poll_batch();
         self.sync_menu_language();
         self.sync_window_title(&ctx);
-        // Handle drag-and-drop comic files, plus files Finder opened with
-        // Nuframe on macOS (Apple Event queue; same guards and logging).
+        // Keep Finder "Open With" files (macOS Apple Event queue) buffered until
+        // idle so double-clicking a comic during a batch or modal never drops it.
         #[cfg(target_os = "macos")]
-        let opened_with = crate::macos_open::take_pending();
-        #[cfg(not(target_os = "macos"))]
-        let opened_with: Vec<PathBuf> = Vec::new();
-        let mut dropped: Vec<PathBuf> = opened_with;
-        dropped.extend(ctx.input(|i| {
+        {
+            let opened_with = crate::macos_open::take_pending();
+            if !opened_with.is_empty() {
+                self.pending_opened_with.extend(opened_with);
+            }
+        }
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
                 .iter()
                 .map(|f| f.path().to_path_buf())
                 .collect::<Vec<_>>()
-        }));
+        });
         let tr = self.lang.tr();
         let modal_open = self.show_settings || self.show_about;
         if !modal_open {
             self.modal_drop_notice = None;
+        }
+        if !self.is_batch_running() && !modal_open && !self.pending_opened_with.is_empty() {
+            let pending = std::mem::take(&mut self.pending_opened_with);
+            let (added, duplicates, unsupported) = self.add_paths_classified(pending);
+            self.log_drop_result(added, duplicates, unsupported);
         }
         if !dropped.is_empty() {
             if self.is_batch_running() {
@@ -946,12 +958,20 @@ impl eframe::App for NuframeApp {
                                     .map(Vec::len)
                                     .filter(|&c| c > 0)
                                 {
-                                    let undo_label = format!("↶ ({count})");
-                                    if ui
-                                        .button(undo_label)
-                                        .on_hover_text(format!("{}: {count}", self.lang.btn_undo()))
-                                        .clicked()
+                                    let undo_word = self.lang.btn_undo();
+                                    let (undo_label, undo_tip) = if self.last_undo_was_single_remove
                                     {
+                                        (
+                                            format!("↶ {undo_word}"),
+                                            format!("{undo_word}: {tr.btn_remove}"),
+                                        )
+                                    } else {
+                                        (
+                                            format!("↶ {undo_word} ({count})"),
+                                            format!("{undo_word}: {count}"),
+                                        )
+                                    };
+                                    if ui.button(undo_label).on_hover_text(undo_tip).clicked() {
                                         self.undo_clear_queue();
                                     }
                                 }
@@ -1010,7 +1030,7 @@ impl eframe::App for NuframeApp {
                                                         let remove_tip =
                                                             format!("{}: {name}", tr.btn_remove);
                                                         if ui
-                                                            .button("✕")
+                                                            .button(tr.btn_remove)
                                                             .on_hover_text(remove_tip)
                                                             .clicked()
                                                         {
@@ -1264,7 +1284,9 @@ impl eframe::App for NuframeApp {
                         let mut layouter =
                             |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
                                 let width_bits = wrap_width.to_bits();
-                                let is_live_buf = buf.as_str() == log_text;
+                                let buf_str = buf.as_str();
+                                let is_live_buf =
+                                    buf_str.len() == log_text.len() && buf_str == log_text;
                                 if is_live_buf {
                                     if let Some((rev, dark, wb, galley)) = cached_galley.as_ref() {
                                         if *rev == log_rev && *dark == is_dark && *wb == width_bits

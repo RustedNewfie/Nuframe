@@ -118,7 +118,12 @@ export function NuframePreview() {
 
   useEffect(() => {
     document.documentElement.lang = prefs.language;
-  }, [prefs.language]);
+    document.title = tr.app_title;
+  }, [prefs.language, tr.app_title]);
+
+  useEffect(() => {
+    removeBtnRefs.current.length = queue.length;
+  }, [queue.length]);
 
   useEffect(() => {
     return () => {
@@ -685,22 +690,19 @@ export function NuframePreview() {
                                   }}
                                   type="button"
                                   aria-label={`${tr.btn_remove} ${item.name}`}
-                                  onClick={() =>
-                                    setQueue((prev) => {
-                                      setLastClearedQueue(prev);
-                                      const next = prev.filter((q) => q.id !== item.id);
-                                      removeBtnRefs.current.length = next.length;
-                                      window.requestAnimationFrame(() => {
-                                        if (next.length === 0) {
-                                          (undoBtnRef.current ?? restoreBtnRef.current)?.focus();
-                                        } else {
-                                          const targetIdx = Math.min(idx, next.length - 1);
-                                          removeBtnRefs.current[targetIdx]?.focus();
-                                        }
-                                      });
-                                      return next;
-                                    })
-                                  }
+                                  onClick={() => {
+                                    const next = queue.filter((q) => q.id !== item.id);
+                                    setLastClearedQueue(queue);
+                                    setQueue(next);
+                                    window.requestAnimationFrame(() => {
+                                      if (next.length === 0) {
+                                        (undoBtnRef.current ?? restoreBtnRef.current)?.focus();
+                                      } else {
+                                        const targetIdx = Math.min(idx, next.length - 1);
+                                        removeBtnRefs.current[targetIdx]?.focus();
+                                      }
+                                    });
+                                  }}
                                   className={`px-2.5 py-1.5 min-h-[28px] text-[11px] border rounded-none cursor-pointer ${t.secondaryBtn}`}
                                 >
                                   {tr.btn_remove}

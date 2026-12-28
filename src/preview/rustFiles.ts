@@ -1,4 +1,5 @@
 import cargoToml from '../../Cargo.toml?raw';
+import cargoAuditToml from '../../.cargo/audit.toml?raw';
 import buildRs from '../../build.rs?raw';
 import libRs from '../lib.rs?raw';
 import mainRs from '../main.rs?raw';
@@ -8,6 +9,7 @@ import imagingRs from '../imaging.rs?raw';
 import archiveRs from '../archive.rs?raw';
 import pipelineRs from '../pipeline.rs?raw';
 import menuRs from '../menu.rs?raw';
+import macosOpenRs from '../macos_open.rs?raw';
 import i18nModRs from '../i18n/mod.rs?raw';
 import i18nLocalesARs from '../i18n/locales_a.rs?raw';
 import i18nLocalesBRs from '../i18n/locales_b.rs?raw';
@@ -47,6 +49,7 @@ export interface RepoFileEntry {
 
 export const REPO_FILES: RepoFileEntry[] = [
   { path: 'Cargo.toml', group: 'Build', content: cargoToml },
+  { path: '.cargo/audit.toml', group: 'Build', content: cargoAuditToml },
   { path: 'build.rs', group: 'Build', content: buildRs },
   { path: '.github/workflows/ci.yml', group: 'Build', content: ciYml },
   { path: '.github/workflows/release.yml', group: 'Build', content: releaseYml },
@@ -62,6 +65,7 @@ export const REPO_FILES: RepoFileEntry[] = [
   { path: 'src/archive.rs', group: 'Rust Core', content: archiveRs },
   { path: 'src/pipeline.rs', group: 'Rust Core', content: pipelineRs },
   { path: 'src/menu.rs', group: 'Rust Core', content: menuRs },
+  { path: 'src/macos_open.rs', group: 'Rust Core', content: macosOpenRs },
   { path: 'src/i18n/mod.rs', group: 'Rust Core', content: i18nModRs },
   { path: 'src/i18n/locales_a.rs', group: 'Rust Core', content: i18nLocalesARs },
   { path: 'src/i18n/locales_b.rs', group: 'Rust Core', content: i18nLocalesBRs },
