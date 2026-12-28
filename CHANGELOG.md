@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.1.0] - Unreleased
 
 ### Fixed
+- **macOS build fix:** correct objc2 imports in `macos_open.rs` (`AnyClass`/`Bool`/`Sel`/`Imp` live in `objc2::runtime`).
 - **macOS "Open With" on cold launch:** a `NSApplicationWillFinishLaunchingNotification` observer now re-installs the Apple Event handler and injects `application:openFiles:`/`application:openFile:` into winit's delegate class during `finishLaunching`, so opening a comic while Nuframe is not running claims the event instead of showing "cannot open files in the ... format" (warm opens already worked; same fix as Nufolio #58).
 - **macOS copy/paste in text fields:** removed the predefined Select All/Copy items (and the Edit menu holding them) from the native menu; they bound Cmd+A/C to AppKit selectors the egui/winit view does not implement, swallowing the shortcuts so copy/paste/select-all did nothing in text fields. The shortcuts now reach egui directly (same fix as Nufolio).
 - **macOS "Open With" handler timing:** the `kAEOpenDocuments` handler is now registered again in the app constructor; AppKit overwrote the pre-`run_native` registration during `NSApplication` launch, so Finder still reported "cannot open files in the ... format" despite the correct `Info.plist` (same fix as Nufolio #52).

@@ -11,8 +11,10 @@
 
 use eframe::egui;
 use objc2::{
-    define_class, ffi, msg_send, rc::Retained, runtime::AnyObject, sel, AnyClass, AnyThread, Bool,
-    Sel,
+    define_class, ffi, msg_send,
+    rc::Retained,
+    runtime::{AnyClass, AnyObject, Bool, Imp, Sel},
+    sel, AnyThread,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter, NSObject,
@@ -254,7 +256,7 @@ fn inject_delegate_open_methods() {
         let added_files: Bool = ffi::class_addMethod(
             class as *const AnyClass as *mut AnyClass,
             sel!(application:openFiles:),
-            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &AnyObject), ffi::Imp>(
+            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &AnyObject), Imp>(
                 delegate_open_files,
             ),
             c"v@:@@".as_ptr(),
@@ -265,10 +267,9 @@ fn inject_delegate_open_methods() {
         let added_file: Bool = ffi::class_addMethod(
             class as *const AnyClass as *mut AnyClass,
             sel!(application:openFile:),
-            std::mem::transmute::<
-                extern "C" fn(&AnyObject, Sel, &AnyObject, &NSString) -> Bool,
-                ffi::Imp,
-            >(delegate_open_file),
+            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &NSString) -> Bool, Imp>(
+                delegate_open_file,
+            ),
             c"B@:@@".as_ptr(),
         );
         if added_file == Bool::NO {
