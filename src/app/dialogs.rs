@@ -212,6 +212,11 @@ impl NuframeApp {
                             .height(260.0)
                             .selected_text(self.settings_lang.native_name())
                             .show_ui(ui, |ui| {
+                                // Rows must fill the popup width; otherwise
+                                // the scroll area sizes to the widest label
+                                // and its scrollbar floats inside the popup.
+                                let row_width = ui.available_width();
+                                ui.set_min_width(row_width);
                                 ui.with_layout(
                                     egui::Layout::top_down_justified(egui::Align::LEFT),
                                     |ui| {
@@ -258,8 +263,14 @@ impl NuframeApp {
                                                     ..Default::default()
                                                 },
                                             );
-                                            // Single selectable_label per row avoids duplicate AccessKit/click nodes.
-                                            if ui.selectable_label(selected, job).clicked() {
+                                            // Single selectable row avoids duplicate AccessKit/click nodes.
+                                            if ui
+                                                .add_sized(
+                                                    [row_width, ui.spacing().interact_size.y],
+                                                    egui::Button::selectable(selected, job),
+                                                )
+                                                .clicked()
+                                            {
                                                 self.settings_lang = candidate;
                                                 self.settings_status = None;
                                             }
