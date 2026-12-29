@@ -128,6 +128,15 @@ impl NuframeApp {
                     ui.visuals().text_color(),
                 ));
                 ui.add_space(8.0);
+                ui.separator();
+                ui.label(tr.about_star_text);
+                ui.add_space(4.0);
+                if ui.button(format!("★ {}", tr.btn_star_github)).clicked() {
+                    ctx.open_url(egui::OpenUrl::new_tab(
+                        "https://github.com/RustedNewfie/Nuframe",
+                    ));
+                }
+                ui.add_space(8.0);
                 if let Some(msg) = &self.modal_drop_notice {
                     ui.colored_label(log_line_color(LogKind::Warning, self.theme.is_dark()), msg);
                     ui.add_space(4.0);

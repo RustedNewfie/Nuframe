@@ -85,6 +85,8 @@ Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; nativ
 - **App language** (all 44 languages fully localized with live tooltips; use the filter field above the picker to narrow the list by ISO code or native name)
 - **Appearance theme**: **Paper (Light)** or **Inverted (Dark)**
 
+The **About** dialog shows version and contact links. Financial support is never expected; if Nuframe is useful to you, the **Star Nuframe on GitHub** button there opens the project page — a star helps more people discover Nuframe.
+
 ## 7. Troubleshooting & Known Limitations
 
 - **macOS Gatekeeper blocks the first launch**: The app is ad-hoc signed. On macOS 15+, open **System Settings → Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
