@@ -560,7 +560,45 @@ impl Translations {
     }
 }
 
+/// Parse `defaults read -g AppleLanguages` plist output (or a bare
+/// `AppleLocale` value such as `pl_PL`), returning the first supported
+/// language in preference order. Unsupported entries are skipped.
+pub fn parse_macos_apple_languages(output: &str) -> Option<Language> {
+    for line in output.lines() {
+        let token = line
+            .trim()
+            .trim_matches(|c| matches!(c, '"' | '\'' | ',' | '(' | ')'));
+        if token.is_empty() {
+            continue;
+        }
+        if let Some(lang) = Language::from_code(token) {
+            return Some(lang);
+        }
+    }
+    None
+}
+
 pub fn detect_system_language() -> Language {
+    // Finder-launched macOS apps inherit no LC_*/LANG environment, so read
+    // the global language preferences directly (same approach as Nufolio).
+    // CFLocaleCopyPreferredLanguages is avoided: it filters by the bundle's
+    // declared localizations, which mis-detected in Nuflow.
+    #[cfg(target_os = "macos")]
+    {
+        for key in ["AppleLanguages", "AppleLocale"] {
+            if let Ok(out) = std::process::Command::new("defaults")
+                .args(["read", "-g", key])
+                .output()
+            {
+                if out.status.success() {
+                    let text = String::from_utf8_lossy(&out.stdout);
+                    if let Some(lang) = parse_macos_apple_languages(&text) {
+                        return lang;
+                    }
+                }
+            }
+        }
+    }
     for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(val) = std::env::var(var) {
             if let Some(lang) = Language::from_code(&val) {

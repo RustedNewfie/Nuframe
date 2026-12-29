@@ -82,7 +82,7 @@ Embedded ICC color profiles are not preserved: page pixels are treated as sRGB a
 
 Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; native macOS menus update immediately when you change language) to save your preferences atomically to `settings.cfg` (if validation or saving fails, live settings remain unchanged and the error is shown inline; **Reset defaults** restores default dimensions, language, and theme):
 - **Default max dimensions** (width `240–4,320 px`, height `320–7,680 px`)
-- **App language** (all 44 languages fully localized with live tooltips; painted vector flags in the picker)
+- **App language** (all 44 languages fully localized with live tooltips; painted vector flags in the picker). Until you save a choice, Nuframe follows your system language: on macOS it reads the global `AppleLanguages`/`AppleLocale` preferences (the bundle declares all 44 languages, so the per-app language setting in macOS System Settings also applies), elsewhere the `LC_ALL`/`LC_MESSAGES`/`LANG` environment, falling back to English
 - **Appearance theme**: **Paper (Light)** or **Inverted (Dark)**
 
 The **About** dialog shows version and contact links. Financial support is never expected; if Nuframe is useful to you, the **Star Nuframe on GitHub** button there opens the project page — a star helps more people discover Nuframe.
