@@ -270,6 +270,16 @@ pub fn primary_icon_button(
         .corner_radius(egui::CornerRadius::ZERO)
 }
 
+/// Exact Nuflow E-Ink card frame (About GitHub-star section).
+pub fn eink_card_frame(ui: &egui::Ui) -> egui::Frame {
+    let ink = ui.visuals().widgets.noninteractive.fg_stroke.color;
+    let bg = ui.visuals().panel_fill;
+    egui::Frame::NONE
+        .fill(bg)
+        .stroke(egui::Stroke::new(1.0_f32, ink))
+        .inner_margin(egui::Margin::same(10))
+}
+
 /// Exact Nuflow & Nufolio monochrome E-Ink dual-theme visuals: zero rounding, zero shadows, 1px borders.
 pub fn eink_visuals(theme: AppTheme) -> egui::Visuals {
     let mut visuals = if theme.is_dark() {

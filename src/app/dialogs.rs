@@ -2,7 +2,7 @@ use crate::{
     app::{
         console::{log_line_color, LogKind},
         flags::{paint_flag_icon, paint_flag_icon_static},
-        theme::{draw_icon, eink_visuals, primary_icon_button},
+        theme::{draw_icon, eink_card_frame, eink_visuals, primary_icon_button},
         NuframeApp,
     },
     i18n, types,
@@ -126,6 +126,23 @@ impl NuframeApp {
                     ui.label("·");
                     ui.hyperlink_to("Nufolio", "https://github.com/RustedNewfie/Nufolio");
                 });
+                ui.add_space(8.0);
+                // GitHub star request (modeled on Vorssaint's About), styled
+                // as an E-Ink card to match Nuflow/Nufolio.
+                eink_card_frame(ui).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.label(tr.about_star_text);
+                    ui.add_space(6.0);
+                    let star_label = format!("\u{2605} {}", tr.btn_star_github);
+                    if ui
+                        .add(primary_icon_button(None, &star_label, ui, true))
+                        .clicked()
+                    {
+                        ctx.open_url(egui::OpenUrl::new_tab(
+                            "https://github.com/RustedNewfie/Nuframe",
+                        ));
+                    }
+                });
                 ui.add_space(6.0);
                 let body_font = ui
                     .style()
@@ -138,15 +155,6 @@ impl NuframeApp {
                     body_font,
                     ui.visuals().text_color(),
                 ));
-                ui.add_space(8.0);
-                ui.separator();
-                ui.label(tr.about_star_text);
-                ui.add_space(4.0);
-                if ui.button(format!("★ {}", tr.btn_star_github)).clicked() {
-                    ctx.open_url(egui::OpenUrl::new_tab(
-                        "https://github.com/RustedNewfie/Nuframe",
-                    ));
-                }
                 ui.add_space(8.0);
                 if let Some(msg) = &self.modal_drop_notice {
                     ui.colored_label(log_line_color(LogKind::Warning, self.theme.is_dark()), msg);
