@@ -41,6 +41,8 @@ test('all 44 preview languages have unique codes, native names, and full localiz
       assert.notEqual(tr.appearance_desc, en.appearance_desc, `untranslated appearance_desc: ${lang.code}`);
       assert.notEqual(tr.btn_clear_filter, en.btn_clear_filter, `untranslated btn_clear_filter: ${lang.code}`);
       assert.notEqual(tr.about_description, en.about_description, `untranslated about_description: ${lang.code}`);
+      assert.notEqual(tr.about_star_text, en.about_star_text, `untranslated about_star_text: ${lang.code}`);
+      assert.notEqual(tr.btn_star_github, en.btn_star_github, `untranslated btn_star_github: ${lang.code}`);
     }
 
     for (const key of [

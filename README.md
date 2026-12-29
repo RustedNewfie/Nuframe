@@ -47,7 +47,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
 - **Custom Newfoundland Dog Icon & Native Integration:**
   - 512×512 monochrome line-art icon depicting a fluffy Newfoundland dog with its paws on a stack of comics (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
   - Native macOS menu bar via `muda` (app menu with `About`, `Settings…`, and Quit, plus **File → Add comics…**).
-  - Nufolio-style About dialog (560pt, full "About Nuframe - Comic Optimizer" title, version with MIT License, localized description, companion-app links to Nuflow/Nufolio) with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, `Lucide Icons (ISC)`, and `Made with ♥ by RustedNewfie`; font registration and web-preview typography match Nufolio exactly (Bitter Pro + DejaVu).
+  - Nufolio-style About dialog (560pt, full "About Nuframe - Comic Optimizer" title, version with MIT License, localized description, companion-app links to Nuflow/Nufolio) with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, `Lucide Icons (ISC)`, `Made with ♥ by RustedNewfie`, and a "Star Nuframe on GitHub" button (financial support is never expected; a star helps more people discover Nuframe); font registration and web-preview typography match Nufolio exactly (Bitter Pro + DejaVu).
 
 ## Archive and image handling
 
