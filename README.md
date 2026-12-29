@@ -91,6 +91,8 @@ To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
 bash scripts/build-universal.sh
 ```
 
+The build prints each architecture, the ad-hoc signing step, and every binary/DMG path with its size and SHA-256, while suppressing `hdiutil` deprecation warnings and other tool chatter. Set `VERBOSE=1` (e.g. `VERBOSE=1 bash scripts/build-universal.sh`) to see the full output of every tool.
+
 ### Windows 11 / 10 (x64)
 - **Windows 11 or 10 (x64)** with **Visual Studio Build Tools** ("Desktop development with C++", provides `rc.exe` for `build.rs`)
 - **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.95+, `x86_64-pc-windows-msvc`)

@@ -3,6 +3,99 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# Hybrid logging (unified across the Nu* companions): always print the
+# useful facts — architecture, signing, artifact paths, sizes and SHA-256 —
+# but suppress tool chatter and hdiutil deprecation warnings. Set VERBOSE=1
+# to show the full output of every tool, warnings included. Real errors are
+# shown in both modes.
+VERBOSE="${VERBOSE:-0}"
+
+log() {
+  printf '==> %s\n' "$*"
+}
+
+# Run a command quietly unless VERBOSE=1: stdout is dropped and stderr is
+# shown only when the command fails.
+run_quiet() {
+  if [[ "$VERBOSE" == "1" ]]; then
+    "$@"
+    return
+  fi
+  local tmp_err rc=0
+  tmp_err="$(mktemp)"
+  "$@" >/dev/null 2>"$tmp_err" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    cat "$tmp_err" >&2
+  fi
+  rm -f "$tmp_err"
+  return "$rc"
+}
+
+# Like run_quiet, but for non-fatal steps whose failure the caller already
+# reports itself: stderr stays hidden unless VERBOSE=1.
+run_optional() {
+  if [[ "$VERBOSE" == "1" ]]; then
+    "$@"
+    return
+  fi
+  "$@" >/dev/null 2>&1
+}
+
+# hdiutil wrapper: like run_quiet, but also strips macOS deprecation
+# advisory notices from stderr, and passes stdout through for `attach`
+# (the caller parses the device node and mount point from it). In VERBOSE
+# mode everything is shown, including attach output (echoed to stderr so
+# the caller's stdout capture still parses).
+run_hdiutil() {
+  if [[ "$VERBOSE" == "1" ]]; then
+    if [[ "${1:-}" == "attach" ]]; then
+      local tmp_out rc=0
+      tmp_out="$(mktemp)"
+      hdiutil "$@" >"$tmp_out" || rc=$?
+      cat "$tmp_out" >&2
+      cat "$tmp_out"
+      rm -f "$tmp_out"
+      return "$rc"
+    fi
+    hdiutil "$@"
+    return
+  fi
+  local tmp_out tmp_err rc=0
+  tmp_out="$(mktemp)"
+  tmp_err="$(mktemp)"
+  hdiutil "$@" >"$tmp_out" 2>"$tmp_err" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    cat "$tmp_out" >&2
+    grep -Ev 'is deprecated|hdiutil: WARNING' "$tmp_err" >&2 || true
+  elif [[ "${1:-}" == "attach" ]]; then
+    cat "$tmp_out"
+  fi
+  rm -f "$tmp_out" "$tmp_err"
+  return "$rc"
+}
+
+file_size() {
+  # macOS stat first, GNU stat as fallback.
+  stat -f%z "$1" 2>/dev/null || stat -c%s "$1"
+}
+
+sha256_of() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  fi
+}
+
+# Log an artifact's path, size and SHA-256. Best-effort: reporting must
+# never fail an otherwise successful build.
+report_artifact() {
+  local label="$1" path="$2" size sha
+  size="$(file_size "$path" 2>/dev/null || true)"
+  sha="$(sha256_of "$path" 2>/dev/null || true)"
+  log "$label: $path (${size:-unknown} bytes${sha:+, sha256 $sha})"
+}
+
 version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
 dist_dir="dist"
 stage_root="target/dmg-stage"
@@ -15,7 +108,7 @@ MOUNTED_DEV=""
 CURRENT_RW_DMG=""
 cleanup_mount() {
   if [[ -n "${MOUNTED_DEV:-}" ]]; then
-    hdiutil detach "$MOUNTED_DEV" -force -quiet || true
+    run_hdiutil detach "$MOUNTED_DEV" -force || true
     MOUNTED_DEV=""
   fi
   if [[ -n "${CURRENT_RW_DMG:-}" ]]; then
@@ -25,28 +118,35 @@ cleanup_mount() {
 }
 trap cleanup_mount EXIT
 
-echo "Building Nuframe v${version} for macOS (arm64 + x86_64)..."
+log "Building Nuframe v${version} for macOS (arm64 + x86_64), DMGs in $dist_dir/ (VERBOSE=$VERBOSE; set VERBOSE=1 for full tool output)"
+log "Building aarch64-apple-darwin (arm64)..."
 cargo build --locked --release --target aarch64-apple-darwin
+report_artifact "arm64 binary" "target/aarch64-apple-darwin/release/nuframe-comic-optimizer"
+log "Building x86_64-apple-darwin (x86_64)..."
 cargo build --locked --release --target x86_64-apple-darwin
+report_artifact "x86_64 binary" "target/x86_64-apple-darwin/release/nuframe-comic-optimizer"
 
-lipo -create \
+log "Creating universal binary (arm64 + x86_64) with lipo..."
+run_quiet lipo -create \
   "target/aarch64-apple-darwin/release/nuframe-comic-optimizer" \
   "target/x86_64-apple-darwin/release/nuframe-comic-optimizer" \
   -output "$stage_root/nuframe-universal"
+report_artifact "universal binary" "$stage_root/nuframe-universal"
 
 # Build .icns from assets/icon.png
 if [[ -f "assets/icon.png" ]]; then
+  log "Building $icns_path from assets/icon.png..."
   iconset_dir="$stage_root/icon.iconset"
   mkdir -p "$iconset_dir"
   for sz in 16 32 128 256 512; do
-    sips -z "$sz" "$sz" "assets/icon.png" --out "$iconset_dir/icon_${sz}x${sz}.png" >/dev/null
+    run_quiet sips -z "$sz" "$sz" "assets/icon.png" --out "$iconset_dir/icon_${sz}x${sz}.png"
     dbl=$((sz * 2))
     if [[ "$sz" -lt 512 ]]; then
-      sips -z "$dbl" "$dbl" "assets/icon.png" --out "$iconset_dir/icon_${sz}x${sz}@2x.png" >/dev/null
+      run_quiet sips -z "$dbl" "$dbl" "assets/icon.png" --out "$iconset_dir/icon_${sz}x${sz}@2x.png"
     fi
   done
-  sips -z 1024 1024 "assets/icon.png" --out "$iconset_dir/icon_512x512@2x.png" >/dev/null
-  iconutil -c icns "$iconset_dir" -o "$icns_path"
+  run_quiet sips -z 1024 1024 "assets/icon.png" --out "$iconset_dir/icon_512x512@2x.png"
+  run_quiet iconutil -c icns "$iconset_dir" -o "$icns_path"
 fi
 
 package_dmg() {
@@ -55,6 +155,14 @@ package_dmg() {
   local stage_dir="$stage_root/$variant"
   local app="$stage_dir/Nuframe.app"
   local dmg="$dist_dir/Nuframe-${version}-${variant}.dmg"
+  local arch
+  case "$variant" in
+    universal) arch="arm64 + x86_64" ;;
+    apple-silicon) arch="arm64 (aarch64-apple-darwin)" ;;
+    intel) arch="x86_64 (x86_64-apple-darwin)" ;;
+    *) arch="$variant" ;;
+  esac
+  log "Packaging $variant DMG ($arch) from $src_bin -> $dmg"
 
   rm -rf "$stage_dir" "$dmg"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -202,7 +310,8 @@ package_dmg() {
 </dict></plist>
 EOF
 
-  codesign --force --deep --sign - "$app"
+  log "Signing $app (ad-hoc, codesign --sign -)..."
+  run_quiet codesign --force --deep --sign - "$app"
   ln -s /Applications "$stage_dir/Applications"
   mkdir -p "$stage_dir/.background"
   [[ -f "assets/dmg_background.png" ]] && cp "assets/dmg_background.png" "$stage_dir/.background/dmg_background.png"
@@ -213,9 +322,9 @@ EOF
 
   if [[ -f "assets/dmg_background.png" ]]; then
     CURRENT_RW_DMG="$rw_dmg"
-    hdiutil create -volname "Nuframe" -srcfolder "$stage_dir" -fs HFS+ -ov -format UDRW "$rw_dmg"
+    run_hdiutil create -volname "Nuframe" -srcfolder "$stage_dir" -fs HFS+ -ov -format UDRW "$rw_dmg"
     local attach_out
-    attach_out="$(hdiutil attach -readwrite -noverify -noautoopen "$rw_dmg")"
+    attach_out="$(run_hdiutil attach -readwrite -noverify -noautoopen "$rw_dmg")"
     MOUNTED_DEV="$(printf '%s\n' "$attach_out" | awk '/^\/dev\// {print $1; exit}')"
     mount_dir="$(printf '%s\n' "$attach_out" | awk -F'\t' '/\/Volumes\// {print $NF; exit}')"
     if [[ -n "$mount_dir" && -d "$mount_dir" ]]; then
@@ -224,7 +333,7 @@ EOF
       vol_name_as="${vol_name//\\/\\\\}"
       vol_name_as="${vol_name_as//\"/\\\"}"
       sleep 1
-      if ! osascript <<APPLESCRIPT
+      if ! run_optional osascript <<APPLESCRIPT
 tell application "Finder"
   tell disk "${vol_name_as}"
     open
@@ -253,18 +362,20 @@ APPLESCRIPT
       sync
     fi
     if [[ -n "$MOUNTED_DEV" ]]; then
-      hdiutil detach "$MOUNTED_DEV" -quiet || hdiutil detach "$MOUNTED_DEV" -force -quiet
+      run_hdiutil detach "$MOUNTED_DEV" || run_hdiutil detach "$MOUNTED_DEV" -force
       MOUNTED_DEV=""
     fi
-    hdiutil convert "$rw_dmg" -format UDZO -imagekey zlib-level=9 -ov -o "$dmg"
+    run_hdiutil convert "$rw_dmg" -format UDZO -imagekey zlib-level=9 -ov -o "$dmg"
     rm -f "$rw_dmg"
     CURRENT_RW_DMG=""
   else
-    hdiutil create -volname "Nuframe" -srcfolder "$stage_dir" -ov -format UDZO "$dmg"
+    run_hdiutil create -volname "Nuframe" -srcfolder "$stage_dir" -ov -format UDZO "$dmg"
   fi
-  echo "Created $dmg"
+  report_artifact "Created $variant DMG" "$dmg"
 }
 
 package_dmg "universal" "$stage_root/nuframe-universal"
 package_dmg "apple-silicon" "target/aarch64-apple-darwin/release/nuframe-comic-optimizer"
 package_dmg "intel" "target/x86_64-apple-darwin/release/nuframe-comic-optimizer"
+
+log "Done: universal, apple-silicon and intel DMGs are in $dist_dir/"
