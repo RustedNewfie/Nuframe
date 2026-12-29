@@ -88,39 +88,48 @@ impl AppIcons {
 }
 
 pub fn load_app_fonts(ctx: &egui::Context) {
+    // Exact Nufolio font registration (same bundled Bitter Pro + DejaVu
+    // files, same families/fallback order): Proportional and BitterBold
+    // contain only Bitter + DejaVu, and DejaVu leads Monospace. No
+    // text-style size overrides, matching Nufolio (egui defaults).
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
-        "BitterRegular".into(),
+        "eink_bitter_regular".into(),
         Arc::new(egui::FontData::from_static(include_bytes!(
             "../../assets/BitterPro-Regular.ttf"
         ))),
     );
     fonts.font_data.insert(
-        "BitterBold".into(),
+        "eink_bitter_bold".into(),
         Arc::new(egui::FontData::from_static(include_bytes!(
             "../../assets/BitterPro-Bold.ttf"
         ))),
     );
     fonts.font_data.insert(
-        "DejaVuFallback".into(),
+        "unicode".into(),
         Arc::new(egui::FontData::from_static(include_bytes!(
             "../../assets/DejaVuSans.ttf"
         ))),
     );
-    fonts
+    let prop = fonts
         .families
         .entry(egui::FontFamily::Proportional)
-        .or_default()
-        .splice(0..0, ["BitterRegular".into(), "DejaVuFallback".into()]);
-    fonts
+        .or_default();
+    prop.clear();
+    prop.push("eink_bitter_regular".into());
+    prop.push("unicode".into());
+    let bold = fonts
+        .families
+        .entry(egui::FontFamily::Name("BitterBold".into()))
+        .or_default();
+    bold.clear();
+    bold.push("eink_bitter_bold".into());
+    bold.push("unicode".into());
+    let mono = fonts
         .families
         .entry(egui::FontFamily::Monospace)
-        .or_default()
-        .push("DejaVuFallback".into());
-    fonts.families.insert(
-        egui::FontFamily::Name("BitterBold".into()),
-        vec!["BitterBold".into(), "DejaVuFallback".into()],
-    );
+        .or_default();
+    mono.insert(0, "unicode".into());
     ctx.set_fonts(fonts);
 }
 

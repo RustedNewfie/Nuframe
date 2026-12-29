@@ -34,6 +34,17 @@ fn forty_four_unique_languages_match_nuflow_set() {
         assert!(!lang.batch_drop_ignored().is_empty());
         assert!(!lang.batch_unsupported_drop().is_empty());
         assert!(!lang.label_companion_apps().is_empty());
+        assert!(
+            tr.about_title.contains("Nuframe - Comic Optimizer"),
+            "about_title missing full app name for {:?}: {}",
+            lang,
+            tr.about_title
+        );
+        assert_ne!(
+            tr.label_email, "Email:",
+            "unhyphenated E-mail for {:?}",
+            lang
+        );
         assert!(!lang.status_settings_reset().is_empty());
         assert!(!lang.btn_copy_log().is_empty());
         assert!(!lang.btn_copied().is_empty());
@@ -77,6 +88,8 @@ fn forty_four_unique_languages_match_nuflow_set() {
             ("btn_convert", tr.btn_convert),
             ("btn_settings", tr.btn_settings),
             ("btn_about", tr.btn_about),
+            ("about_title", tr.about_title),
+            ("about_desc", tr.about_desc),
             ("btn_close", tr.btn_close),
             ("drop_prompt", tr.drop_prompt),
             ("tooltip_add_comics", tr.tooltip_add_comics),
