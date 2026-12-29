@@ -47,7 +47,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
 - **Custom Newfoundland Dog Icon & Native Integration:**
   - 512×512 monochrome line-art icon depicting a fluffy Newfoundland dog with its paws on a stack of comics (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
   - Native macOS menu bar via `muda` (app menu with `About`, `Settings…`, and Quit, plus **File → Add comics…**).
-  - Nuflow-style About dialog with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, `Lucide Icons (ISC)`, and `Made with ♥ by RustedNewfie`.
+  - Nufolio-style About dialog (560pt, full "About Nuframe - Comic Optimizer" title, version with MIT License, localized description, companion-app links to Nuflow/Nufolio) with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, `Lucide Icons (ISC)`, and `Made with ♥ by RustedNewfie`; font registration and web-preview typography match Nufolio exactly (Bitter Pro + DejaVu).
 
 ## Archive and image handling
 
@@ -125,7 +125,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **116 standalone integration tests** across 10 per-module files in `tests/` (2 marked `#[ignore]`), plus unit tests in `src/imaging.rs` and (macOS-only) `src/macos_open.rs`, **28 web-preview tests**, and a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
+The codebase includes **115 standalone integration tests** across 10 per-module files in `tests/` (2 marked `#[ignore]`), plus unit tests in `src/imaging.rs` and (macOS-only) `src/macos_open.rs`, **28 web-preview tests**, and a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
 
 - `tests/archive_tests.rs` (25 tests): OS junk detection, junk scrubbing + nested-folder flattening without collisions, case-insensitive unique root naming, non-destructive output paths, `persist_noclobber` refusal & sequential suffixes, `copy_file_noclobber` error cleanup & existing-file preservation, trailing separator helper, isolated `bsdtar` fallback on `unrar` failure (Unix), path traversal & ZIP decompression size limits, Unix symlink rejection, directory depth cap, `enforce_listing_limits_filtered` validation, `prepare_rar_staging_entries` sanitization + file/dir collision rejection, truncated RAR listing rejection, `parse_bsdtar_listing` UTF-8/space guards, missing-file `Open` error context, trailing-space preservation in `unrar` listings, and refusal of empty/unsized `bsdtar` listings without extracting.
 - `tests/imaging_tests.rs` (13 tests): 4-level E-Ink grayscale quantization preserving alpha, resize leaving smaller images untouched, JPEG compositing transparency onto white, corrupt animated GIF warning suppression, WebP quality clamping, non-finite quality sanitization, truncated WebP `VP8X` rejection, self-looping TIFF IFD termination, and Luma8 WebP encoding with exact integer JPEG alpha math.

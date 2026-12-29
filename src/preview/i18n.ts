@@ -218,7 +218,7 @@ const EN: UITranslations = {
   heading_options: 'Optimization options',
   heading_console: 'Console',
   heading_preview_sample: '4-level E-Ink grayscale preview',
-  about_title: 'About Nuframe',
+  about_title: 'About Nuframe - Comic Optimizer',
   settings_title: 'Settings',
   settings_dims_heading: 'Default max dimensions',
   settings_dims_desc: 'Proportional cap (smaller images stay untouched). Bounds: 240–4,320 px × 320–7,680 px.',
@@ -231,7 +231,7 @@ const EN: UITranslations = {
   theme_dark_label: 'Inverted (Dark)',
   label_version: 'Version',
   label_website: 'Website:',
-  label_email: 'Email:',
+  label_email: 'E-mail:',
   label_icons_credit: 'Icons:',
   label_companion_apps: 'Companion apps:',
   label_made_with: 'Made with ♥ by RustedNewfie',
@@ -311,7 +311,7 @@ const EN: UITranslations = {
   empty_filter_files: 'No matching files found.',
   btn_clear_filter: 'Clear filter',
   about_description:
-    'Native macOS, Windows & Linux Rust GUI (eframe/egui) for CBZ, CBR, CB7 (7z), and CBT (tar) archives with Bitter Pro typography, 44 languages, JPEG/WebP/PNG conversion, root flattening, OS junk scrubbing, and 4-level E-Ink grayscale.',
+    "Comic archive optimizer for CBZ, CBR, CB7 and CBT files, converting pages to JPEG, WebP or PNG.",
 };
 
 const OVERRIDES: Record<string, Partial<UITranslations>> = {
