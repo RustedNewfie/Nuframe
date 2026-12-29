@@ -20,6 +20,16 @@ fn forty_four_unique_languages_match_nuflow_set() {
             "missing heart: {:?}",
             lang
         );
+        assert!(
+            tr.about_star_text.contains("Nuframe") && tr.about_star_text.contains("GitHub"),
+            "star text missing Nuframe/GitHub: {:?}",
+            lang
+        );
+        assert!(
+            tr.btn_star_github.contains("Nuframe") && tr.btn_star_github.contains("GitHub"),
+            "star button missing Nuframe/GitHub: {:?}",
+            lang
+        );
         assert!(!lang.theme_light_label().is_empty());
         assert!(!lang.theme_dark_label().is_empty());
         assert!(!lang.appearance_heading().is_empty());
