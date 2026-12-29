@@ -87,11 +87,11 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
     >
       <div
         ref={panelRef}
-        className={`border-[1.5px] max-w-md w-full max-h-[calc(100vh-2rem)] overflow-y-auto rounded-none font-eink ${t.frameClass}`}
+        className={`border-[1.5px] max-w-[560px] w-full max-h-[calc(100vh-2rem)] overflow-y-auto rounded-none font-eink ${t.frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={`px-5 py-3.5 border-b flex items-center justify-between ${t.dividerClass}`}>
-          <h2 id="nuframe-about-title" className="text-sm font-bold tracking-tight">
+          <h2 id="nuframe-about-title" className="text-base font-bold tracking-tight whitespace-nowrap">
             {tr.about_title}
           </h2>
           <button
@@ -99,13 +99,13 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
             type="button"
             onClick={onClose}
             aria-label={tr.btn_close}
-            className={`p-1.5 min-w-[28px] min-h-[28px] flex items-center justify-center border rounded-none transition-colors cursor-pointer ${t.secondaryBtn}`}
+            className={`min-w-[32px] min-h-[32px] flex items-center justify-center border rounded-none transition-colors cursor-pointer ${t.secondaryBtn}`}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-5">
           <div className="flex items-start gap-4">
             <img
               src="/icon.png"
@@ -114,18 +114,18 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
               className={`w-16 h-16 border object-contain bg-white shrink-0 ${t.panelBorder}`}
             />
             <div>
-              <h3 className="text-sm font-bold">{tr.hero_title}</h3>
+              <h3 className="text-base font-bold leading-snug whitespace-nowrap">{tr.hero_title}</h3>
               <p className={`text-xs font-mono tabular-nums mt-0.5 ${t.mutedClass}`}>
                 {tr.label_version} {APP_VERSION} (MIT License)
               </p>
-              <p className={`text-xs mt-1.5 leading-relaxed ${t.mutedClass}`}>
+              <p className={`text-xs mt-2 leading-relaxed ${t.mutedClass}`}>
                 {tr.about_description}
               </p>
             </div>
           </div>
 
-          <div className={`pt-3 border-t space-y-2 text-xs ${t.dividerClass}`}>
-            <div className="flex items-center justify-between gap-4">
+          <div className={`pt-4 border-t space-y-2.5 text-xs ${t.dividerClass}`}>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span className="font-bold">{tr.label_website}</span>
               <a
                 href="https://RustedNewfie.github.io"
@@ -134,20 +134,20 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
                 className="inline-flex items-center gap-1 hover:underline eink-focus"
               >
                 <span>RustedNewfie.github.io</span>
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               </a>
             </div>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span className="font-bold">{tr.label_email}</span>
               <a
                 href="mailto:RustedNewfie@iCloud.com"
                 className="inline-flex items-center gap-1 hover:underline eink-focus"
               >
                 <span>RustedNewfie@iCloud.com</span>
-                <Mail className="w-3 h-3" />
+                <Mail className="w-3.5 h-3.5 shrink-0" />
               </a>
             </div>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span className="font-bold">{tr.label_icons_credit}</span>
               <a
                 href="https://lucide.dev"
@@ -156,10 +156,10 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
                 className="inline-flex items-center gap-1 hover:underline eink-focus"
               >
                 <span>Lucide Icons (ISC)</span>
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               </a>
             </div>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span className="font-bold">{tr.label_companion_apps}</span>
               <span className="inline-flex items-center gap-2">
                 <a
@@ -183,7 +183,7 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
             </div>
           </div>
 
-          <div className={`pt-3 border-t space-y-2.5 ${t.dividerClass}`}>
+          <div className={`pt-4 border-t space-y-2.5 ${t.dividerClass}`}>
             <p className={`text-xs leading-relaxed ${t.mutedClass}`}>{tr.about_star_text}</p>
             <a
               href="https://github.com/RustedNewfie/Nuframe"
@@ -196,12 +196,12 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
             </a>
           </div>
 
-          <div className={`pt-3 border-t flex items-center justify-between ${t.dividerClass}`}>
+          <div className={`pt-4 border-t flex items-center justify-between gap-4 ${t.dividerClass}`}>
             <p className={`text-xs ${t.mutedClass}`}>{renderMadeWith(tr.label_made_with)}</p>
             <button
               type="button"
               onClick={onClose}
-              className={`px-4 py-1.5 text-xs font-bold border rounded-none transition-colors cursor-pointer whitespace-nowrap shrink-0 ${t.primaryBtn}`}
+              className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none transition-colors cursor-pointer whitespace-nowrap shrink-0 ${t.primaryBtn}`}
             >
               {tr.btn_close}
             </button>

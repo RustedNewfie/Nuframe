@@ -1,8 +1,10 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Exact Nufolio typography: same BitterPro files, family name, base
+   size/line-height, mono stack, and .font-eink/.font-eink-bold. */
 @font-face {
-  font-family: "Bitter Pro";
+  font-family: "BitterPro";
   src: url("/fonts/BitterPro-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
@@ -10,7 +12,7 @@
 }
 
 @font-face {
-  font-family: "Bitter Pro";
+  font-family: "BitterPro";
   src: url("/fonts/BitterPro-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
@@ -18,32 +20,36 @@
 }
 
 @layer base {
-  html,
   body {
-    font-family:
-      "Bitter Pro",
-      "DejaVu Sans",
-      "Noto Serif",
-      "Noto Sans Armenian",
-      "Noto Sans Georgian",
-      Georgia,
-      "Times New Roman",
-      serif;
+    font-family: "BitterPro", Georgia, serif;
+    font-size: 16px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  .dark body {
+    letter-spacing: 0.01em;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+  }
+
+  .font-eink {
+    font-family: "BitterPro", Georgia, serif;
+  }
+
+  .font-eink-bold {
+    font-family: "BitterPro", Georgia, serif;
+    font-weight: 700;
   }
 }
 
-.font-eink {
-  font-family:
-    "Bitter Pro",
-    "DejaVu Sans",
-    "Noto Serif",
-    "Noto Sans Armenian",
-    "Noto Sans Georgian",
-    Georgia,
-    "Times New Roman",
-    serif;
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Monochrome crisp range slider matching egui E-Ink styling */
