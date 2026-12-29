@@ -35,7 +35,7 @@ RAR pre-list caps (`unrar lt`/`bsdtar -t -v -f` parsed by `parse_unrar_listing`/
 - **Typography**: `BitterPro-Regular.ttf`, `BitterPro-Bold.ttf`, `DejaVuSans.ttf` fallback, monospace for console logs, sizes, and source code.
 - **Icons**: Lucide monochrome icons (`assets/icons/`, ISC licensed) and 512×512 woodcut Newfoundland dog compressing comic books (`assets/icon.png` / `assets/icon.ico`).
 - **About heart**: `#DC2626`.
-- **About star request**: localized `about_star_text` + `btn_star_github` (×44, desktop + preview) under "Made with ♥"; button opens https://github.com/RustedNewfie/Nuframe (`ctx.open_url` native, primary-button link in preview).
+- **About star request**: localized `about_star_text` + `btn_star_github` (×44, desktop + preview) in a boxed E-Ink card (`eink_card_frame`, primary star button) above "Made with ♥"; button opens https://github.com/RustedNewfie/Nuframe (`ctx.open_url` native, primary-button link in preview).
 
 ## Release & Verification Commands
 
