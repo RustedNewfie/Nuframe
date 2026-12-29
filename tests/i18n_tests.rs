@@ -41,7 +41,6 @@ fn forty_four_unique_languages_match_nuflow_set() {
         assert!(!lang.label_lossless().is_empty());
         assert!(!lang.batch_duplicate_drop().is_empty());
         assert!(!lang.batch_drop_modal_blocked().is_empty());
-        assert!(!lang.label_lang_filter().is_empty());
         assert!(
             lang.batch_unsupported_drop().contains("{count}"),
             "missing {{count}} placeholder for {:?}",

@@ -82,7 +82,7 @@ Embedded ICC color profiles are not preserved: page pixels are treated as sRGB a
 
 Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; native macOS menus update immediately when you change language) to save your preferences atomically to `settings.cfg` (if validation or saving fails, live settings remain unchanged and the error is shown inline; **Reset defaults** restores default dimensions, language, and theme):
 - **Default max dimensions** (width `240–4,320 px`, height `320–7,680 px`)
-- **App language** (all 44 languages fully localized with live tooltips; use the filter field above the picker to narrow the list by ISO code or native name)
+- **App language** (all 44 languages fully localized with live tooltips; painted vector flags in the picker)
 - **Appearance theme**: **Paper (Light)** or **Inverted (Dark)**
 
 ## 7. Troubleshooting & Known Limitations

@@ -463,15 +463,6 @@ fn panel_heights_clamp_cleanly_across_window_sizes() {
 }
 
 #[test]
-fn language_filter_matches_code_and_native_name() {
-    use nuframe_comic_optimizer::app::dialogs::language_matches_filter;
-    assert!(language_matches_filter(Language::Uk, ""));
-    assert!(language_matches_filter(Language::Uk, "UK"));
-    assert!(language_matches_filter(Language::Es, "español"));
-    assert!(!language_matches_filter(Language::En, "zzz"));
-}
-
-#[test]
 fn remove_queue_item_supports_single_step_undo_and_initial_item_progress() {
     use nuframe_comic_optimizer::app::{apply_monotonic_page_progress, NuframeApp};
     let dir = tempfile::TempDir::new().unwrap();

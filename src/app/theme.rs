@@ -291,6 +291,7 @@ pub fn eink_visuals(theme: AppTheme) -> egui::Visuals {
     visuals.window_shadow = egui::Shadow::NONE;
     visuals.popup_shadow = egui::Shadow::NONE;
     visuals.widgets.noninteractive.bg_fill = bg;
+    visuals.widgets.noninteractive.weak_bg_fill = bg;
     visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, ink);
     visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, ink);
     visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::ZERO;
@@ -300,13 +301,25 @@ pub fn eink_visuals(theme: AppTheme) -> egui::Visuals {
     visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, ink);
     visuals.widgets.inactive.corner_radius = egui::CornerRadius::ZERO;
     visuals.widgets.hovered.bg_fill = hover_bg;
+    visuals.widgets.hovered.weak_bg_fill = hover_bg;
     visuals.widgets.hovered.bg_stroke = egui::Stroke::new(2.0_f32, ink);
     visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.5_f32, ink);
     visuals.widgets.hovered.corner_radius = egui::CornerRadius::ZERO;
     visuals.widgets.active.bg_fill = hover_bg;
+    visuals.widgets.active.weak_bg_fill = hover_bg;
     visuals.widgets.active.bg_stroke = egui::Stroke::new(2.0_f32, ink);
     visuals.widgets.active.fg_stroke = egui::Stroke::new(1.5_f32, ink);
     visuals.widgets.active.corner_radius = egui::CornerRadius::ZERO;
+    // Window title bars use the `open` widget state; without this they
+    // fall back to egui's default gray instead of the E-Ink background
+    // (matches Nuflow/Nufolio).
+    visuals.widgets.open.bg_fill = bg;
+    visuals.widgets.open.weak_bg_fill = bg;
+    visuals.widgets.open.bg_stroke = egui::Stroke::new(1.5_f32, ink);
+    visuals.widgets.open.fg_stroke = egui::Stroke::new(1.0_f32, ink);
+    visuals.widgets.open.corner_radius = egui::CornerRadius::ZERO;
+    visuals.widgets.open.expansion = 0.0;
+
     visuals.selection.bg_fill = ink;
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, bg);
     visuals.extreme_bg_color = bg;

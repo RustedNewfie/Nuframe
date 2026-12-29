@@ -1,7 +1,7 @@
 use crate::{
     app::{
         console::{log_line_color, LogKind},
-        flags::paint_flag_icon,
+        flags::{paint_flag_icon, paint_flag_icon_static},
         theme::{draw_icon, eink_visuals, primary_icon_button},
         NuframeApp,
     },
@@ -196,17 +196,9 @@ impl NuframeApp {
                     });
                     ui.label(tr.settings_lang_desc);
                     ui.horizontal(|ui| {
-                        let filter_lbl = ui.small(self.lang.label_lang_filter()).id;
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.settings_lang_filter)
-                                .desired_width(110.0),
-                        )
-                        .labelled_by(filter_lbl)
-                        .on_hover_text(self.lang.label_lang_filter());
-                    });
-                    ui.horizontal(|ui| {
                         let lang_label = ui.label(tr.label_app_language).id;
-                        paint_flag_icon(ui, self.settings_lang);
+                        paint_flag_icon_static(ui, self.settings_lang)
+                            .on_hover_text(self.settings_lang.native_name());
                         egui::ComboBox::from_id_salt("nuframe_lang_combo")
                             .width(210.0)
                             .height(260.0)
@@ -220,63 +212,36 @@ impl NuframeApp {
                                 ui.with_layout(
                                     egui::Layout::top_down_justified(egui::Align::LEFT),
                                     |ui| {
-                                        let mut shown = 0usize;
                                         for candidate in i18n::Language::ALL {
-                                            if !language_matches_filter(
-                                                candidate,
-                                                &self.settings_lang_filter,
-                                            ) {
-                                                continue;
-                                            }
-                                            shown += 1;
                                             let selected = self.settings_lang == candidate;
-                                            let mut job = egui::text::LayoutJob::default();
-                                            let fg = if selected {
-                                                ui.visuals().selection.stroke.color
-                                            } else {
-                                                ui.visuals().text_color()
-                                            };
-                                            job.append(
-                                                &format!(
-                                                    "[{}] ",
-                                                    candidate.code().to_ascii_uppercase()
-                                                ),
-                                                0.0,
-                                                egui::TextFormat {
-                                                    font_id: egui::FontId::new(
-                                                        10.0,
-                                                        egui::FontFamily::Monospace,
-                                                    ),
-                                                    color: fg,
-                                                    ..Default::default()
-                                                },
-                                            );
-                                            job.append(
-                                                candidate.native_name(),
-                                                0.0,
-                                                egui::TextFormat {
-                                                    font_id: egui::FontId::new(
-                                                        12.5,
-                                                        egui::FontFamily::Proportional,
-                                                    ),
-                                                    color: fg,
-                                                    ..Default::default()
-                                                },
-                                            );
-                                            // Single selectable row avoids duplicate AccessKit/click nodes.
-                                            if ui
-                                                .add_sized(
-                                                    [row_width, ui.spacing().interact_size.y],
-                                                    egui::Button::selectable(selected, job),
-                                                )
-                                                .clicked()
-                                            {
+                                            let clicked = ui
+                                                .horizontal(|ui| {
+                                                    ui.set_min_width(row_width);
+                                                    let flag_clicked =
+                                                        paint_flag_icon(ui, candidate).clicked();
+                                                    let label_width = (row_width
+                                                        - 18.0
+                                                        - ui.spacing().item_spacing.x)
+                                                        .max(0.0);
+                                                    let label_clicked = ui
+                                                        .add_sized(
+                                                            [
+                                                                label_width,
+                                                                ui.spacing().interact_size.y,
+                                                            ],
+                                                            egui::Button::selectable(
+                                                                selected,
+                                                                candidate.native_name(),
+                                                            ),
+                                                        )
+                                                        .clicked();
+                                                    flag_clicked || label_clicked
+                                                })
+                                                .inner;
+                                            if clicked {
                                                 self.settings_lang = candidate;
                                                 self.settings_status = None;
                                             }
-                                        }
-                                        if shown == 0 {
-                                            ui.small("—");
                                         }
                                     },
                                 );
@@ -372,7 +337,6 @@ impl NuframeApp {
                             self.settings_height = types::DEFAULT_MAX_HEIGHT.to_string();
                             self.settings_lang = i18n::Language::En;
                             self.settings_theme = types::AppTheme::Light;
-                            self.settings_lang_filter.clear();
                             self.settings_status =
                                 Some((true, i18n::Language::En.status_settings_reset().into()));
                         }
@@ -385,22 +349,10 @@ impl NuframeApp {
                 });
             });
         self.show_settings = open && !close_clicked && !escape_pressed;
-        if !self.show_settings {
-            self.settings_lang_filter.clear();
-            if !self.show_about {
-                self.modal_drop_notice = None;
-            }
+        if !self.show_settings && !self.show_about {
+            self.modal_drop_notice = None;
         }
     }
-}
-
-/// Filter languages by ISO code or native name (case-insensitive).
-pub fn language_matches_filter(lang: i18n::Language, query: &str) -> bool {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return true;
-    }
-    lang.code().to_lowercase().contains(&q) || lang.native_name().to_lowercase().contains(&q)
 }
 
 /// Determine per-field invalid flags from a dimension validation result.

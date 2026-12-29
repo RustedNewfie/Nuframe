@@ -51,7 +51,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Sin pérdida",
             batch_duplicate_drop: "Se omitieron {count} duplicado(s).",
             batch_drop_modal_blocked: "Cierra el diálogo abierto antes de soltar archivos.",
-            label_lang_filter: "Filtrar",
         },
         Language::Fr => LocaleExtras {
             theme_light_label: "Papier (Clair)",
@@ -100,7 +99,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Sans perte",
             batch_duplicate_drop: "{count} doublon(s) ignoré(s).",
             batch_drop_modal_blocked: "Fermez la boîte de dialogue ouverte avant de déposer des fichiers.",
-            label_lang_filter: "Filtrer",
         },
         Language::Pt => LocaleExtras {
             theme_light_label: "Papel (Claro)",
@@ -149,7 +147,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Sem perdas",
             batch_duplicate_drop: "{count} duplicado(s) ignorado(s).",
             batch_drop_modal_blocked: "Feche a janela aberta antes de largar ficheiros.",
-            label_lang_filter: "Filtrar",
         },
         Language::De => LocaleExtras {
             theme_light_label: "Papier (Hell)",
@@ -198,7 +195,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Verlustfrei",
             batch_duplicate_drop: "{count} Duplikat(e) übersprungen.",
             batch_drop_modal_blocked: "Schließen Sie den offenen Dialog, bevor Sie Dateien ablegen.",
-            label_lang_filter: "Filtern",
         },
         Language::Tr => LocaleExtras {
             theme_light_label: "Kağıt (Açık)",
@@ -246,7 +242,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Kayıpsız",
             batch_duplicate_drop: "{count} yinelenen dosya atlandı.",
             batch_drop_modal_blocked: "Dosyaları bırakmadan önce açık pencereyi kapatın.",
-            label_lang_filter: "Filtre",
         },
         Language::Pl => LocaleExtras {
             theme_light_label: "Papier (Jasny)",
@@ -294,7 +289,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Bezstratnie",
             batch_duplicate_drop: "Pominięto {count} duplikat(y).",
             batch_drop_modal_blocked: "Zamknij otwarte okno przed upuszczeniem plików.",
-            label_lang_filter: "Filtruj",
         },
         Language::Cs => LocaleExtras {
             theme_light_label: "Papír (Světlý)",
@@ -343,7 +337,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Bezztrátově",
             batch_duplicate_drop: "Přeskočeno {count} duplicit.",
             batch_drop_modal_blocked: "Před přetažením souborů zavřete otevřený dialog.",
-            label_lang_filter: "Filtrovat",
         },
         Language::Sv => LocaleExtras {
             theme_light_label: "Papper (Ljus)",
@@ -391,7 +384,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Förlustfri",
             batch_duplicate_drop: "{count} dubblett(er) hoppades över.",
             batch_drop_modal_blocked: "Stäng den öppna dialogrutan innan du släpper filer.",
-            label_lang_filter: "Filtrera",
         },
         Language::Fi => LocaleExtras {
             theme_light_label: "Paperi (Vaalea)",
@@ -440,7 +432,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Häviötön",
             batch_duplicate_drop: "Ohitettiin {count} kaksoiskappaletta.",
             batch_drop_modal_blocked: "Sulje avoin valintaikkuna ennen tiedostojen pudottamista.",
-            label_lang_filter: "Suodata",
         },
         Language::Nb => LocaleExtras {
             theme_light_label: "Papir (Lys)",
@@ -488,7 +479,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Tapsfri",
             batch_duplicate_drop: "{count} duplikat(er) hoppet over.",
             batch_drop_modal_blocked: "Lukk den åpne dialogen før du slipper filer.",
-            label_lang_filter: "Filtrer",
         },
         Language::Da => LocaleExtras {
             theme_light_label: "Papir (Lys)",
@@ -536,7 +526,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Tabsfri",
             batch_duplicate_drop: "{count} duplikat(er) sprunget over.",
             batch_drop_modal_blocked: "Luk den åbne dialog, før du slipper filer.",
-            label_lang_filter: "Filtrer",
         },
         Language::Sk => LocaleExtras {
             theme_light_label: "Papier (Svetlý)",
@@ -585,7 +574,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Bezstratovo",
             batch_duplicate_drop: "Preskočených {count} duplikátov.",
             batch_drop_modal_blocked: "Pred presunutím súborov zatvorte otvorené okno.",
-            label_lang_filter: "Filtrovať",
         },
         Language::Sl => LocaleExtras {
             theme_light_label: "Papir (Svetel)",
@@ -633,7 +621,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Brez izgub",
             batch_duplicate_drop: "Preskočenih {count} dvojnikov.",
             batch_drop_modal_blocked: "Pred spuščanjem datotek zaprite odprto okno.",
-            label_lang_filter: "Filtriraj",
         },
         Language::Hr => LocaleExtras {
             theme_light_label: "Papir (Svijetli)",
@@ -681,7 +668,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Bez gubitaka",
             batch_duplicate_drop: "Preskočeno {count} duplikata.",
             batch_drop_modal_blocked: "Zatvorite otvoreni dijalog prije ispuštanja datoteka.",
-            label_lang_filter: "Filtriraj",
         },
         Language::It => LocaleExtras {
             theme_light_label: "Carta (Chiaro)",
@@ -730,7 +716,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Senza perdita",
             batch_duplicate_drop: "Saltati {count} duplicati.",
             batch_drop_modal_blocked: "Chiudi la finestra aperta prima di trascinare file.",
-            label_lang_filter: "Filtra",
         },
         Language::Nl => LocaleExtras {
             theme_light_label: "Papier (Licht)",
@@ -778,7 +763,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Verliesvrij",
             batch_duplicate_drop: "{count} duplicaat/duplicaten overgeslagen.",
             batch_drop_modal_blocked: "Sluit het geopende venster voordat u bestanden neerzet.",
-            label_lang_filter: "Filteren",
         },
         Language::Hu => LocaleExtras {
             theme_light_label: "Papír (Világos)",
@@ -826,7 +810,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Veszteségmentes",
             batch_duplicate_drop: "Kihagyva {count} duplikátum.",
             batch_drop_modal_blocked: "Fájlok ejtése előtt zárja be a nyitott ablakot.",
-            label_lang_filter: "Szűrés",
         },
         Language::Ro => LocaleExtras {
             theme_light_label: "Hârtie (Deschis)",
@@ -874,7 +857,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Fără pierderi",
             batch_duplicate_drop: "S-au omis {count} duplicate.",
             batch_drop_modal_blocked: "Închide fereastra deschisă înainte de a plasa fișiere.",
-            label_lang_filter: "Filtrează",
         },
         Language::Lt => LocaleExtras {
             theme_light_label: "Popierius (Šviesi)",
@@ -923,7 +905,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Be nuostolių",
             batch_duplicate_drop: "Praleista {count} dublikatų.",
             batch_drop_modal_blocked: "Prieš įmesdami failus uždarykite atidarytą langą.",
-            label_lang_filter: "Filtruoti",
         },
         Language::Lv => LocaleExtras {
             theme_light_label: "Papīrs (Gaišs)",
@@ -971,7 +952,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Bezzudumu",
             batch_duplicate_drop: "Izlaisti {count} dublikāti.",
             batch_drop_modal_blocked: "Pirms failu nomešanas aizveriet atvērto logu.",
-            label_lang_filter: "Filtrēt",
         },
         Language::Et => LocaleExtras {
             theme_light_label: "Paber (Hele)",
@@ -1019,7 +999,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Kadudeta",
             batch_duplicate_drop: "Jäeti vahele {count} duplikaati.",
             batch_drop_modal_blocked: "Enne failide lohistamist sulge avatud dialoog.",
-            label_lang_filter: "Filtreeri",
         },
         Language::Is => LocaleExtras {
             theme_light_label: "Pappír (Ljóst)",
@@ -1067,7 +1046,6 @@ pub(crate) fn extras(lang: Language) -> Option<LocaleExtras> {
             label_lossless: "Taplaust",
             batch_duplicate_drop: "Sleppt {count} tvítekningu(m).",
             batch_drop_modal_blocked: "Lokaðu opnum glugga áður en þú sleppir skrám.",
-            label_lang_filter: "Sía",
         },
         _ => return None,
     })
