@@ -76,26 +76,37 @@ impl NuframeApp {
         let mut open = self.show_about;
         let mut close_clicked = false;
         let escape_pressed = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        egui::Window::new(tr.btn_about)
+        egui::Window::new(tr.about_title)
             .collapsible(false)
             .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.set_min_width(320.0);
+                // 560pt, consistent across the companion apps, so the
+                // longest About heading/title fits on one line.
+                ui.set_min_width(560.0);
+                ui.set_max_width(560.0);
                 ui.horizontal(|ui| {
                     if let Some(tex) = &self.app_icon_texture {
-                        ui.add(egui::Image::from_texture(egui::load::SizedTexture::new(
-                            tex.id(),
-                            egui::vec2(36.0, 36.0),
-                        )));
+                        ui.add(
+                            egui::Image::from_texture(egui::load::SizedTexture::new(
+                                tex.id(),
+                                egui::vec2(40.0, 40.0),
+                            ))
+                            .fit_to_exact_size(egui::vec2(40.0, 40.0)),
+                        );
                     }
-                    ui.heading(tr.app_title);
+                    ui.vertical(|ui| {
+                        ui.heading(tr.app_title);
+                        ui.small(format!(
+                            "{} {} (MIT License)",
+                            tr.label_version,
+                            env!("CARGO_PKG_VERSION")
+                        ));
+                    });
                 });
-                ui.label(format!(
-                    "{} {}",
-                    tr.label_version,
-                    env!("CARGO_PKG_VERSION")
-                ));
+                ui.add_space(4.0);
+                ui.label(tr.about_desc);
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.label(tr.label_website);
@@ -106,16 +117,16 @@ impl NuframeApp {
                     ui.hyperlink_to("RustedNewfie@iCloud.com", "mailto:RustedNewfie@iCloud.com");
                 });
                 ui.horizontal(|ui| {
-                    ui.small(tr.label_icons_credit);
+                    ui.label(tr.label_icons_credit);
                     ui.hyperlink_to("Lucide Icons (ISC)", "https://lucide.dev");
                 });
                 ui.horizontal(|ui| {
-                    ui.small(self.lang.label_companion_apps());
+                    ui.label(self.lang.label_companion_apps());
                     ui.hyperlink_to("Nuflow", "https://github.com/RustedNewfie/Nuflow");
-                    ui.small("·");
+                    ui.label("·");
                     ui.hyperlink_to("Nufolio", "https://github.com/RustedNewfie/Nufolio");
                 });
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 let body_font = ui
                     .style()
                     .text_styles
