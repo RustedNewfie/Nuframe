@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - Bumped version to 0.2.0 across Cargo/package manifests, lockfiles, installer metadata, documentation, web preview, and `assets/dmg_background.png`. Supersedes the unreleased 0.1.0 below, whose changes ship as part of 0.2.0.
+- **Hybrid build logging in `scripts/build-universal.sh`** (unified across the Nu* companions): the macOS DMG build now always prints architecture, ad-hoc signing, and each binary/DMG path with its size and SHA-256, while suppressing `hdiutil` deprecation warnings and other tool chatter (`codesign`, `sips`, `iconutil`, `lipo`, Finder layout). Real errors are still shown; set `VERBOSE=1` to see the full output of every tool, warnings included. Build behavior and artifacts are unchanged.
 
 ## [0.1.0] - Unreleased
 

@@ -44,7 +44,7 @@ RAR pre-list caps (`unrar lt`/`bsdtar -t -v -f` parsed by `parse_unrar_listing`/
 - `NUFRAME_CORPUS_DIR=/path/to/comics cargo test --locked --test corpus_tests -- --ignored --nocapture` (optional real-world comic corpus runner; `tests/corpus/` includes 5 `.cbz` + 1 ZIP-backed `.cbr` CC0 fixtures documented in `tests/corpus/CORPUS.md` and `tests/corpus/LICENSE-CORPUS.md`)
 - `cargo clippy --locked --all-targets -- -D warnings`
 - `bash scripts/check-version-sync.sh` (requires both `Cargo.lock` and `package-lock.json`)
-- `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`; scales `icon_512x512@2x.png` to `1024×1024` and writes Finder `.DS_Store` layout with `assets/dmg_background.png` when Finder is available)
+- `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`; scales `icon_512x512@2x.png` to `1024×1024` and writes Finder `.DS_Store` layout with `assets/dmg_background.png` when Finder is available; hybrid logging unified across the Nu* companions — always prints architecture, ad-hoc signing, and binary/DMG paths with sizes and SHA-256, suppresses `hdiutil` deprecation warnings and tool chatter unless `VERBOSE=1`, real errors always shown)
 - `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`, pins `appimagetool 1.9.1` with SHA-256 verification)
 - `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`; pass `-RequireInstaller` to fail if `ISCC.exe` is missing)
 - `assets/dmg_background.png` (`660×440`) matches Nuflow's DMG style and shows `v0.2.0` in the header; regenerate on every version bump.
