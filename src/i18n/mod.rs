@@ -99,7 +99,6 @@ pub struct LocaleExtras {
     pub label_lossless: &'static str,
     pub batch_duplicate_drop: &'static str,
     pub batch_drop_modal_blocked: &'static str,
-    pub label_lang_filter: &'static str,
 }
 
 impl LocaleExtras {
@@ -152,7 +151,6 @@ impl LocaleExtras {
             label_lossless: "Lossless",
             batch_duplicate_drop: "{count} duplicate(s) skipped.",
             batch_drop_modal_blocked: "Close the open dialog before dropping files.",
-            label_lang_filter: "Filter",
         }
     }
 }
@@ -412,10 +410,6 @@ impl Language {
 
     pub fn batch_drop_modal_blocked(self) -> &'static str {
         self.extras().batch_drop_modal_blocked
-    }
-
-    pub fn label_lang_filter(self) -> &'static str {
-        self.extras().label_lang_filter
     }
 
     pub fn tr(self) -> Translations {

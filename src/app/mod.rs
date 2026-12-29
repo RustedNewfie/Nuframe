@@ -92,7 +92,6 @@ pub struct NuframeApp {
     pub settings_height: String,
     pub settings_lang: Language,
     pub settings_theme: AppTheme,
-    pub settings_lang_filter: String,
     pub settings_status: Option<(bool, String)>,
     pub modal_drop_notice: Option<String>,
     saved_default_archive_format: ArchiveFormat,
@@ -137,7 +136,6 @@ impl Default for NuframeApp {
             settings_height: DEFAULT_MAX_HEIGHT.to_string(),
             settings_lang: Language::En,
             settings_theme: AppTheme::Light,
-            settings_lang_filter: String::new(),
             settings_status: None,
             modal_drop_notice: None,
             saved_default_archive_format: ArchiveFormat::Cbz,
@@ -396,7 +394,6 @@ impl NuframeApp {
         self.settings_height = self.max_height.clone();
         self.settings_lang = self.lang;
         self.settings_theme = self.theme;
-        self.settings_lang_filter.clear();
         self.settings_status = None;
         self.modal_drop_notice = None;
         self.show_settings = true;

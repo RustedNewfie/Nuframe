@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbz`, `.cbr`, `.cb7`, and `.cbt` comic book archives for e-readers: queue comics via button, drag-and-drop, or your file manager's **Open With** menu (Finder on macOS; command-line paths on Windows/Linux, and also when launched from a terminal on macOS), re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)), `.cbr`, `.cb7` (7z), or `.cbt` (tar) — all non-destructively, with a safe dry-run **Preview** before you convert.
 
-> **v0.1.0 (unreleased; latest published release is v0.0.6):** CLI / "Open With" hardening (CB7 (7z) and CBT (tar) support alongside CBZ/CBR landed in v0.0.3), bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (116 Rust integration + 28 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.1.0 (unreleased; latest published release is v0.0.6):** CLI / "Open With" hardening (CB7 (7z) and CBT (tar) support alongside CBZ/CBR landed in v0.0.3), bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (115 Rust integration + 28 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -43,7 +43,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
   - Runs the full pipeline in `tempfile` temporary storage without writing output files, reporting compact filename-only changes (`orig→new MB (% saved)`), non-zero cleanup counts, and a bold batch efficiency summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`).
   - Console text is selectable via mouse or `Cmd+A` / `Cmd+C`.
 - **44-Language UI & Flag Picker (from Nuflow):**
-  - Supports all 44 Nuflow languages with automatic OS/browser locale detection, native-script dropdown with painted vector flags and a filter field (matches ISO code or native name), hover tooltips, live macOS menu refresh, and `settings.cfg` persistence.
+  - Supports all 44 Nuflow languages with automatic OS/browser locale detection, native-script dropdown with painted vector flags, hover tooltips, live macOS menu refresh, and `settings.cfg` persistence.
 - **Custom Newfoundland Dog Icon & Native Integration:**
   - 512×512 monochrome line-art icon depicting a fluffy Newfoundland dog with its paws on a stack of comics (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
   - Native macOS menu bar via `muda` (app menu with `About`, `Settings…`, and Quit, plus **File → Add comics…**).
@@ -125,7 +125,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **116 standalone integration tests** across 10 per-module files in `tests/` (2 marked `#[ignore]`), plus unit tests in `src/imaging.rs` and (macOS-only) `src/macos_open.rs`, **28 web-preview tests**, and a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
+The codebase includes **115 standalone integration tests** across 10 per-module files in `tests/` (2 marked `#[ignore]`), plus unit tests in `src/imaging.rs` and (macOS-only) `src/macos_open.rs`, **28 web-preview tests**, and a CC0 sample corpus (5 `.cbz` + 1 ZIP-backed `.cbr`) in `tests/corpus/`:
 
 - `tests/archive_tests.rs` (25 tests): OS junk detection, junk scrubbing + nested-folder flattening without collisions, case-insensitive unique root naming, non-destructive output paths, `persist_noclobber` refusal & sequential suffixes, `copy_file_noclobber` error cleanup & existing-file preservation, trailing separator helper, isolated `bsdtar` fallback on `unrar` failure (Unix), path traversal & ZIP decompression size limits, Unix symlink rejection, directory depth cap, `enforce_listing_limits_filtered` validation, `prepare_rar_staging_entries` sanitization + file/dir collision rejection, truncated RAR listing rejection, `parse_bsdtar_listing` UTF-8/space guards, missing-file `Open` error context, trailing-space preservation in `unrar` listings, and refusal of empty/unsized `bsdtar` listings without extracting.
 - `tests/imaging_tests.rs` (13 tests): 4-level E-Ink grayscale quantization preserving alpha, resize leaving smaller images untouched, JPEG compositing transparency onto white, corrupt animated GIF warning suppression, WebP quality clamping, non-finite quality sanitization, truncated WebP `VP8X` rejection, self-looping TIFF IFD termination, and Luma8 WebP encoding with exact integer JPEG alpha math.
