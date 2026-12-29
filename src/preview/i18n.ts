@@ -106,6 +106,8 @@ export interface UITranslations {
   label_icons_credit: string;
   label_companion_apps: string;
   label_made_with: string;
+  about_star_text: string;
+  btn_star_github: string;
   label_output: string;
   label_simulated: string;
   col_archive: string;
@@ -235,6 +237,8 @@ const EN: UITranslations = {
   label_icons_credit: 'Icons:',
   label_companion_apps: 'Companion apps:',
   label_made_with: 'Made with ♥ by RustedNewfie',
+  about_star_text: "Financial support is never expected. A star on GitHub helps more people discover Nuframe and makes a real difference to its development.",
+  btn_star_github: "Star Nuframe on GitHub",
   label_output: 'Output',
   label_simulated: 'Simulated',
   col_archive: 'Archive',

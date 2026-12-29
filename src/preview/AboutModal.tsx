@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ExternalLink, Mail, X } from 'lucide-react';
+import { ExternalLink, Mail, Star, X } from 'lucide-react';
 import { type LangCode, getTranslations } from './i18n';
 import { APP_VERSION } from './nuframeEngine';
 import { getEInkTokens } from './themeTokens';
@@ -181,6 +181,19 @@ export function AboutModal({ open, onClose, isDark, lang }: AboutModalProps) {
                 </a>
               </span>
             </div>
+          </div>
+
+          <div className={`pt-4 border-t space-y-2.5 ${t.dividerClass}`}>
+            <p className={`text-xs leading-relaxed ${t.mutedClass}`}>{tr.about_star_text}</p>
+            <a
+              href="https://github.com/RustedNewfie/Nuframe"
+              target="_blank"
+              rel="noreferrer"
+              className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold border rounded-none transition-colors cursor-pointer eink-focus ${t.primaryBtn}`}
+            >
+              <Star className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{tr.btn_star_github}</span>
+            </a>
           </div>
 
           <div className={`pt-4 border-t flex items-center justify-between gap-4 ${t.dividerClass}`}>
