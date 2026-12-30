@@ -505,7 +505,7 @@ fn remove_queue_item_supports_single_step_undo_and_initial_item_progress() {
 #[test]
 fn layout_and_theme_helpers_match_preview_contract() {
     use nuframe_comic_optimizer::app::theme::{
-        format_file_size, muted_text_color, quantize_ramp_sample, use_two_column_layout,
+        format_file_size, muted_text_color, use_two_column_layout,
     };
 
     assert_eq!(format_file_size(0), "0 B");
@@ -521,14 +521,6 @@ fn layout_and_theme_helpers_match_preview_contract() {
     assert!(use_two_column_layout(1060.0));
 
     // Exact thresholds matching imaging::apply_eink_grayscale.
-    assert_eq!(quantize_ramp_sample(0), 0);
-    assert_eq!(quantize_ramp_sample(42), 0);
-    assert_eq!(quantize_ramp_sample(43), 85);
-    assert_eq!(quantize_ramp_sample(127), 85);
-    assert_eq!(quantize_ramp_sample(128), 170);
-    assert_eq!(quantize_ramp_sample(212), 170);
-    assert_eq!(quantize_ramp_sample(213), 255);
-    assert_eq!(quantize_ramp_sample(255), 255);
 
     fn lum(c: egui::Color32) -> f64 {
         let f = |v: u8| {

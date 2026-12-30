@@ -58,7 +58,7 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 - **JPEG** *(default, quality `80`, slider range `10`–`100`)* — best balance of size and compatibility; transparent areas are composited over white.
 - **WebP** *(lossy quality `80` or **Lossless WebP**)* — smallest comic file sizes for modern readers.
 - **PNG** — lossless encoding (`gray8`/`LA8`/`RGB8`/`RGBA8`); ideal with 4-level E-Ink grayscale.
-- **Convert to 4-level E-Ink grayscale** *(optional, off by default)* — quantizes luminance to exact levels `0, 85, 170, 255` while preserving alpha. The live preview bar beneath the checkbox switches between **256 levels** (smooth gradient) and **4 levels** (quantized bands). Pair with **Lossless WebP** or **PNG** to preserve exact levels; JPEG and lossy WebP will shift them.
+- **Convert to 4-level E-Ink grayscale** *(optional, off by default)* — quantizes luminance to exact levels `0, 85, 170, 255` while preserving alpha. Pair with **Lossless WebP** or **PNG** to preserve exact levels; JPEG and lossy WebP will shift them.
 
 ## 4. Resizing & Cleanup Options
 

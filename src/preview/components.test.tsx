@@ -94,12 +94,11 @@ test('rustFiles manifest references valid existing source, localization, and rel
 test('NuframePreview includes ARIA roles, persistent status region, aria-describedby hint, tooltip titles, responsive header wrap, and drop-zone contrast', () => {
   const html = renderToStaticMarkup(<NuframePreview />);
   assert.ok(html.includes('role="log"'));
-  assert.ok(html.includes('role="img"'));
   assert.ok(html.includes('role="status"'));
   assert.ok(html.includes('aria-live="polite"'));
   assert.ok(html.includes('aria-describedby="opt-grayscale-hint"'));
   assert.ok(html.includes('id="opt-grayscale-hint"'));
-  assert.ok(html.includes('data-testid="eink-ramp-canvas"'));
+  assert.equal(html.includes('data-testid="eink-ramp-canvas"'), false);
   assert.ok(html.includes('title="Harbor_Tales_01.cbz"'));
   assert.ok(html.includes('flex-wrap items-center justify-between gap-x-6'));
   assert.ok(html.includes('border-black/55'));

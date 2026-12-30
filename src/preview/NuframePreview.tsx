@@ -32,7 +32,6 @@ import {
   formatCompactLogLine,
   formatDimensionError,
   formatDropNotice,
-  quantizeEInkGrayscale,
   sanitizePrefs,
   simulateArchiveConversion,
   summarizeQueueRow,
@@ -100,7 +99,6 @@ export function NuframePreview() {
   const [consolePulse, setConsolePulse] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragDepthRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
@@ -131,29 +129,6 @@ export function NuframePreview() {
       if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
     };
   }, []);
-
-  // Draw a crisp live 4-level E-Ink quantization comparison strip when grayscale is toggled
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const w = canvas.width;
-    const h = canvas.height;
-    const imgData = ctx.createImageData(w, h);
-    for (let x = 0; x < w; x++) {
-      const ramp = Math.round((x / (w - 1)) * 255);
-      const val = grayscale ? quantizeEInkGrayscale(ramp, ramp, ramp) : ramp;
-      for (let y = 0; y < h; y++) {
-        const idx = (y * w + x) * 4;
-        imgData.data[idx] = val;
-        imgData.data[idx + 1] = val;
-        imgData.data[idx + 2] = val;
-        imgData.data[idx + 3] = 255;
-      }
-    }
-    ctx.putImageData(imgData, 0, 0);
-  }, [grayscale, activeTab]);
 
   const validation = validateDimensions(maxWidth, maxHeight);
   const validationError = formatDimensionError(validation, tr);
@@ -1060,24 +1035,6 @@ export function NuframePreview() {
                   </p>
                 </div>
 
-                {/* Live 4-level luminance ramp canvas */}
-                <div className="pt-1 space-y-1">
-                  <div className={`flex items-center justify-between text-[11px] ${t.mutedClass}`}>
-                    <span>{tr.heading_preview_sample}</span>
-                    <span className="font-mono">{grayscale ? tr.label_4_levels : tr.label_256_levels}</span>
-                  </div>
-                  <canvas
-                    ref={canvasRef}
-                    width={320}
-                    height={22}
-                    role="img"
-                    aria-label={`${tr.heading_preview_sample}: ${
-                      grayscale ? tr.label_4_levels : tr.label_256_levels
-                    }`}
-                    data-testid="eink-ramp-canvas"
-                    className={`w-full h-[22px] border ${t.panelBorder}`}
-                  />
-                </div>
               </div>
             </aside>
           </div>

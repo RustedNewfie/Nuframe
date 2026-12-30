@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.3.0] - Unreleased
 
+### Fixed
+- **Optimization options panel fits the default window:** removed the E-Ink grayscale preview bar (desktop + web preview) and tightened panel spacing, so the right-hand options card no longer clips its heading or overflows the bottom at the default `1060×700` window size. The 4-level grayscale conversion itself is unchanged.
+
 ### Changed
 - Bumped version from `0.2.0` to `0.3.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.3.0 (660×440) from scratch from the shared companion template. Latest published release is v0.2.0 (2026-12-30).
 
