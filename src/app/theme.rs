@@ -280,6 +280,205 @@ pub fn eink_card_frame(ui: &egui::Ui) -> egui::Frame {
         .inner_margin(egui::Margin::same(10))
 }
 
+/// Outer E-Ink panel card frame for main workspace cards (Queue, Console, Options).
+pub fn eink_panel_card_frame(ui: &egui::Ui) -> egui::Frame {
+    let ink = ui.visuals().widgets.noninteractive.fg_stroke.color;
+    let bg = ui.visuals().panel_fill;
+    egui::Frame::NONE
+        .fill(bg)
+        .stroke(egui::Stroke::new(1.0_f32, ink))
+        .inner_margin(egui::Margin::same(16))
+}
+
+/// WCAG AA (>= 4.5:1) muted secondary text color for captions and metadata.
+pub fn muted_text_color(is_dark: bool) -> egui::Color32 {
+    if is_dark {
+        egui::Color32::from_gray(168)
+    } else {
+        egui::Color32::from_gray(96)
+    }
+}
+
+/// Subtle hairline divider color inside cards and tables.
+pub fn divider_color(is_dark: bool) -> egui::Color32 {
+    if is_dark {
+        egui::Color32::from_gray(72)
+    } else {
+        egui::Color32::from_gray(208)
+    }
+}
+
+/// Draw a subtle 1px horizontal divider spanning the available card width.
+pub fn paint_hairline_divider(ui: &mut egui::Ui, is_dark: bool) {
+    let width = ui.available_width().max(0.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let y = rect.center().y;
+        ui.painter().line_segment(
+            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+            egui::Stroke::new(1.0_f32, divider_color(is_dark)),
+        );
+    }
+}
+
+/// Bordered segmented option button matching the web preview's format grids.
+/// Selected = inverted solid ink fill with paper bold text; unselected = paper fill with 1px ink border.
+pub fn option_segment_button(
+    label: &str,
+    selected: bool,
+    ui: &egui::Ui,
+    enabled: bool,
+) -> egui::Button<'static> {
+    let is_dark = ui.visuals().dark_mode;
+    let [(dis_sec_fg, dis_sec_bg), (dis_pri_fg, dis_pri_bg)] = disabled_button_colors(is_dark);
+    let (fill, fg, border) = if !enabled {
+        if selected {
+            (dis_pri_bg, dis_pri_fg, dis_pri_fg)
+        } else {
+            (dis_sec_bg, dis_sec_fg, dis_sec_fg)
+        }
+    } else if selected {
+        if is_dark {
+            (
+                egui::Color32::WHITE,
+                egui::Color32::BLACK,
+                egui::Color32::WHITE,
+            )
+        } else {
+            (
+                egui::Color32::BLACK,
+                egui::Color32::WHITE,
+                egui::Color32::BLACK,
+            )
+        }
+    } else if is_dark {
+        (
+            egui::Color32::BLACK,
+            egui::Color32::WHITE,
+            egui::Color32::WHITE,
+        )
+    } else {
+        (
+            egui::Color32::WHITE,
+            egui::Color32::BLACK,
+            egui::Color32::BLACK,
+        )
+    };
+    let text = egui::RichText::new(label)
+        .color(fg)
+        .family(egui::FontFamily::Name("BitterBold".into()))
+        .size(12.0);
+    egui::Button::new(text)
+        .fill(fill)
+        .stroke(egui::Stroke::new(1.0_f32, border))
+        .corner_radius(egui::CornerRadius::ZERO)
+}
+
+/// Paint a crisp rectangular dashed outline along all four sides of `rect`.
+pub fn paint_dashed_rect(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    stroke: egui::Stroke,
+    dash_len: f32,
+    gap_len: f32,
+) {
+    let step = (dash_len + gap_len).max(1.0);
+    let draw_horiz = |y: f32| {
+        let mut x = rect.left();
+        while x < rect.right() {
+            let x_end = (x + dash_len).min(rect.right());
+            painter.line_segment([egui::pos2(x, y), egui::pos2(x_end, y)], stroke);
+            x += step;
+        }
+    };
+    let draw_vert = |x: f32| {
+        let mut y = rect.top();
+        while y < rect.bottom() {
+            let y_end = (y + dash_len).min(rect.bottom());
+            painter.line_segment([egui::pos2(x, y), egui::pos2(x, y_end)], stroke);
+            y += step;
+        }
+    };
+    draw_horiz(rect.top());
+    draw_horiz(rect.bottom());
+    draw_vert(rect.left());
+    draw_vert(rect.right());
+}
+
+/// Quantize a single 8-bit luminance sample to the 4 exact E-Ink gray levels
+/// matching `crate::imaging::apply_eink_grayscale` (0, 85, 170, 255).
+pub fn quantize_ramp_sample(lum: u8) -> u8 {
+    ((lum as u16 * 3 + 127) / 255) as u8 * 85
+}
+
+/// Paint a live 22px E-Ink grayscale ramp preview bar (smooth 256-level gradient
+/// or exact 4 quantized levels matching `apply_eink_grayscale`).
+pub fn paint_grayscale_preview_bar(ui: &mut egui::Ui, is_grayscale: bool, is_dark: bool) {
+    let width = ui.available_width().max(64.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 22.0), egui::Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let painter = ui.painter();
+    if is_grayscale {
+        // Exact thresholds for ((y * 3 + 127) / 255) * 85 over 0..=255.
+        let bands: [(f32, f32, u8); 4] = [
+            (0.0, 43.0 / 256.0, 0),
+            (43.0 / 256.0, 128.0 / 256.0, 85),
+            (128.0 / 256.0, 213.0 / 256.0, 170),
+            (213.0 / 256.0, 1.0, 255),
+        ];
+        for (start, end, val) in bands {
+            let band_rect = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + rect.width() * start, rect.top()),
+                egui::pos2(rect.left() + rect.width() * end, rect.bottom()),
+            );
+            painter.rect_filled(band_rect, egui::CornerRadius::ZERO, egui::Color32::from_gray(val));
+        }
+    } else {
+        let steps = 128usize;
+        for i in 0..steps {
+            let t0 = i as f32 / steps as f32;
+            let t1 = (i + 1) as f32 / steps as f32;
+            let lum = ((i * 255) / (steps - 1)) as u8;
+            let x1 = (rect.left() + rect.width() * t1 + 0.5).min(rect.right());
+            let slice = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + rect.width() * t0, rect.top()),
+                egui::pos2(x1, rect.bottom()),
+            );
+            painter.rect_filled(slice, egui::CornerRadius::ZERO, egui::Color32::from_gray(lum));
+        }
+    }
+    let border = if is_dark {
+        egui::Color32::WHITE
+    } else {
+        egui::Color32::BLACK
+    };
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::ZERO,
+        egui::Stroke::new(1.0_f32, border),
+        egui::StrokeKind::Middle,
+    );
+}
+
+/// Format an archive byte count concisely for the queue table (decimal MB / KB / B).
+pub fn format_file_size(bytes: u64) -> String {
+    if bytes >= 1_000_000 {
+        format!("{:.2} MB", bytes as f64 / 1_000_000.0)
+    } else if bytes >= 1_000 {
+        format!("{:.0} KB", bytes as f64 / 1_000.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// Switch from single-column stacked cards to the two-column workspace layout
+/// once the central panel has room for both the queue column and options sidebar.
+pub fn use_two_column_layout(available_width: f32) -> bool {
+    available_width >= 760.0
+}
+
 /// Exact Nuflow & Nufolio monochrome E-Ink dual-theme visuals: zero rounding, zero shadows, 1px borders.
 pub fn eink_visuals(theme: AppTheme) -> egui::Visuals {
     let mut visuals = if theme.is_dark() {

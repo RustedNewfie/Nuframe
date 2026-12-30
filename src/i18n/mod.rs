@@ -99,6 +99,23 @@ pub struct LocaleExtras {
     pub label_lossless: &'static str,
     pub batch_duplicate_drop: &'static str,
     pub batch_drop_modal_blocked: &'static str,
+    pub heading_queue: &'static str,
+    pub heading_options: &'static str,
+    pub heading_preview_sample: &'static str,
+    pub col_archive: &'static str,
+    pub col_size: &'static str,
+    pub col_action: &'static str,
+    pub label_output: &'static str,
+    pub label_output_summary: &'static str,
+    pub label_dims_bounds: &'static str,
+    pub label_grayscale_hint: &'static str,
+    pub label_4_levels: &'static str,
+    pub label_256_levels: &'static str,
+    pub label_cbr_note: &'static str,
+    pub caption_jpeg: &'static str,
+    pub caption_webp_lossless: &'static str,
+    pub caption_webp_lossy: &'static str,
+    pub caption_png: &'static str,
 }
 
 impl LocaleExtras {
@@ -151,6 +168,26 @@ impl LocaleExtras {
             label_lossless: "Lossless",
             batch_duplicate_drop: "{count} duplicate(s) skipped.",
             batch_drop_modal_blocked: "Close the open dialog before dropping files.",
+            heading_queue: "Comic queue",
+            heading_options: "Optimization options",
+            heading_preview_sample: "4-level E-Ink grayscale preview",
+            col_archive: "Archive",
+            col_size: "Size",
+            col_action: "Action",
+            label_output: "Output",
+            label_output_summary:
+                "Non-destructive output · Stored images / DEFLATE-9 text in .cbz, pure-Rust .cb7/.cbt",
+            label_dims_bounds:
+                "Bounds: 240–4,320 W × 320–7,680 H. Smaller images stay untouched.",
+            label_grayscale_hint: "Quantizes luminance to 0, 85, 170, 255 preserving alpha.",
+            label_4_levels: "4 levels",
+            label_256_levels: "256 levels",
+            label_cbr_note:
+                "Uses system rar CLI when installed; otherwise writes ZIP (Stored pages, DEFLATE-9 text/XML) with .cbr extension.",
+            caption_jpeg: "image/jpeg · alpha composited over white",
+            caption_webp_lossless: "image/webp · lossless",
+            caption_webp_lossy: "image/webp · lossy quality {quality}",
+            caption_png: "image/png · lossless gray8/LA8/RGB8/RGBA8 encoding",
         }
     }
 }
@@ -410,6 +447,74 @@ impl Language {
 
     pub fn batch_drop_modal_blocked(self) -> &'static str {
         self.extras().batch_drop_modal_blocked
+    }
+
+    pub fn heading_queue(self) -> &'static str {
+        self.extras().heading_queue
+    }
+
+    pub fn heading_options(self) -> &'static str {
+        self.extras().heading_options
+    }
+
+    pub fn heading_preview_sample(self) -> &'static str {
+        self.extras().heading_preview_sample
+    }
+
+    pub fn col_archive(self) -> &'static str {
+        self.extras().col_archive
+    }
+
+    pub fn col_size(self) -> &'static str {
+        self.extras().col_size
+    }
+
+    pub fn col_action(self) -> &'static str {
+        self.extras().col_action
+    }
+
+    pub fn label_output(self) -> &'static str {
+        self.extras().label_output
+    }
+
+    pub fn label_output_summary(self) -> &'static str {
+        self.extras().label_output_summary
+    }
+
+    pub fn label_dims_bounds(self) -> &'static str {
+        self.extras().label_dims_bounds
+    }
+
+    pub fn label_grayscale_hint(self) -> &'static str {
+        self.extras().label_grayscale_hint
+    }
+
+    pub fn label_4_levels(self) -> &'static str {
+        self.extras().label_4_levels
+    }
+
+    pub fn label_256_levels(self) -> &'static str {
+        self.extras().label_256_levels
+    }
+
+    pub fn label_cbr_note(self) -> &'static str {
+        self.extras().label_cbr_note
+    }
+
+    pub fn caption_jpeg(self) -> &'static str {
+        self.extras().caption_jpeg
+    }
+
+    pub fn caption_webp_lossless(self) -> &'static str {
+        self.extras().caption_webp_lossless
+    }
+
+    pub fn caption_webp_lossy(self) -> &'static str {
+        self.extras().caption_webp_lossy
+    }
+
+    pub fn caption_png(self) -> &'static str {
+        self.extras().caption_png
     }
 
     pub fn tr(self) -> Translations {

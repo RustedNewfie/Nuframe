@@ -501,3 +501,50 @@ fn remove_queue_item_supports_single_step_undo_and_initial_item_progress() {
     ));
     assert_eq!((current.as_str(), done, total), ("a.cbz", 1, 5));
 }
+
+#[test]
+fn layout_and_theme_helpers_match_preview_contract() {
+    use nuframe_comic_optimizer::app::theme::{
+        format_file_size, muted_text_color, quantize_ramp_sample, use_two_column_layout,
+    };
+
+    assert_eq!(format_file_size(0), "0 B");
+    assert_eq!(format_file_size(999), "999 B");
+    assert_eq!(format_file_size(1_000), "1 KB");
+    assert_eq!(format_file_size(512_400), "512 KB");
+    assert_eq!(format_file_size(1_000_000), "1.00 MB");
+    assert_eq!(format_file_size(18_400_000), "18.40 MB");
+
+    assert!(!use_two_column_layout(640.0));
+    assert!(!use_two_column_layout(759.9));
+    assert!(use_two_column_layout(760.0));
+    assert!(use_two_column_layout(1060.0));
+
+    // Exact thresholds matching imaging::apply_eink_grayscale.
+    assert_eq!(quantize_ramp_sample(0), 0);
+    assert_eq!(quantize_ramp_sample(42), 0);
+    assert_eq!(quantize_ramp_sample(43), 85);
+    assert_eq!(quantize_ramp_sample(127), 85);
+    assert_eq!(quantize_ramp_sample(128), 170);
+    assert_eq!(quantize_ramp_sample(212), 170);
+    assert_eq!(quantize_ramp_sample(213), 255);
+    assert_eq!(quantize_ramp_sample(255), 255);
+
+    fn lum(c: egui::Color32) -> f64 {
+        let f = |v: u8| {
+            let v = v as f64 / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    }
+    fn ratio(a: egui::Color32, b: egui::Color32) -> f64 {
+        let (la, lb) = (lum(a), lum(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+    assert!(ratio(muted_text_color(false), egui::Color32::WHITE) >= 4.5);
+    assert!(ratio(muted_text_color(true), egui::Color32::BLACK) >= 4.5);
+}

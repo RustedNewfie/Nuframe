@@ -72,6 +72,32 @@ fn forty_four_unique_languages_match_nuflow_set() {
             "missing {{count}} duplicate placeholder for {:?}",
             lang
         );
+        for (field, val) in [
+            ("heading_queue", lang.heading_queue()),
+            ("heading_options", lang.heading_options()),
+            ("heading_preview_sample", lang.heading_preview_sample()),
+            ("col_archive", lang.col_archive()),
+            ("col_size", lang.col_size()),
+            ("col_action", lang.col_action()),
+            ("label_output", lang.label_output()),
+            ("label_output_summary", lang.label_output_summary()),
+            ("label_dims_bounds", lang.label_dims_bounds()),
+            ("label_grayscale_hint", lang.label_grayscale_hint()),
+            ("label_4_levels", lang.label_4_levels()),
+            ("label_256_levels", lang.label_256_levels()),
+            ("label_cbr_note", lang.label_cbr_note()),
+            ("caption_jpeg", lang.caption_jpeg()),
+            ("caption_webp_lossless", lang.caption_webp_lossless()),
+            ("caption_webp_lossy", lang.caption_webp_lossy()),
+            ("caption_png", lang.caption_png()),
+        ] {
+            assert!(!val.is_empty(), "empty {field} for {:?}", lang);
+        }
+        assert!(
+            lang.caption_webp_lossy().contains("{quality}"),
+            "missing {{quality}} placeholder for {:?}",
+            lang
+        );
         assert!(
             !tr.tooltip_image_format.contains("PNG (RGBA)"),
             "stale PNG (RGBA) tooltip for {:?}",
