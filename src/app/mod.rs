@@ -11,9 +11,8 @@ use crate::{
         theme::{
             draw_icon, eink_panel_card_frame, eink_visuals, format_file_size,
             icon_texture_from_data, load_app_fonts, load_window_icon, muted_text_color,
-            option_segment_button, paint_dashed_rect, paint_grayscale_preview_bar,
-            paint_hairline_divider, primary_icon_button, secondary_icon_button,
-            use_two_column_layout, AppIcons,
+            option_segment_button, paint_dashed_rect, paint_hairline_divider, primary_icon_button,
+            secondary_icon_button, use_two_column_layout, AppIcons,
         },
     },
     error::{localize_error, NuframeError},
@@ -1734,7 +1733,7 @@ impl NuframeApp {
                             .size(14.0),
                     );
                 });
-                ui.add_space(10.0);
+                ui.add_space(8.0);
 
                 ui.add_enabled_ui(!running, |ui| {
                     // Output image format — 3-column bordered button grid
@@ -1769,7 +1768,7 @@ impl NuframeApp {
                         }
                     });
 
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
 
                     // Quality slider row (always mounted on PNG to prevent layout shift)
                     let is_png = self.format == OutputFormat::Png;
@@ -1829,9 +1828,9 @@ impl NuframeApp {
                     ui.add_space(2.0);
                     ui.label(egui::RichText::new(format_caption).color(muted).size(11.0));
 
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                     paint_hairline_divider(ui, is_dark);
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
 
                     // Output archive format — 2x2 bordered button grid
                     ui.label(
@@ -1877,7 +1876,7 @@ impl NuframeApp {
 
                     ui.add_space(4.0);
                     paint_hairline_divider(ui, is_dark);
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
 
                     // Max dimensions
                     let (w_invalid, h_invalid) = dialogs::dimension_error_flags(dim_check);
@@ -1911,17 +1910,17 @@ impl NuframeApp {
                         );
                     }
 
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                     paint_hairline_divider(ui, is_dark);
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
 
                     // Cleanup & E-Ink grayscale toggles
                     ui.checkbox(&mut self.remove_os_junk, tr.chk_remove_os_junk)
                         .on_hover_text(tr.tooltip_os_junk);
-                    ui.add_space(4.0);
+                    ui.add_space(2.0);
                     ui.checkbox(&mut self.flatten_to_root, tr.chk_flatten_root)
                         .on_hover_text(tr.tooltip_flatten);
-                    ui.add_space(4.0);
+                    ui.add_space(2.0);
                     ui.checkbox(&mut self.grayscale, tr.chk_grayscale)
                         .on_hover_text(tr.tooltip_grayscale);
                     ui.horizontal(|ui| {
@@ -1932,32 +1931,6 @@ impl NuframeApp {
                                 .size(11.0),
                         );
                     });
-
-                    ui.add_space(10.0);
-
-                    // Live 4-level E-Ink grayscale ramp preview
-                    let levels_label = if self.grayscale {
-                        self.lang.label_4_levels()
-                    } else {
-                        self.lang.label_256_levels()
-                    };
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(self.lang.heading_preview_sample())
-                                .color(muted)
-                                .size(11.0),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(
-                                egui::RichText::new(levels_label)
-                                    .color(muted)
-                                    .family(egui::FontFamily::Monospace)
-                                    .size(11.0),
-                            );
-                        });
-                    });
-                    ui.add_space(4.0);
-                    paint_grayscale_preview_bar(ui, self.grayscale, is_dark);
                 });
             };
             if max_card_h > 0.0 {
