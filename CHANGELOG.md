@@ -4,7 +4,7 @@ All notable changes to **Nuframe - Comic Optimizer** are documented in this file
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-30
 
 ### Changed
 - **Desktop GUI matches the web preview layout (top bar unchanged):** redesigned the area below the top bar into the two-column E-Ink card layout (`1060×700` default window, responsive single-column stack below `760px` width). The left column houses a bordered **Comic queue** card (header with count, right-aligned Add comics / Output folder / Clear / Undo actions, truncated Output row with Reset output folder, full-width dashed drop zone with cached Archive/Size/Action table rows, and card footer containing the progress bar/Cancel when running or Preview/Convert actions) above a vertically expanding **Console** card (header with Copy log and crisp 1px bordered read-only log box). The right column houses a bordered **Optimization options** card with a 3-column bordered **Image format** grid (`JPEG` / `WebP` / `PNG`), full-width **Quality** slider with right-aligned readout and dynamic format captions, 2×2 bordered **Output archive** grid (`.cbz` / `.cbr` / `.cb7` / `.cbt` plus `.cbr` fallback note), wider **Max dimensions** inputs with localized bounds/error messages, cleanup/grayscale toggles with hint, and a live 4-level E-Ink grayscale ramp preview bar matching `imaging::apply_eink_grayscale`. Added 17 matching localized UI strings across all 44 languages in `src/i18n/` (`LocaleExtras`) and updated tests to **118 Rust integration** (2 ignored) + **28 web-preview**.
