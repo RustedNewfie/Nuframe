@@ -5,9 +5,10 @@ cd "$(dirname "$0")/.."
 
 # Hybrid logging (unified across the Nu* companions): always print the
 # useful facts — architecture, signing, artifact paths, sizes and SHA-256 —
-# but suppress tool chatter and hdiutil deprecation warnings. Set VERBOSE=1
-# to show the full output of every tool, warnings included. Real errors are
-# shown in both modes.
+# plus cargo's per-crate Compiling/Finished lines for each architecture,
+# but suppress other tool chatter and hdiutil deprecation warnings. Set
+# VERBOSE=1 to show the full output of every tool, warnings included. Real
+# errors are shown in both modes.
 VERBOSE="${VERBOSE:-0}"
 
 log() {
@@ -24,6 +25,26 @@ run_quiet() {
   local tmp_err rc=0
   tmp_err="$(mktemp)"
   "$@" >/dev/null 2>"$tmp_err" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    cat "$tmp_err" >&2
+  fi
+  rm -f "$tmp_err"
+  return "$rc"
+}
+
+# Cargo build: stream cargo's Compiling/Finished lines live (per crate and
+# architecture) so a long compile shows progress, but suppress the rest of
+# cargo's chatter unless VERBOSE=1. The full output is kept aside and shown
+# when the build fails, so real errors keep their context. Cargo's exit
+# code is preserved (PIPESTATUS[0], not the filter's).
+run_cargo_build() {
+  if [[ "$VERBOSE" == "1" ]]; then
+    "$@"
+    return
+  fi
+  local tmp_err rc=0
+  tmp_err="$(mktemp)"
+  "$@" 2>&1 | tee "$tmp_err" | grep --line-buffered -E '^[[:space:]]*(Compiling|Finished)([[:space:]]|$)' >&2 || rc=${PIPESTATUS[0]}
   if [[ "$rc" -ne 0 ]]; then
     cat "$tmp_err" >&2
   fi
@@ -120,10 +141,10 @@ trap cleanup_mount EXIT
 
 log "Building Nuframe v${version} for macOS (arm64 + x86_64), DMGs in $dist_dir/ (VERBOSE=$VERBOSE; set VERBOSE=1 for full tool output)"
 log "Building aarch64-apple-darwin (arm64)..."
-cargo build --locked --release --target aarch64-apple-darwin
+run_cargo_build cargo build --locked --release --target aarch64-apple-darwin
 report_artifact "arm64 binary" "target/aarch64-apple-darwin/release/nuframe-comic-optimizer"
 log "Building x86_64-apple-darwin (x86_64)..."
-cargo build --locked --release --target x86_64-apple-darwin
+run_cargo_build cargo build --locked --release --target x86_64-apple-darwin
 report_artifact "x86_64 binary" "target/x86_64-apple-darwin/release/nuframe-comic-optimizer"
 
 log "Creating universal binary (arm64 + x86_64) with lipo..."
