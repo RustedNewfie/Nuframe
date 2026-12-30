@@ -433,7 +433,11 @@ pub fn paint_grayscale_preview_bar(ui: &mut egui::Ui, is_grayscale: bool, is_dar
                 egui::pos2(rect.left() + rect.width() * start, rect.top()),
                 egui::pos2(rect.left() + rect.width() * end, rect.bottom()),
             );
-            painter.rect_filled(band_rect, egui::CornerRadius::ZERO, egui::Color32::from_gray(val));
+            painter.rect_filled(
+                band_rect,
+                egui::CornerRadius::ZERO,
+                egui::Color32::from_gray(val),
+            );
         }
     } else {
         let steps = 128usize;
@@ -446,7 +450,11 @@ pub fn paint_grayscale_preview_bar(ui: &mut egui::Ui, is_grayscale: bool, is_dar
                 egui::pos2(rect.left() + rect.width() * t0, rect.top()),
                 egui::pos2(x1, rect.bottom()),
             );
-            painter.rect_filled(slice, egui::CornerRadius::ZERO, egui::Color32::from_gray(lum));
+            painter.rect_filled(
+                slice,
+                egui::CornerRadius::ZERO,
+                egui::Color32::from_gray(lum),
+            );
         }
     }
     let border = if is_dark {
