@@ -59,7 +59,7 @@ test('AboutModal renders companion apps, localized copy, viewport scroll, and cl
   const html = renderToStaticMarkup(
     <AboutModal open={true} onClose={() => {}} isDark={false} lang="fr" />,
   );
-  assert.ok(html.includes('0.2.0'));
+  assert.ok(html.includes('0.3.0'));
   assert.ok(html.includes('Nuflow'));
   assert.ok(html.includes('Nufolio'));
   assert.ok(html.includes('aria-label="love"'));

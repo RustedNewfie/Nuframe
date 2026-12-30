@@ -11,7 +11,8 @@
   <launchable type="desktop-id">io.github.rustednewfie.nuframe-comic-optimizer.desktop</launchable>
   <url type="homepage">https://RustedNewfie.github.io</url>
   <releases>
-    <release version="0.2.0" date="2026-12-29"/>
+    <release version="0.3.0" date="2026-12-30"/>
+    <release version="0.2.0" date="2026-12-30"/>
     <release version="0.1.0" date="2026-12-27"/>
     <release version="0.0.6" date="2026-12-26"/>
     <release version="0.0.5" date="2026-12-26"/>
