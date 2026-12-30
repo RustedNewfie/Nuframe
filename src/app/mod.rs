@@ -1602,7 +1602,12 @@ impl NuframeApp {
                         if ui
                             .add_enabled(
                                 can_copy,
-                                secondary_icon_button(None, copy_label, ui, !modal_open && can_copy),
+                                secondary_icon_button(
+                                    None,
+                                    copy_label,
+                                    ui,
+                                    !modal_open && can_copy,
+                                ),
                             )
                             .clicked()
                         {
@@ -1782,13 +1787,16 @@ impl NuframeApp {
                                 .label(egui::RichText::new(tr.label_quality).size(12.0))
                                 .on_hover_text(tr.tooltip_quality)
                                 .id;
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(
-                                    egui::RichText::new(quality_readout)
-                                        .family(bold_family.clone())
-                                        .size(12.0),
-                                );
-                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        egui::RichText::new(quality_readout)
+                                            .family(bold_family.clone())
+                                            .size(12.0),
+                                    );
+                                },
+                            );
                             lbl
                         })
                         .inner;
