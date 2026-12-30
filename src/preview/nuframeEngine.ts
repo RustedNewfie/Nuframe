@@ -2,7 +2,7 @@ export type AppTheme = 'light' | 'dark';
 export type OutputFormat = 'jpeg' | 'webp' | 'png';
 export type ArchiveFormat = 'cbz' | 'cbr' | 'cb7' | 'cbt';
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.3.0';
 export const DEFAULT_MAX_WIDTH = 800;
 export const DEFAULT_MAX_HEIGHT = 1280;
 export const MIN_WIDTH = 240;
