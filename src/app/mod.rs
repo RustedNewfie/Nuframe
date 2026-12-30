@@ -1724,7 +1724,7 @@ impl NuframeApp {
             } else {
                 f32::INFINITY
             };
-            let content = |ui: &mut egui::Ui| {
+            let mut content = |ui: &mut egui::Ui| {
                 // Header: [sliders icon] Optimization options
                 ui.horizontal(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 16.0);
