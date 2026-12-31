@@ -158,6 +158,32 @@ impl ArchiveFormat {
 
 pub type Entry = (String, Vec<u8>, bool);
 
+/// Named-field view of an [`Entry`] tuple (NR2-09): new code should
+/// prefer this over positional `.0/.1/.2`; the tuple alias is kept for
+/// compatibility with existing callers/tests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArchiveEntry {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub is_dir: bool,
+}
+
+impl From<Entry> for ArchiveEntry {
+    fn from((name, bytes, is_dir): Entry) -> Self {
+        Self {
+            name,
+            bytes,
+            is_dir,
+        }
+    }
+}
+
+impl From<ArchiveEntry> for Entry {
+    fn from(entry: ArchiveEntry) -> Self {
+        (entry.name, entry.bytes, entry.is_dir)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub format: OutputFormat,
@@ -202,7 +228,40 @@ pub struct Stats {
     pub warnings: Vec<NuframeError>,
 }
 
+/// Per-archive warning cap (NR2-10); excess warnings collapse into one
+/// [`NuframeError::WarningsTruncated`] summary. `issues` still counts all.
+pub const MAX_WARNINGS_PER_ARCHIVE: usize = 100;
+
 impl Stats {
+    /// Push a warning respecting [`MAX_WARNINGS_PER_ARCHIVE`]; call
+    /// [`Stats::finish_warnings`] after the last push to append the
+    /// truncation summary when needed.
+    pub fn push_warning(&mut self, warning: NuframeError) {
+        if self.warnings.len() < MAX_WARNINGS_PER_ARCHIVE {
+            self.warnings.push(warning);
+        }
+    }
+
+    pub fn finish_warnings(&mut self) {
+        if self.issues > self.warnings.len()
+            && !matches!(
+                self.warnings.last(),
+                Some(NuframeError::WarningsTruncated { .. })
+            )
+        {
+            let hidden = self.issues - self.warnings.len();
+            // Replace the last slot if already at cap so total stays bounded.
+            if self.warnings.len() >= MAX_WARNINGS_PER_ARCHIVE {
+                self.warnings.pop();
+                self.warnings
+                    .push(NuframeError::WarningsTruncated { count: hidden + 1 });
+            } else {
+                self.warnings
+                    .push(NuframeError::WarningsTruncated { count: hidden });
+            }
+        }
+    }
+
     pub fn total_scrubbed(&self) -> usize {
         self.os_junk_removed + self.non_images_removed
     }

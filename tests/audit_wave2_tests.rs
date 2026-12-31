@@ -244,7 +244,7 @@ fn corrupt_page_skipped_good_pages_convert() {
     assert_eq!(res.stats.issues, 1);
     assert!(res.stats.warnings.iter().any(|w| matches!(
         w,
-        NuframeError::PageSkipped { name } if name == "002.jpg"
+        NuframeError::PageSkippedWithReason { name, detail } if name == "002.jpg" && !detail.is_empty()
     )));
     let written = read_comic_entries(res.output_path.as_ref().unwrap()).unwrap();
     assert_eq!(written.len(), 2);

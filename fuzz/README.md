@@ -21,3 +21,9 @@ cargo +nightly fuzz run image_headers
 
 There is no CI coverage job or gate (the informational `cargo llvm-cov`
 job was removed in 0.0.5); these targets are also not built by stable CI.
+
+Seed corpus lives in `fuzz/corpus/<target>/` (NR2-11). A scheduled
+nightly fuzz workflow (`.github/workflows/fuzz.yml`, weekly, 60 s per
+target) is prepared in the NR2 wave-2 PR description; workflow files
+cannot be pushed by the GitHub connector (403, no workflows
+permission), so it needs a web-editor commit by the owner.

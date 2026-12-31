@@ -13,7 +13,6 @@ use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
-use tempfile::TempDir;
 
 #[derive(Clone, Debug)]
 pub struct ProcessResult {
@@ -21,6 +20,9 @@ pub struct ProcessResult {
     pub new_bytes: u64,
     /// Destination path of the written archive, or `None` when `dry_run` is true.
     pub output_path: Option<PathBuf>,
+    /// True when `new_bytes` is a dry-run estimate, not a written
+    /// archive's size (NR2-07).
+    pub new_bytes_is_estimate: bool,
     pub stats: Stats,
 }
 
@@ -48,18 +50,15 @@ pub fn process_comic_with_progress(
 ) -> Result<ProcessResult> {
     let meta = fs::metadata(source_path)?;
     if !meta.is_file() {
-        return Err(NuframeError::Generic {
-            detail: format!(
-                "Source path is not a regular file: {}",
-                source_path.display()
-            ),
+        return Err(NuframeError::SourceNotFile {
+            path: source_path.display().to_string(),
         }
         .into());
     }
-    let (_temp_guard, out_root) = if dry_run {
-        let dir = TempDir::new()?;
-        let path = dir.path().to_path_buf();
-        (Some(dir), path)
+    let out_root = if dry_run {
+        // NR2-07: dry-run estimates the output size from converted
+        // entries instead of building/writing/deleting a whole archive.
+        PathBuf::new()
     } else {
         let path = output_dir
             .unwrap_or_else(|| {
@@ -71,15 +70,14 @@ pub fn process_comic_with_progress(
             .to_path_buf();
         // Probe destination directory writability before decoding the archive
         // so read-only mounts or missing folders fail immediately.
-        let probe =
-            tempfile::NamedTempFile::new_in(&path).map_err(|err| NuframeError::Generic {
-                detail: format!(
-                    "Output directory is not writable ({}): {err}",
-                    path.display()
-                ),
-            })?;
+        let probe = tempfile::NamedTempFile::new_in(&path).map_err(|err| {
+            NuframeError::OutputNotWritable {
+                path: path.display().to_string(),
+                detail: err.to_string(),
+            }
+        })?;
         drop(probe);
-        (None, path)
+        path
     };
 
     let orig_bytes = meta.len();
@@ -127,6 +125,27 @@ pub fn process_comic_with_progress(
     if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
         return Err(NuframeError::Cancelled.into());
     }
+    if dry_run {
+        // Estimate: stored pages at face value + per-entry container
+        // overhead. Text/XML would deflate, so this is an upper bound;
+        // documented as an estimate in USER_GUIDE (NR2-07).
+        let new_bytes =
+            entries
+                .iter()
+                .filter(|(_, _, is_dir)| !*is_dir)
+                .fold(0u64, |sum, (name, bytes, _)| {
+                    sum.saturating_add(bytes.len() as u64)
+                        .saturating_add(name.len() as u64)
+                        .saturating_add(128)
+                });
+        return Ok(ProcessResult {
+            orig_bytes,
+            new_bytes,
+            output_path: None,
+            new_bytes_is_estimate: true,
+            stats,
+        });
+    }
     let (written_path, used_fallback) = write_comic_archive_noclobber_cancellable(
         &out_root,
         source_path,
@@ -143,7 +162,8 @@ pub fn process_comic_with_progress(
     Ok(ProcessResult {
         orig_bytes,
         new_bytes,
-        output_path: if dry_run { None } else { Some(written_path) },
+        output_path: Some(written_path),
+        new_bytes_is_estimate: false,
         stats,
     })
 }

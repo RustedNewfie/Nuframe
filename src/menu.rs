@@ -125,6 +125,7 @@ pub fn install_native_menu_localized(
 }
 
 #[cfg(target_os = "macos")]
+#[deprecated(note = "unused internally (NR2-09); use install_native_menu_localized")]
 pub fn install_native_menu(
     on_action: impl Fn(MenuAction) + Send + Sync + 'static,
 ) -> Option<NativeMenu> {
@@ -148,6 +149,7 @@ pub fn install_native_menu_localized(
 }
 
 #[cfg(not(target_os = "macos"))]
+#[deprecated(note = "unused internally (NR2-09); use install_native_menu_localized")]
 pub fn install_native_menu(
     _on_action: impl Fn(MenuAction) + Send + Sync + 'static,
 ) -> Option<NativeMenu> {
