@@ -94,13 +94,16 @@ jobs:
       - if: matrix.arch == 'x86_64'
         run: cargo clippy --locked --release --all-targets -- -D warnings
       # Slim Linux tests (release profile after AppImage build, reusing cache):
-      # skips only audit_wave2_tests (proptest tree) while keeping corpus_tests.
+      # runs non-proptest tests in audit_wave2_tests while skipping the three
+      # property-based tests (note: compiling audit_wave2_tests still pulls
+      # the proptest dev-dependency).
       - name: Run slim test suite (release profile)
         run: >
           cargo test --locked --release
           --test types_tests --test i18n_tests --test archive_tests
           --test imaging_tests --test pipeline_tests --test app_tests
           --test audit_wave3_tests --test cb7_cbt_tests --test corpus_tests
+          --test audit_wave2_tests -- --skip safe_path_predicate --skip natural_cmp_is_antisymmetric
 
   preview-web:
     name: Preview App (Web)

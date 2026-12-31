@@ -2,7 +2,9 @@ use crate::{
     app::{
         console::{log_line_color, LogKind},
         flags::{paint_flag_icon, paint_flag_icon_static},
-        theme::{draw_icon, eink_card_frame, eink_visuals, primary_icon_button},
+        theme::{
+            draw_icon, eink_card_frame, eink_visuals, option_segment_button, primary_icon_button,
+        },
         NuframeApp,
     },
     i18n, types,
@@ -208,13 +210,7 @@ impl NuframeApp {
                         self.theme.is_dark(),
                     );
                     if live_check.is_ok() {
-                        ui.small(format!(
-                            "{}–{} × {}–{} px",
-                            types::MIN_WIDTH,
-                            types::MAX_WIDTH,
-                            types::MIN_HEIGHT,
-                            types::MAX_HEIGHT
-                        ));
+                        ui.small(self.lang.label_dims_bounds());
                     }
                     ui.add_space(8.0);
                     ui.separator();
@@ -287,10 +283,12 @@ impl NuframeApp {
                     ui.horizontal(|ui| {
                         for candidate in types::AppTheme::ALL {
                             if ui
-                                .selectable_label(
-                                    self.settings_theme == candidate,
+                                .add(option_segment_button(
                                     candidate.label(self.lang),
-                                )
+                                    self.settings_theme == candidate,
+                                    ui,
+                                    !self.show_about,
+                                ))
                                 .clicked()
                             {
                                 self.settings_theme = candidate;
@@ -363,10 +361,10 @@ impl NuframeApp {
                         if ui.button(tr.btn_reset_defaults).clicked() {
                             self.settings_width = types::DEFAULT_MAX_WIDTH.to_string();
                             self.settings_height = types::DEFAULT_MAX_HEIGHT.to_string();
-                            self.settings_lang = i18n::Language::En;
+                            self.settings_lang = self.lang;
                             self.settings_theme = types::AppTheme::Light;
                             self.settings_status =
-                                Some((true, i18n::Language::En.status_settings_reset().into()));
+                                Some((true, self.lang.status_settings_reset().into()));
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.button(tr.btn_close).clicked() {

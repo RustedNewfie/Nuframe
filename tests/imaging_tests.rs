@@ -3,7 +3,7 @@ use nuframe_comic_optimizer::{
     error::NuframeError,
     imaging::{
         apply_eink_grayscale, convert_image_entries, encode_image, is_animated_image,
-        resize_if_needed, tiff_page_count,
+        resize_if_needed, tiff_page_count, MAX_WEBP_DIMENSION,
     },
     types::{OutputFormat, Settings, Stats},
 };
@@ -369,4 +369,28 @@ fn luma8_webp_encodes_cleanly_and_jpeg_alpha_math_is_exact() {
     let decoded = image::load_from_memory(&jpeg_bytes).unwrap().to_rgb8();
     let white = decoded.get_pixel(0, 0);
     assert!(white[0] > 240 && white[1] > 240 && white[2] > 240);
+}
+
+#[test]
+fn webp_rejects_oversized_dimensions_and_truncated_vp8x_is_safe() {
+    let oversized = DynamicImage::ImageRgb8(image::RgbImage::new(MAX_WEBP_DIMENSION + 1, 1));
+    let err = encode_image(
+        &oversized,
+        Settings {
+            format: OutputFormat::Webp,
+            ..Settings::default()
+        },
+    )
+    .expect_err("WebP dimension above 16383 must be rejected");
+    assert!(err.to_string().contains("exceed format limit"), "{err}");
+
+    // RIFF....WEBP + VP8X header (8 bytes) + only 1 flag byte (truncated payload).
+    let mut truncated_vp8x = Vec::new();
+    truncated_vp8x.extend_from_slice(b"RIFF");
+    truncated_vp8x.extend_from_slice(&13u32.to_le_bytes());
+    truncated_vp8x.extend_from_slice(b"WEBP");
+    truncated_vp8x.extend_from_slice(b"VP8X");
+    truncated_vp8x.extend_from_slice(&10u32.to_le_bytes());
+    truncated_vp8x.push(0x02); // animation flag set, but 9 bytes missing
+    assert!(!is_animated_image(&truncated_vp8x));
 }

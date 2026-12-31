@@ -37,10 +37,8 @@ static REPAINT_CTX: OnceLock<egui::Context> = OnceLock::new();
 
 /// Paths received from Finder since the last call.
 pub fn take_pending() -> Vec<PathBuf> {
-    PENDING
-        .lock()
-        .map(|mut queue| std::mem::take(&mut *queue))
-        .unwrap_or_default()
+    let mut queue = PENDING.lock().unwrap_or_else(|p| p.into_inner());
+    std::mem::take(&mut *queue)
 }
 
 /// Remember the egui context so the Apple Event handler can wake the UI.
@@ -60,7 +58,8 @@ fn push_pending_bounded(queue: &mut Vec<PathBuf>, path: PathBuf, max: usize) {
 }
 
 fn queue_path(path: PathBuf) {
-    if let Ok(mut queue) = PENDING.lock() {
+    {
+        let mut queue = PENDING.lock().unwrap_or_else(|p| p.into_inner());
         push_pending_bounded(&mut queue, path, MAX_PENDING_PATHS);
     }
     if let Some(ctx) = REPAINT_CTX.get() {
@@ -98,9 +97,16 @@ fn validate_fallback_path(raw: &str) -> Option<PathBuf> {
         } else {
             return None;
         };
-        let decoded = percent_decode(&path_part)?;
+        let stripped = path_part.split(['?', '#']).next().unwrap_or(&path_part);
+        let decoded = percent_decode(stripped)?;
+        if decoded.contains('\0') {
+            return None;
+        }
         let path = PathBuf::from(decoded);
         return path.is_absolute().then_some(path);
+    }
+    if raw.contains('\0') {
+        return None;
     }
     let path = Path::new(raw);
     path.is_absolute().then(|| path.to_path_buf())
@@ -195,16 +201,25 @@ extern "C" fn delegate_open_files(
     _this: &AnyObject,
     _sel: Sel,
     _app: &AnyObject,
-    filenames: &AnyObject,
+    filenames: *mut AnyObject,
 ) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let Some(ns_string_cls) = AnyClass::get(c"NSString") else {
+        if filenames.is_null() {
+            return;
+        }
+        let (Some(ns_array_cls), Some(ns_string_cls)) =
+            (AnyClass::get(c"NSArray"), AnyClass::get(c"NSString"))
+        else {
             return;
         };
-        // SAFETY: AppKit passes an NSArray of paths; validate non-null and
-        // NSString class membership before dereferencing each element, and
-        // reply to AppKit when finished per NSApplicationDelegate contract.
+        // SAFETY: Validate that AppKit passed a non-null NSArray and that each
+        // element is a non-null NSString before dereferencing, then reply per
+        // the NSApplicationDelegate contract.
         unsafe {
+            let is_array: Bool = msg_send![filenames, isKindOfClass: ns_array_cls];
+            if is_array != Bool::YES {
+                return;
+            }
             let count: usize = msg_send![filenames, count];
             for index in 0..count {
                 let item: *mut AnyObject = msg_send![filenames, objectAtIndex: index];
@@ -235,11 +250,25 @@ extern "C" fn delegate_open_file(
     _this: &AnyObject,
     _sel: Sel,
     _app: &AnyObject,
-    filename: &NSString,
+    filename: *mut AnyObject,
 ) -> Bool {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        queue_path(PathBuf::from(filename.to_string()));
-        Bool::YES
+        if filename.is_null() {
+            return Bool::NO;
+        }
+        let Some(ns_string_cls) = AnyClass::get(c"NSString") else {
+            return Bool::NO;
+        };
+        // SAFETY: Verify non-null and NSString class membership before reading.
+        unsafe {
+            let is_string: Bool = msg_send![filename, isKindOfClass: ns_string_cls];
+            if is_string != Bool::YES {
+                return Bool::NO;
+            }
+            let s = &*(filename as *const NSString);
+            queue_path(PathBuf::from(s.to_string()));
+            Bool::YES
+        }
     }))
     .unwrap_or(Bool::NO)
 }
@@ -256,7 +285,7 @@ fn inject_delegate_open_methods() {
         let added_files: Bool = ffi::class_addMethod(
             class as *const AnyClass as *mut AnyClass,
             sel!(application:openFiles:),
-            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &AnyObject), Imp>(
+            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, *mut AnyObject), Imp>(
                 delegate_open_files,
             ),
             c"v@:@@".as_ptr(),
@@ -267,9 +296,10 @@ fn inject_delegate_open_methods() {
         let added_file: Bool = ffi::class_addMethod(
             class as *const AnyClass as *mut AnyClass,
             sel!(application:openFile:),
-            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &NSString) -> Bool, Imp>(
-                delegate_open_file,
-            ),
+            std::mem::transmute::<
+                extern "C" fn(&AnyObject, Sel, &AnyObject, *mut AnyObject) -> Bool,
+                Imp,
+            >(delegate_open_file),
             c"B@:@@".as_ptr(),
         );
         if added_file == Bool::NO {
@@ -342,5 +372,30 @@ mod tests {
                 PathBuf::from("/4.cbz")
             ]
         );
+    }
+
+    #[test]
+    fn fallback_path_strips_query_fragment_and_rejects_nul() {
+        assert_eq!(
+            validate_fallback_path("file:///tmp/issue%201.cbz?foo=bar"),
+            Some(PathBuf::from("/tmp/issue 1.cbz"))
+        );
+        assert_eq!(
+            validate_fallback_path("file:///tmp/issue%201.cbz#page=2"),
+            Some(PathBuf::from("/tmp/issue 1.cbz"))
+        );
+        assert_eq!(validate_fallback_path("file:///tmp/bad%00name.cbz"), None);
+        assert_eq!(validate_fallback_path("/tmp/bad\0name.cbz"), None);
+    }
+
+    #[test]
+    fn pending_mutex_recovers_after_poison() {
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = PENDING.lock().unwrap();
+            panic!("intentional poison");
+        });
+        queue_path(PathBuf::from("/tmp/recovered.cbz"));
+        let drained = take_pending();
+        assert!(drained.contains(&PathBuf::from("/tmp/recovered.cbz")));
     }
 }

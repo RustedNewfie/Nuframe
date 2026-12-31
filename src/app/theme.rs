@@ -197,32 +197,23 @@ pub fn secondary_icon_button(
     enabled: bool,
 ) -> egui::Button<'static> {
     let is_dark = ui.visuals().dark_mode;
-    let bg = if is_dark {
+    let [(dis_sec_fg, dis_sec_bg), _] = disabled_button_colors(is_dark);
+    let bg = if !enabled {
+        dis_sec_bg
+    } else if is_dark {
         egui::Color32::BLACK
     } else {
         egui::Color32::WHITE
     };
     let fg = if !enabled {
         // Disabled text still meets WCAG AA 4.5:1 (NR-16).
-        if is_dark {
-            egui::Color32::from_gray(140)
-        } else {
-            egui::Color32::from_gray(110)
-        }
+        dis_sec_fg
     } else if is_dark {
         egui::Color32::WHITE
     } else {
         egui::Color32::BLACK
     };
-    let border = if !enabled {
-        if is_dark {
-            egui::Color32::from_gray(140)
-        } else {
-            egui::Color32::from_gray(110)
-        }
-    } else {
-        fg
-    };
+    let border = fg;
     let text = egui::RichText::new(label).color(fg).size(12.0);
     egui::Button::opt_image_and_text(icon_widget(tex, 14.0, fg), Some(text.into()))
         .fill(bg)
@@ -237,19 +228,9 @@ pub fn primary_icon_button(
     enabled: bool,
 ) -> egui::Button<'static> {
     let is_dark = ui.visuals().dark_mode;
+    let [_, (dis_pri_fg, dis_pri_bg)] = disabled_button_colors(is_dark);
     let (fill, fg) = if !enabled {
-        (
-            if is_dark {
-                egui::Color32::from_gray(30)
-            } else {
-                egui::Color32::from_gray(230)
-            },
-            if is_dark {
-                egui::Color32::from_gray(140)
-            } else {
-                egui::Color32::from_gray(100)
-            },
-        )
+        (dis_pri_bg, dis_pri_fg)
     } else if is_dark {
         (egui::Color32::WHITE, egui::Color32::BLACK)
     } else {
@@ -407,7 +388,7 @@ pub fn paint_dashed_rect(
 
 /// Format an archive byte count concisely for the queue table (decimal MB / KB / B).
 pub fn format_file_size(bytes: u64) -> String {
-    if bytes >= 1_000_000 {
+    if bytes >= 999_500 {
         format!("{:.2} MB", bytes as f64 / 1_000_000.0)
     } else if bytes >= 1_000 {
         format!("{:.0} KB", bytes as f64 / 1_000.0)

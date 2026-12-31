@@ -16,6 +16,8 @@ use std::{
 pub const MAX_IMAGE_WIDTH: u32 = 20_000;
 pub const MAX_IMAGE_HEIGHT: u32 = 20_000;
 pub const MAX_IMAGE_ALLOC_BYTES: u64 = 512 * 1024 * 1024;
+/// WebP bitstream maximum dimension per axis (14-bit width/height minus 1).
+pub const MAX_WEBP_DIMENSION: u32 = 16_383;
 
 pub fn is_convertible_image(path: &str) -> bool {
     matches!(
@@ -136,6 +138,12 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             Ok(out)
         }
         OutputFormat::Webp => {
+            let (w, h) = (img.width(), img.height());
+            if w > MAX_WEBP_DIMENSION || h > MAX_WEBP_DIMENSION {
+                anyhow::bail!(
+                    "WebP dimensions {w}x{h} exceed format limit ({MAX_WEBP_DIMENSION}x{MAX_WEBP_DIMENSION})"
+                );
+            }
             // NR-06: encode RGB/RGBA buffers directly; avoid RGBA expansion for Luma8.
             let rgba_owned;
             let rgb_owned;
@@ -163,12 +171,15 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
                     )
                 }
             };
-            Ok(if settings.lossless {
+            let encoded = if settings.lossless {
                 encoder.encode_lossless()
             } else {
                 encoder.encode(sanitize_quality(settings.quality).clamp(0.0, 100.0))
+            };
+            if encoded.is_empty() {
+                anyhow::bail!("WebP encoder produced empty output for {w}x{h} image");
             }
-            .to_vec())
+            Ok(encoded.to_vec())
         }
         OutputFormat::Png => {
             // Best compression; drop alpha when opaque and use gray8/LA8 for
@@ -400,7 +411,11 @@ pub fn is_animated_image(bytes: &[u8]) -> bool {
             if kind == b"ANIM" || kind == b"ANMF" {
                 return true;
             }
-            if kind == b"VP8X" && len >= 10 && pos + 8 < bytes.len() && bytes[pos + 8] & 0x02 != 0 {
+            if kind == b"VP8X"
+                && len >= 10
+                && pos.checked_add(18).is_some_and(|end| end <= bytes.len())
+                && bytes[pos + 8] & 0x02 != 0
+            {
                 return true;
             }
             let Some(advance) = len.checked_add(len % 2).and_then(|n| n.checked_add(8)) else {
@@ -451,7 +466,7 @@ pub fn tiff_page_count(bytes: &[u8]) -> usize {
         _ => return 0,
     };
     let mut pages = 0usize;
-    while ifd != 0 && pages <= 1024 {
+    while ifd != 0 && pages < 2 {
         let Some(count) = u16_at(ifd) else { break };
         pages += 1;
         if pages > 1 {
@@ -508,18 +523,23 @@ fn page_worker_count_bounded(pages: usize, total_input_bytes: u64, max_page_byte
         .map(|n| n.get())
         .unwrap_or(1);
     let avg = (total_input_bytes / pages as u64).max(1);
-    // Use the larger of average and worst-case page size so one huge page
-    // mixed with many small pages does not over-subscribe decode memory.
-    let effective = avg.max(max_page_bytes);
+    // Use the larger of average and worst-case page size with a 2x working-buffer
+    // multiplier (decode + resize/encode) so mixed-size archives do not over-subscribe RAM.
+    let effective = avg.max(max_page_bytes).saturating_mul(2);
     let by_budget = (PAGE_WORKER_BUDGET_BYTES / effective).max(1) as usize;
     cores.min(MAX_PAGE_WORKERS).min(pages).min(by_budget).max(1)
 }
 
 fn estimate_decoded_bytes(bytes: &[u8]) -> u64 {
-    let reader = match ImageReader::new(Cursor::new(bytes)).with_guessed_format() {
+    let mut reader = match ImageReader::new(Cursor::new(bytes)).with_guessed_format() {
         Ok(r) => r,
         Err(_) => return bytes.len() as u64,
     };
+    let mut limits = image::Limits::no_limits();
+    limits.max_image_width = Some(MAX_IMAGE_WIDTH);
+    limits.max_image_height = Some(MAX_IMAGE_HEIGHT);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
+    reader.limits(limits);
     match reader.into_dimensions() {
         Ok((w, h)) => (w as u64)
             .saturating_mul(h as u64)
@@ -651,6 +671,14 @@ pub fn convert_image_entries_with_progress(
     // Dynamic work-stealing index across bounded workers so skewed page
     // sizes balance evenly; each worker tags outcomes with their original
     // page ordinal so application order remains deterministic.
+    struct AbortOnPanic<'a>(&'a AtomicBool);
+    impl Drop for AbortOnPanic<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+    }
     let next_ordinal = std::sync::atomic::AtomicUsize::new(0);
     let aborted = AtomicBool::new(false);
     let page_names_ref = &page_names;
@@ -663,6 +691,7 @@ pub fn convert_image_entries_with_progress(
             let next_ordinal = &next_ordinal;
             let aborted = &aborted;
             handles.push(scope.spawn(move || {
+                let _abort_guard = AbortOnPanic(aborted);
                 let mut out = Vec::new();
                 loop {
                     if cancel.is_some_and(|c| c.load(Ordering::Relaxed))

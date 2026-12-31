@@ -512,6 +512,9 @@ fn layout_and_theme_helpers_match_preview_contract() {
     assert_eq!(format_file_size(999), "999 B");
     assert_eq!(format_file_size(1_000), "1 KB");
     assert_eq!(format_file_size(512_400), "512 KB");
+    assert_eq!(format_file_size(999_499), "999 KB");
+    assert_eq!(format_file_size(999_500), "1.00 MB");
+    assert_eq!(format_file_size(999_999), "1.00 MB");
     assert_eq!(format_file_size(1_000_000), "1.00 MB");
     assert_eq!(format_file_size(18_400_000), "18.40 MB");
 

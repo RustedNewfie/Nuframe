@@ -309,6 +309,7 @@ impl NuframeApp {
     pub fn clear_queue(&mut self) {
         if !self.queue.is_empty() {
             self.last_cleared_queue = Some(std::mem::take(&mut self.queue));
+            self.queue_file_sizes.clear();
             self.last_undo_was_single_remove = false;
         }
     }
@@ -365,7 +366,8 @@ impl NuframeApp {
         if index < self.queue.len() {
             self.last_cleared_queue = Some(self.queue.clone());
             self.last_undo_was_single_remove = true;
-            self.queue.remove(index);
+            let removed = self.queue.remove(index);
+            self.queue_file_sizes.remove(&removed);
         }
     }
 
@@ -1441,7 +1443,7 @@ impl NuframeApp {
             let mut preview_clicked = false;
             let mut convert_clicked = false;
             let mut cancel_clicked = false;
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if let Some(job) = &self.active_job {
                     let page_frac = if job.page_total > 0 {
                         job.page_done as f32 / job.page_total as f32
@@ -2002,4 +2004,36 @@ pub fn run() -> eframe::Result<()> {
         options,
         Box::new(move |cc| Ok(Box::new(NuframeApp::new(cc, app_icon)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queue_file_sizes_pruned_on_remove_and_clear_and_restored_on_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.cbz");
+        let b = dir.path().join("b.cbz");
+        std::fs::write(&a, b"123").unwrap();
+        std::fs::write(&b, b"4567").unwrap();
+
+        let mut app = NuframeApp::default();
+        app.add_paths(vec![a.clone(), b.clone()]);
+        assert_eq!(app.queue_file_sizes.len(), 2);
+
+        app.remove_queue_item(0);
+        assert!(!app.queue_file_sizes.contains_key(&a));
+        assert!(app.queue_file_sizes.contains_key(&b));
+
+        assert!(app.undo_clear_queue());
+        assert_eq!(app.queue_file_sizes.get(&a), Some(&Some(3)));
+
+        app.clear_queue();
+        assert!(app.queue_file_sizes.is_empty());
+
+        assert!(app.undo_clear_queue());
+        assert_eq!(app.queue_file_sizes.get(&a), Some(&Some(3)));
+        assert_eq!(app.queue_file_sizes.get(&b), Some(&Some(4)));
+    }
 }

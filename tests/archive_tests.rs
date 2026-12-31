@@ -1,15 +1,16 @@
 #[cfg(unix)]
 use nuframe_comic_optimizer::archive::{
     collect_dir_entries_with_limits, read_rar_entries_with_bins,
+    read_rar_entries_with_bins_and_timeouts_filtered_cancellable,
 };
 use nuframe_comic_optimizer::{
     archive::{
         copy_file_noclobber, enforce_listing_limits, enforce_listing_limits_filtered,
         ensure_trailing_separator, is_os_junk_entry, non_destructive_output_path,
         parse_bsdtar_listing, prepare_rar_staging_entries, read_comic_entries,
-        read_zip_entries_with_limits, scrub_and_flatten_entries, unique_root_name,
-        write_comic_archive_noclobber, write_zip_max_compression, ListedEntry, MAX_ARCHIVE_BYTES,
-        MAX_ENTRY_BYTES,
+        read_tar_entries_with_limits, read_zip_entries_with_limits, scrub_and_flatten_entries,
+        unique_root_name, write_comic_archive_noclobber, write_zip_max_compression, ListedEntry,
+        MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES,
     },
     error::NuframeError,
     types::ArchiveFormat,
@@ -585,5 +586,90 @@ fn rar_loader_refuses_empty_or_unsized_bsdtar_listing_without_extracting() {
     assert!(
         !extracted_flag.exists(),
         "empty unrar or unsized bsdtar listing must not proceed to extraction"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn rar_loader_cancels_sleeping_extractor() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    use std::time::{Duration, Instant};
+
+    let dir = TempDir::new().unwrap();
+    let fake_archive = dir.path().join("slow.cbr");
+    std::fs::write(&fake_archive, b"fake").unwrap();
+
+    let fake_unrar = dir.path().join("slow-unrar.sh");
+    std::fs::write(
+        &fake_unrar,
+        "#!/bin/sh\nif [ \"$1\" = \"lt\" ]; then\n  printf '        Name: 001.jpg\\n        Type: File\\n        Size: 10\\n'\n  exit 0\nfi\nsleep 10\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_unrar, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let fake_bsdtar = dir.path().join("missing-bsdtar");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_trigger = Arc::clone(&cancel);
+    let handle = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(120));
+        cancel_trigger.store(true, Ordering::Relaxed);
+    });
+
+    let started = Instant::now();
+    let err = read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
+        &fake_archive,
+        &fake_unrar,
+        &fake_bsdtar,
+        Duration::from_secs(5),
+        Duration::from_secs(15),
+        false,
+        Some(&cancel),
+    )
+    .expect_err("sleeping extractor must abort on cancel");
+    handle.join().unwrap();
+
+    assert!(
+        matches!(err.downcast_ref::<NuframeError>(), Some(NuframeError::Cancelled)),
+        "expected Cancelled, got: {err}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "cancellation took too long: {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn tar_reader_propagates_invalid_header_size() {
+    let dir = TempDir::new().unwrap();
+    let bad_tar = dir.path().join("bad_size.cbt");
+    let mut header = [0u8; 512];
+    header[..8].copy_from_slice(b"page.jpg");
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    header[124..136].copy_from_slice(b"ZZZZZZZZZZZZ"); // invalid octal size
+    header[148..156].copy_from_slice(b"        ");
+    header[156] = b'0';
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    let checksum: u32 = header.iter().map(|&b| b as u32).sum();
+    let cksum_field = format!("{checksum:06o}\0 ");
+    header[148..156].copy_from_slice(cksum_field.as_bytes());
+
+    let mut data = Vec::with_capacity(1536);
+    data.extend_from_slice(&header);
+    data.extend_from_slice(&[0u8; 1024]);
+    std::fs::write(&bad_tar, data).unwrap();
+
+    let err = read_tar_entries_with_limits(&bad_tar, MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES)
+        .expect_err("invalid tar entry size must return an error");
+    assert!(
+        err.to_string().contains("size") || err.to_string().contains("Read tar"),
+        "unexpected error: {err}"
     );
 }

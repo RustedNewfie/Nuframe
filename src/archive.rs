@@ -10,7 +10,8 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 use tempfile::{NamedTempFile, TempDir};
@@ -291,7 +292,18 @@ fn read_magic_header(path: &Path) -> io::Result<[u8; 263]> {
     Ok(buf)
 }
 
-fn read_comic_entries_filtered_inner(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
+fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+}
+
+fn read_comic_entries_filtered_inner(
+    path: &Path,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<Entry>> {
+    if is_cancelled(cancel) {
+        return Err(NuframeError::Cancelled.into());
+    }
     let header = read_magic_header(path).with_context(|| format!("Open {}", path.display()))?;
     if matches!(&header[..4], b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08") {
         return read_zip_entries_filtered(path, filter_junk);
@@ -308,7 +320,7 @@ fn read_comic_entries_filtered_inner(path: &Path, filter_junk: bool) -> Result<V
         .unwrap_or("")
         .to_ascii_lowercase();
     match ext.as_str() {
-        "cbr" => read_rar_entries_filtered(path, filter_junk),
+        "cbr" => read_rar_entries_filtered_cancellable(path, filter_junk, cancel),
         "cb7" => read_sevenz_entries_filtered(path, filter_junk),
         // Extension fallback also covers v7 tars without ustar magic.
         "cbt" => read_tar_entries_filtered(path, filter_junk),
@@ -317,7 +329,17 @@ fn read_comic_entries_filtered_inner(path: &Path, filter_junk: bool) -> Result<V
 }
 
 pub fn read_comic_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
-    read_comic_entries_filtered_inner(path, filter_junk)
+    read_comic_entries_filtered_inner(path, filter_junk, None)
+}
+
+/// Like [`read_comic_entries_filtered`], propagating cancellation during archive
+/// dispatch and external RAR listing/extraction.
+pub fn read_comic_entries_filtered_cancellable(
+    path: &Path,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<Entry>> {
+    read_comic_entries_filtered_inner(path, filter_junk, cancel)
 }
 
 /// True when an entry would be scrubbed by name alone (NR-06 pre-read filter).
@@ -632,7 +654,11 @@ pub fn read_tar_entries_with_limits_filtered(
         }
         let mut bytes = Vec::new();
         if !(is_dir || filter_junk && is_name_filtered_entry(&raw_name)) {
-            if entry.header().size().unwrap_or(0) > max_entry_bytes {
+            let declared_size = entry
+                .header()
+                .size()
+                .with_context(|| format!("Read tar entry size for {raw_name}"))?;
+            if declared_size > max_entry_bytes {
                 return Err(NuframeError::EntryTooLarge {
                     name: raw_name,
                     limit: max_entry_bytes,
@@ -677,8 +703,20 @@ pub fn ensure_trailing_separator(path: &Path) -> OsString {
     out
 }
 
-fn read_rar_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
-    read_rar_entries_with_bins_filtered(path, Path::new("unrar"), Path::new("bsdtar"), filter_junk)
+fn read_rar_entries_filtered_cancellable(
+    path: &Path,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<Entry>> {
+    read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
+        path,
+        Path::new("unrar"),
+        Path::new("bsdtar"),
+        RAR_LIST_TIMEOUT,
+        RAR_EXTRACT_TIMEOUT,
+        filter_junk,
+        cancel,
+    )
 }
 
 /// One entry from a pre-extraction RAR listing (NR-01).
@@ -870,16 +908,41 @@ struct TimedOutput {
     output_incomplete: bool,
     stderr: Vec<u8>,
     timed_out: bool,
+    cancelled: bool,
 }
 
-/// Run a child with piped, byte-capped output and a wall-clock timeout.
-/// On expiry the child (and on Unix its own process group) is killed and
-/// reaped (NR-01).
-fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<TimedOutput> {
+fn kill_child_tree(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        extern "C" {
+            fn kill(pid: i32, sig: i32) -> i32;
+        }
+        const SIGKILL: i32 = 9;
+        if let Ok(pid) = i32::try_from(child.id()) {
+            if pid > 0 {
+                // SAFETY: `child` owns its own process group (`process_group(0)`),
+                // and `pid > 0` ensures we never signal group 0 or -1.
+                unsafe {
+                    let _ = kill(-pid, SIGKILL);
+                }
+            }
+        }
+    }
+    let _ = child.kill();
+}
+
+/// Run a child with piped, byte-capped output, cancellation polling, and a
+/// wall-clock timeout. On expiry or cancellation the child (and on Unix its
+/// own process group) is killed and reaped (NR-01).
+fn run_with_timeout_cancellable(
+    mut command: Command,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+) -> io::Result<TimedOutput> {
     let deadline = Instant::now()
         .checked_add(timeout)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "timeout duration overflow"))?;
-    // Own process group on Unix so a timeout kill also reaches any
+    // Own process group on Unix so a timeout/cancel kill also reaches any
     // grandchildren holding the output pipes open.
     #[cfg(unix)]
     {
@@ -915,32 +978,20 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
             .read_to_end(&mut buf);
         let _ = err_tx.send(buf);
     });
-    let (status, timed_out) = loop {
+    let (status, timed_out, cancelled) = loop {
         match child.try_wait() {
-            Ok(Some(status)) => break (status, false),
+            Ok(Some(status)) => break (status, false, false),
+            Ok(None) if is_cancelled(cancel) => {
+                kill_child_tree(&mut child);
+                break (child.wait()?, false, true);
+            }
             Ok(None) if Instant::now() >= deadline => {
-                #[cfg(unix)]
-                {
-                    extern "C" {
-                        fn kill(pid: i32, sig: i32) -> i32;
-                    }
-                    const SIGKILL: i32 = 9;
-                    if let Ok(pid) = i32::try_from(child.id()) {
-                        if pid > 0 {
-                            // SAFETY: `child` owns its own process group (`process_group(0)`),
-                            // and `pid > 0` ensures we never signal group 0 or -1.
-                            unsafe {
-                                let _ = kill(-pid, SIGKILL);
-                            }
-                        }
-                    }
-                }
-                let _ = child.kill();
-                break (child.wait()?, true);
+                kill_child_tree(&mut child);
+                break (child.wait()?, true, false);
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(err) => {
-                let _ = child.kill();
+                kill_child_tree(&mut child);
                 let _ = child.wait();
                 return Err(err);
             }
@@ -972,13 +1023,14 @@ fn run_with_timeout(mut command: Command, timeout: Duration) -> io::Result<Timed
     let (stdout, stdout_truncated, output_incomplete) = collect_out(out_rx, out_handle);
     let stderr = collect_err(err_rx, err_handle);
     Ok(TimedOutput {
-        success: status.success() && !timed_out,
+        success: status.success() && !timed_out && !cancelled,
         status: status.to_string(),
         stdout,
         stdout_truncated,
         output_incomplete,
         stderr,
         timed_out,
+        cancelled,
     })
 }
 
@@ -1046,10 +1098,35 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
     extract_timeout: Duration,
     filter_junk: bool,
 ) -> Result<Vec<Entry>> {
+    read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
+        path,
+        unrar_bin,
+        bsdtar_bin,
+        list_timeout,
+        extract_timeout,
+        filter_junk,
+        None,
+    )
+}
+
+/// Like [`read_rar_entries_with_bins_and_timeouts_filtered`], killing the
+/// running extractor immediately when `cancel` is set.
+pub fn read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
+    path: &Path,
+    unrar_bin: &Path,
+    bsdtar_bin: &Path,
+    list_timeout: Duration,
+    extract_timeout: Duration,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<Entry>> {
     let abs_path = absolutize_path(path)?;
     let mut errors = Vec::new();
 
     for tool in ["unrar", "bsdtar"] {
+        if is_cancelled(cancel) {
+            return Err(NuframeError::Cancelled.into());
+        }
         let bin = if tool == "unrar" {
             unrar_bin
         } else {
@@ -1065,7 +1142,10 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
             // `-f` takes `&abs_path` directly as its operand (never parsed as a flag).
             list_cmd.arg("-t").arg("-v").arg("-f").arg(&abs_path);
         }
-        let listed = match run_with_timeout(list_cmd, list_timeout) {
+        let listed = match run_with_timeout_cancellable(list_cmd, list_timeout, cancel) {
+            Ok(out) if out.cancelled => {
+                return Err(NuframeError::Cancelled.into());
+            }
             Ok(out) if out.stdout_truncated => {
                 return Err(NuframeError::Generic {
                     detail: format!(
@@ -1119,6 +1199,9 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
             errors.push("bsdtar list omitted entry sizes; refusing blind extraction".to_string());
             continue;
         }
+        if is_cancelled(cancel) {
+            return Err(NuframeError::Cancelled.into());
+        }
 
         // --- Extract into a fresh temp dir under timeout. ---
         let tmp = TempDir::new().context("Create temp extraction directory")?;
@@ -1143,7 +1226,10 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered(
                 .arg("-f")
                 .arg(&abs_path);
         }
-        match run_with_timeout(extract_cmd, extract_timeout) {
+        match run_with_timeout_cancellable(extract_cmd, extract_timeout, cancel) {
+            Ok(out) if out.cancelled => {
+                return Err(NuframeError::Cancelled.into());
+            }
             Ok(out) if out.success => {
                 let mut entries = Vec::new();
                 let mut total_bytes = 0u64;
@@ -1390,16 +1476,40 @@ pub fn write_comic_archive_noclobber(
     entries: &[Entry],
     format: ArchiveFormat,
 ) -> Result<(PathBuf, bool)> {
+    write_comic_archive_noclobber_cancellable(output_dir, source_path, entries, format, None)
+}
+
+/// Like [`write_comic_archive_noclobber`], checking `cancel` before staging and
+/// before persisting the final output archive.
+pub fn write_comic_archive_noclobber_cancellable(
+    output_dir: &Path,
+    source_path: &Path,
+    entries: &[Entry],
+    format: ArchiveFormat,
+    cancel: Option<&AtomicBool>,
+) -> Result<(PathBuf, bool)> {
+    if is_cancelled(cancel) {
+        return Err(NuframeError::Cancelled.into());
+    }
     fs::create_dir_all(output_dir)?;
     let abs_out_dir = absolutize_path(output_dir)?;
     if format == ArchiveFormat::Cbr {
-        if let Some(staged) = stage_rar_archive(&abs_out_dir, entries)? {
+        if let Some(staged) = stage_rar_archive_cancellable(&abs_out_dir, entries, cancel)? {
+            if is_cancelled(cancel) {
+                return Err(NuframeError::Cancelled.into());
+            }
             let final_path =
                 persist_file_noclobber(staged.path(), &abs_out_dir, source_path, format)?;
             return Ok((final_path, false));
         }
     }
+    if is_cancelled(cancel) {
+        return Err(NuframeError::Cancelled.into());
+    }
     let tmp = build_archive_tempfile(&abs_out_dir, entries, format)?;
+    if is_cancelled(cancel) {
+        return Err(NuframeError::Cancelled.into());
+    }
     let final_path = persist_tempfile_noclobber(tmp, &abs_out_dir, source_path, format)?;
     Ok((final_path, format == ArchiveFormat::Cbr))
 }
@@ -1682,7 +1792,7 @@ pub fn prepare_rar_staging_entries(entries: &[Entry]) -> Result<Vec<(String, &[u
 fn resolve_rar_cli() -> Option<PathBuf> {
     let paths = std::env::var_os("PATH")?;
     let names: &[&str] = if cfg!(windows) {
-        &["rar.exe", "rar.cmd", "rar.bat", "rar"]
+        &["rar.exe", "rar"]
     } else {
         &["rar"]
     };
@@ -1709,6 +1819,17 @@ fn resolve_rar_cli() -> Option<PathBuf> {
 }
 
 fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<StagedRar>> {
+    stage_rar_archive_cancellable(output_parent, entries, None)
+}
+
+fn stage_rar_archive_cancellable(
+    output_parent: &Path,
+    entries: &[Entry],
+    cancel: Option<&AtomicBool>,
+) -> Result<Option<StagedRar>> {
+    if is_cancelled(cancel) {
+        return Err(NuframeError::Cancelled.into());
+    }
     let staged_entries = prepare_rar_staging_entries(entries)?;
     if staged_entries.is_empty() {
         return Ok(None);
@@ -1738,6 +1859,9 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
 
     let mut list_content = String::new();
     for (name, bytes) in staged_entries {
+        if is_cancelled(cancel) {
+            return Err(NuframeError::Cancelled.into());
+        }
         let target = payload_dir.path().join(&name);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
@@ -1761,7 +1885,7 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
         .arg(&stage_rar)
         .arg(&list_arg)
         .current_dir(payload_dir.path());
-    let output = match run_with_timeout(rar_cmd, RAR_EXTRACT_TIMEOUT) {
+    let output = match run_with_timeout_cancellable(rar_cmd, RAR_EXTRACT_TIMEOUT, cancel) {
         Ok(out) => out,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             return Ok(None);
@@ -1770,6 +1894,9 @@ fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<S
             return Err(err).context("Run system `rar` command");
         }
     };
+    if output.cancelled {
+        return Err(NuframeError::Cancelled.into());
+    }
     if output.timed_out {
         return Err(NuframeError::RarTimeout {
             path: stage_rar.display().to_string(),

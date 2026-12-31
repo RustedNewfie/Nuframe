@@ -7,6 +7,7 @@ use std::{
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icon.ico");
+    println!("cargo:rerun-if-env-changed=NUFRAME_REQUIRE_RESOURCES");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -33,7 +34,10 @@ fn embed_windows_resources() -> Result<(), String> {
     let major = env::var("CARGO_PKG_VERSION_MAJOR").unwrap_or_else(|_| "0".into());
     let minor = env::var("CARGO_PKG_VERSION_MINOR").unwrap_or_else(|_| "0".into());
     let patch = env::var("CARGO_PKG_VERSION_PATCH").unwrap_or_else(|_| "0".into());
-    let icon_rc = icon_path.to_string_lossy().replace('\\', "/");
+    let icon_rc = icon_path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace('"', "\\\"");
 
     let rc_content = format!(
         r#"1 ICON "{icon_rc}"
@@ -53,7 +57,7 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "RustedNewfie\0"
             VALUE "FileDescription", "Nuframe - Comic Optimizer\0"
-            VALUE "FileVersion", "{version}.0\0"
+            VALUE "FileVersion", "{major}.{minor}.{patch}.0\0"
             VALUE "InternalName", "nuframe-comic-optimizer\0"
             VALUE "LegalCopyright", "MIT License - RustedNewfie\0"
             VALUE "OriginalFilename", "nuframe-comic-optimizer.exe\0"
@@ -80,16 +84,9 @@ END
         let windres = find_in_path("windres")
             .or_else(|| find_in_path("windres.exe"))
             .ok_or_else(|| "windres not found in PATH".to_string())?;
-        let status = Command::new(windres)
-            .arg("-i")
-            .arg(&rc_path)
-            .arg("-o")
-            .arg(&out_obj)
-            .status()
-            .map_err(|e| format!("run windres: {e}"))?;
-        if !status.success() {
-            return Err(format!("windres exited with {status}"));
-        }
+        let mut cmd = Command::new(windres);
+        cmd.arg("-i").arg(&rc_path).arg("-o").arg(&out_obj);
+        run_resource_tool("windres", &mut cmd)?;
         println!(
             "cargo:rustc-link-arg-bin=nuframe-comic-optimizer={}",
             out_obj.display()
@@ -100,20 +97,35 @@ END
     let rc_exe = find_rc_exe(&target_arch)
         .ok_or_else(|| "rc.exe not found in PATH or Windows Kits".to_string())?;
     let out_res = out_dir.join("nuframe.res");
-    let status = Command::new(rc_exe)
-        .arg("/nologo")
-        .arg("/fo")
-        .arg(&out_res)
-        .arg(&rc_path)
-        .status()
-        .map_err(|e| format!("run rc.exe: {e}"))?;
-    if !status.success() {
-        return Err(format!("rc.exe exited with {status}"));
-    }
+    let mut cmd = Command::new(rc_exe);
+    cmd.arg("/nologo").arg("/fo").arg(&out_res).arg(&rc_path);
+    run_resource_tool("rc.exe", &mut cmd)?;
     println!(
         "cargo:rustc-link-arg-bin=nuframe-comic-optimizer={}",
         out_res.display()
     );
+    Ok(())
+}
+
+fn run_resource_tool(tool_name: &str, cmd: &mut Command) -> Result<(), String> {
+    let output = cmd
+        .output()
+        .map_err(|e| format!("run {tool_name}: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let detail = if stderr.is_empty() {
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        } else {
+            stderr
+        };
+        if detail.is_empty() {
+            return Err(format!("{tool_name} exited with {}", output.status));
+        }
+        return Err(format!(
+            "{tool_name} exited with {}: {detail}",
+            output.status
+        ));
+    }
     Ok(())
 }
 
@@ -149,8 +161,16 @@ fn find_rc_exe(target_arch: &str) -> Option<PathBuf> {
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.is_dir())
             .collect();
-        versions.sort();
-        versions.reverse();
+        versions.sort_by(|a, b| {
+            let va = parse_sdk_version(a);
+            let vb = parse_sdk_version(b);
+            match (va, vb) {
+                (Some(pa), Some(pb)) => pb.cmp(&pa).then_with(|| b.cmp(a)),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => b.cmp(a),
+            }
+        });
         for ver_dir in versions {
             let candidate = ver_dir.join(sdk_arch).join("rc.exe");
             if candidate.is_file() {
@@ -159,4 +179,9 @@ fn find_rc_exe(target_arch: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn parse_sdk_version(path: &Path) -> Option<Vec<u32>> {
+    let name = path.file_name()?.to_str()?;
+    name.split('.').map(|part| part.parse::<u32>().ok()).collect()
 }

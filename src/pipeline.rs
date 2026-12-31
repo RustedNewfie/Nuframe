@@ -1,6 +1,7 @@
 use crate::{
     archive::{
-        read_comic_entries_filtered, scrub_and_flatten_entries, write_comic_archive_noclobber,
+        read_comic_entries_filtered_cancellable, scrub_and_flatten_entries,
+        write_comic_archive_noclobber_cancellable,
     },
     error::NuframeError,
     imaging::convert_image_entries_with_progress,
@@ -10,7 +11,7 @@ use anyhow::Result;
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, Ordering},
 };
 use tempfile::TempDir;
 
@@ -82,12 +83,19 @@ pub fn process_comic_with_progress(
     };
 
     let orig_bytes = meta.len();
-    let raw_entries = read_comic_entries_filtered(source_path, settings.remove_os_junk)?;
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err(NuframeError::Cancelled.into());
+    }
+    let raw_entries =
+        read_comic_entries_filtered_cancellable(source_path, settings.remove_os_junk, cancel)?;
     if raw_entries.is_empty() {
         return Err(NuframeError::ArchiveEmpty {
             path: source_path.display().to_string(),
         }
         .into());
+    }
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err(NuframeError::Cancelled.into());
     }
 
     let (mut entries, os_junk_removed, non_images_removed, flattened, comicinfo_preserved) =
@@ -116,8 +124,16 @@ pub fn process_comic_with_progress(
         stats.add_detail("ComicInfo.xml", "preserved");
     }
 
-    let (written_path, used_fallback) =
-        write_comic_archive_noclobber(&out_root, source_path, &entries, settings.archive_format)?;
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err(NuframeError::Cancelled.into());
+    }
+    let (written_path, used_fallback) = write_comic_archive_noclobber_cancellable(
+        &out_root,
+        source_path,
+        &entries,
+        settings.archive_format,
+        cancel,
+    )?;
     stats.cbr_zip_fallback = used_fallback;
     if used_fallback {
         stats.add_detail("container", "ZIP (.cbr extension, no system rar)");

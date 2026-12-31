@@ -77,7 +77,7 @@ Verify downloads against `SHA256SUMS.txt` or the per-file `*.sha256` checksums p
 
 - **Preview** runs the full pipeline inside temporary storage without writing output files. Review filename-only size changes (`orig→new MB (% saved)`), cleanup counts, and the bold batch summary (`<success> out of <total> successfully converted - Saved <saved MB> (<% saved>)`) inside the read-only, color-coded selectable console (`Cmd+A` / `Cmd+C`; warnings appear in high-contrast amber).
 - **Convert** runs the same pipeline and writes the optimized archives to the chosen output folder, auto-suffixing `-1`, `-2`, ... instead of overwriting existing files. Source archives are never modified.
-- Both **Preview** and **Convert** run in the background with a live progress bar (archive and page counts) and a **Cancel** button that stops between pages, so the window stays responsive during large batches. Mutating controls and macOS menu **Add comics…** / **Settings…** actions are locked while a batch runs.
+- Both **Preview** and **Convert** run in the background with a live progress bar (archive and page counts) and a **Cancel** button that stops between pages, pipeline stages, and during external RAR listing/extraction, so the window stays responsive during large batches. Mutating controls and macOS menu **Add comics…** / **Settings…** actions are locked while a batch runs.
 - A corrupt page no longer aborts the whole comic: it is skipped, reported in the log in your language, and the remaining pages convert. The archive fails only when no page can be converted.
 - Pages with EXIF orientation are rotated/flipped to appear as authored. Animated images (GIF/PNG/WebP) and multi-page TIFFs convert from the first frame/page with a log warning. `.cbt` (tar) output uses GNU headers so long comic paths are preserved intact.
 
@@ -87,7 +87,7 @@ Embedded ICC color profiles are not preserved: page pixels are treated as sRGB a
 
 ## 6. Settings & Themes
 
-Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; native macOS menus update immediately when you change language) to save your preferences atomically to `settings.cfg` (if validation or saving fails, live settings remain unchanged and the error is shown inline; **Reset defaults** restores default dimensions, language, and theme):
+Open **Settings** from the top bar (or `Nuframe → Settings…` on macOS; native macOS menus update immediately when you change language) to save your preferences atomically to `settings.cfg` (if validation or saving fails, live settings remain unchanged and the error is shown inline; **Reset defaults** restores default dimensions and light theme while reverting any unsaved language draft back to your active language):
 - **Default max dimensions** (width `240–4,320 px`, height `320–7,680 px`)
 - **App language** (all 44 languages fully localized with live tooltips; painted vector flags in the picker). Until you save a choice, Nuframe follows your system language: on macOS it reads the global `AppleLanguages`/`AppleLocale` preferences (the bundle declares all 44 languages, so the per-app language setting in macOS System Settings also applies), elsewhere the `LC_ALL`/`LC_MESSAGES`/`LANG` environment, falling back to English
 - **Appearance theme**: **Paper (Light)** or **Inverted (Dark)**

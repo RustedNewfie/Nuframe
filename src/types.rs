@@ -439,5 +439,9 @@ pub fn save_prefs(path: &Path, prefs: &Prefs) -> anyhow::Result<()> {
     tmp.write_all(serialize_prefs(prefs).as_bytes())?;
     tmp.as_file().sync_all()?;
     tmp.persist(path).map_err(|err| err.error)?;
+    #[cfg(unix)]
+    if let Ok(dir) = fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
     Ok(())
 }
