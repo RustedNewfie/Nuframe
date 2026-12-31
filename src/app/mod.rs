@@ -166,9 +166,12 @@ impl Drop for NuframeApp {
         self.native_menu = None;
         if let Some(mut job) = self.active_job.take() {
             job.cancel.store(true, Ordering::Relaxed);
-            if let Some(handle) = job.handle.take() {
-                let _ = handle.join();
-            }
+            // NR2-02: detach instead of joining on the UI thread, so
+            // closing the window never hangs behind a long decode/write.
+            // The worker owns its inputs, checks `cancel` between stages,
+            // writes only via noclobber tempfile persist, and exits on its
+            // own; dropping the handle detaches it.
+            let _ = job.handle.take();
         }
     }
 }

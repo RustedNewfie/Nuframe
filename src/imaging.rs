@@ -599,6 +599,9 @@ fn convert_one_page(name: &str, bytes: &[u8], settings: Settings) -> PageOutcome
 /// in that same order regardless of completion order. Corrupt pages
 /// are skipped and reported (NR-05); `cancel` is checked before every
 /// page and `progress(done, total)` fires after every page (NR-08).
+/// Conversion runs in bounded chunks applied incrementally (NR2-03);
+/// a mid-conversion cancel may leave earlier chunks already converted,
+/// so callers retry from the source archive, not from `entries`.
 pub fn convert_image_entries_with_progress(
     entries: &mut Vec<Entry>,
     settings: Settings,
@@ -606,6 +609,10 @@ pub fn convert_image_entries_with_progress(
     cancel: Option<&AtomicBool>,
     progress: Option<&(dyn Fn(usize, usize) + Sync)>,
 ) -> Result<()> {
+    // NR2-02: a conversion cancelled before it starts leaves entries intact.
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err(NuframeError::Cancelled.into());
+    }
     // Seed with kept non-image paths so rewritten image names can never collide with them.
     let mut used_lower: HashSet<String> = entries
         .iter()
@@ -641,17 +648,15 @@ pub fn convert_image_entries_with_progress(
     }
 
     let page_names: Vec<String> = page_indices.iter().map(|&i| entries[i].0.clone()).collect();
-    let (total_input, max_page) = page_indices.iter().fold((0u64, 0u64), |(sum, peak), &i| {
-        let est = estimate_decoded_bytes(&entries[i].1);
-        (sum.saturating_add(est), peak.max(est))
-    });
-    let workers = page_worker_count_bounded(total_pages, total_input, max_page);
+    // Probe each page header once (NR2-07) and reuse for worker sizing
+    // and chunking instead of re-parsing per decision.
+    let estimates: Vec<u64> = page_indices
+        .iter()
+        .map(|&i| estimate_decoded_bytes(&entries[i].1))
+        .collect();
     let done = std::sync::atomic::AtomicUsize::new(0);
     let progress_lock = std::sync::Mutex::new(progress);
     let report = |done: &std::sync::atomic::AtomicUsize| {
-        // Increment inside the lock so emitted counts are monotonic
-        // even when workers finish out of order; recover from poison so
-        // progress reporting keeps running after a worker panic.
         let guard = progress_lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -661,16 +666,6 @@ pub fn convert_image_entries_with_progress(
         }
     };
 
-    // Workers borrow page bytes from `entries` instead of taking them:
-    // on cancellation or worker panic the caller keeps the original
-    // entries intact and can retry, so source buffers must survive
-    // until outcomes are applied below.
-    let entries_ref = &*entries;
-    let page_indices_ref = &page_indices;
-
-    // Dynamic work-stealing index across bounded workers so skewed page
-    // sizes balance evenly; each worker tags outcomes with their original
-    // page ordinal so application order remains deterministic.
     struct AbortOnPanic<'a>(&'a AtomicBool);
     impl Drop for AbortOnPanic<'_> {
         fn drop(&mut self) {
@@ -679,88 +674,126 @@ pub fn convert_image_entries_with_progress(
             }
         }
     }
-    let next_ordinal = std::sync::atomic::AtomicUsize::new(0);
-    let aborted = AtomicBool::new(false);
-    let page_names_ref = &page_names;
-    let mut worker_panicked = false;
-    let outcomes: Vec<(usize, PageOutcome)> = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(workers);
-        for _ in 0..workers {
-            let done = &done;
-            let report = &report;
-            let next_ordinal = &next_ordinal;
-            let aborted = &aborted;
-            handles.push(scope.spawn(move || {
-                let _abort_guard = AbortOnPanic(aborted);
-                let mut out = Vec::new();
-                loop {
-                    if cancel.is_some_and(|c| c.load(Ordering::Relaxed))
-                        || aborted.load(Ordering::Relaxed)
-                    {
-                        break;
-                    }
-                    let ordinal = next_ordinal.fetch_add(1, Ordering::Relaxed);
-                    if ordinal >= total_pages {
-                        break;
-                    }
-                    let bytes = &entries_ref[page_indices_ref[ordinal]].1;
-                    let outcome = convert_one_page(&page_names_ref[ordinal], bytes, settings);
-                    out.push((ordinal, outcome));
-                    report(done);
-                }
-                out
-            }));
-        }
-        let mut all = Vec::with_capacity(total_pages);
-        for handle in handles {
-            match handle.join() {
-                Ok(mut part) => all.append(&mut part),
-                Err(_) => {
-                    worker_panicked = true;
-                    aborted.store(true, Ordering::Relaxed);
-                }
-            }
-        }
-        all
-    });
-    if worker_panicked {
-        return Err(NuframeError::Generic {
-            detail: "Page conversion worker panicked".to_string(),
-        }
-        .into());
-    }
-    if outcomes.len() < total_pages {
-        return Err(NuframeError::Cancelled.into());
-    }
-    let mut outcomes = outcomes;
-    outcomes.sort_by_key(|(ordinal, _)| *ordinal);
 
-    // Apply in original page order: stats, warnings, names, removals.
+    // NR2-03: convert in bounded chunks and apply each chunk before
+    // starting the next, so converted outputs never accumulate for the
+    // whole archive while every original is still alive. Peak is roughly
+    // remaining originals + one chunk of outputs + per-worker decoded
+    // buffers (bounded by PAGE_WORKER_BUDGET_BYTES / MAX_IMAGE_ALLOC_BYTES
+    // for a single huge page, which forces one worker).
+    const CHUNK_INPUT_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
     let mut remove: HashSet<usize> = HashSet::new();
-    for (ordinal, outcome) in outcomes {
-        let index = page_indices[ordinal];
-        match outcome.result {
-            Ok(new_bytes) => {
-                stats.issues += outcome.warnings.len();
-                stats.warnings.extend(outcome.warnings);
-                if outcome.resized {
-                    stats.resized += 1;
-                }
-                if outcome.grayscaled {
-                    stats.grayscale += 1;
-                }
-                entries[index].1 = new_bytes;
-                entries[index].0 = target_names[ordinal].clone();
-                stats.images += 1;
+    let mut ordinal_start = 0usize;
+    while ordinal_start < total_pages {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(NuframeError::Cancelled.into());
+        }
+        let mut ordinal_end = ordinal_start;
+        let mut chunk_bytes = 0u64;
+        while ordinal_end < total_pages {
+            let est = estimates[ordinal_end];
+            if ordinal_end > ordinal_start
+                && chunk_bytes.saturating_add(est) > CHUNK_INPUT_BUDGET_BYTES
+            {
+                break;
             }
-            Err(_) => {
-                stats.issues += 1;
-                stats.warnings.push(NuframeError::PageSkipped {
-                    name: page_names[ordinal].clone(),
-                });
-                remove.insert(index);
+            chunk_bytes = chunk_bytes.saturating_add(est);
+            ordinal_end += 1;
+        }
+        let chunk_len = ordinal_end - ordinal_start;
+        let chunk_max = estimates[ordinal_start..ordinal_end]
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0);
+        let workers = page_worker_count_bounded(chunk_len, chunk_bytes, chunk_max);
+        let next_ordinal = std::sync::atomic::AtomicUsize::new(ordinal_start);
+        let aborted = AtomicBool::new(false);
+        let mut worker_panicked = false;
+        let outcomes: Vec<(usize, PageOutcome)> = {
+            let entries_ref = &*entries;
+            let page_indices_ref = &page_indices;
+            let page_names_ref = &page_names;
+            std::thread::scope(|scope| {
+                let mut handles = Vec::with_capacity(workers);
+                for _ in 0..workers {
+                    let done = &done;
+                    let report = &report;
+                    let next_ordinal = &next_ordinal;
+                    let aborted = &aborted;
+                    handles.push(scope.spawn(move || {
+                        let _abort_guard = AbortOnPanic(aborted);
+                        let mut out = Vec::new();
+                        loop {
+                            if cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+                                || aborted.load(Ordering::Relaxed)
+                            {
+                                break;
+                            }
+                            let ordinal = next_ordinal.fetch_add(1, Ordering::Relaxed);
+                            if ordinal >= ordinal_end {
+                                break;
+                            }
+                            let bytes = &entries_ref[page_indices_ref[ordinal]].1;
+                            let outcome =
+                                convert_one_page(&page_names_ref[ordinal], bytes, settings);
+                            out.push((ordinal, outcome));
+                            report(done);
+                        }
+                        out
+                    }));
+                }
+                let mut all = Vec::with_capacity(chunk_len);
+                for handle in handles {
+                    match handle.join() {
+                        Ok(mut part) => all.append(&mut part),
+                        Err(_) => {
+                            worker_panicked = true;
+                            aborted.store(true, Ordering::Relaxed);
+                        }
+                    }
+                }
+                all
+            })
+        };
+        if worker_panicked {
+            return Err(NuframeError::Generic {
+                detail: "Page conversion worker panicked".to_string(),
+            }
+            .into());
+        }
+        if outcomes.len() < chunk_len {
+            return Err(NuframeError::Cancelled.into());
+        }
+        let mut outcomes = outcomes;
+        outcomes.sort_by_key(|(ordinal, _)| *ordinal);
+        // Apply this chunk in original page order, freeing originals.
+        for (ordinal, outcome) in outcomes {
+            let index = page_indices[ordinal];
+            match outcome.result {
+                Ok(new_bytes) => {
+                    stats.issues += outcome.warnings.len();
+                    stats.warnings.extend(outcome.warnings);
+                    if outcome.resized {
+                        stats.resized += 1;
+                    }
+                    if outcome.grayscaled {
+                        stats.grayscale += 1;
+                    }
+                    entries[index].1 = new_bytes;
+                    entries[index].0 = target_names[ordinal].clone();
+                    stats.images += 1;
+                }
+                Err(_) => {
+                    stats.issues += 1;
+                    stats.warnings.push(NuframeError::PageSkipped {
+                        name: page_names[ordinal].clone(),
+                    });
+                    remove.insert(index);
+                }
             }
         }
+        ordinal_start = ordinal_end;
     }
     if !remove.is_empty() {
         let mut i = 0usize;
