@@ -5,7 +5,7 @@
 use image::ImageEncoder;
 use nuframe_comic_optimizer::{
     archive::{
-        read_rar_entries_with_bins, read_sevenz_entries_with_limits_filtered_cancellable,
+        read_sevenz_entries_with_limits_filtered_cancellable,
         read_tar_entries_with_limits_filtered_cancellable,
         read_zip_entries_with_limits_filtered_cancellable, write_comic_archive,
         write_zip_max_compression_cancellable, MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES,
@@ -14,6 +14,8 @@ use nuframe_comic_optimizer::{
     imaging::convert_image_entries,
     types::{ArchiveFormat, Settings, Stats},
 };
+#[cfg(unix)]
+use nuframe_comic_optimizer::archive::read_rar_entries_with_bins;
 use std::sync::atomic::AtomicBool;
 use tempfile::TempDir;
 
