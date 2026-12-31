@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.3.0] - Unreleased
 
+### Added
+- **Homebrew install for macOS (recommended):** `brew install --cask rustednewfie/tap/nuframe`. The cask removes the quarantine attribute from the installed app, so there is no Gatekeeper prompt on first launch; the app remains ad-hoc signed and not notarized. The DMG from Releases remains available as an alternative, with the macOS 15+ **Open Anyway** first-launch step. Documented in README.md and USER_GUIDE.md.
+
 ### Fixed
 - **Optimization options panel fits the default window:** removed the E-Ink grayscale preview bar (desktop + web preview) and tightened panel spacing, so the right-hand options card no longer clips its heading or overflows the bottom at the default `1060×700` window size. The 4-level grayscale conversion itself is unchanged.
 
