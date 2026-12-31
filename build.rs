@@ -108,9 +108,7 @@ END
 }
 
 fn run_resource_tool(tool_name: &str, cmd: &mut Command) -> Result<(), String> {
-    let output = cmd
-        .output()
-        .map_err(|e| format!("run {tool_name}: {e}"))?;
+    let output = cmd.output().map_err(|e| format!("run {tool_name}: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         let detail = if stderr.is_empty() {
@@ -183,5 +181,7 @@ fn find_rc_exe(target_arch: &str) -> Option<PathBuf> {
 
 fn parse_sdk_version(path: &Path) -> Option<Vec<u32>> {
     let name = path.file_name()?.to_str()?;
-    name.split('.').map(|part| part.parse::<u32>().ok()).collect()
+    name.split('.')
+        .map(|part| part.parse::<u32>().ok())
+        .collect()
 }

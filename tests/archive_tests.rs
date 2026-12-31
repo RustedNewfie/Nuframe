@@ -633,7 +633,10 @@ fn rar_loader_cancels_sleeping_extractor() {
     handle.join().unwrap();
 
     assert!(
-        matches!(err.downcast_ref::<NuframeError>(), Some(NuframeError::Cancelled)),
+        matches!(
+            err.downcast_ref::<NuframeError>(),
+            Some(NuframeError::Cancelled)
+        ),
         "expected Cancelled, got: {err}"
     );
     assert!(
