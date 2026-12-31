@@ -4,12 +4,19 @@ Welcome to **Nuframe - Comic Optimizer**, a batch comic book optimizer designed 
 
 ## 1. Installation & Launching (macOS, Windows & Linux)
 
-### macOS — Option A: Pre-Built `.dmg` Installer
+### macOS — Option A: Homebrew (Recommended)
+```sh
+brew install --cask rustednewfie/tap/nuframe
+```
+
+The cask removes the quarantine attribute from the installed app, so there is no Gatekeeper prompt on first launch. Nuframe is still ad-hoc signed and not notarized; Homebrew does not change that.
+
+### macOS — Option B: Pre-Built `.dmg` Installer
 Open `Nuframe-0.3.0-universal.dmg` (Apple Silicon + Intel), `Nuframe-0.3.0-apple-silicon.dmg`, or `Nuframe-0.3.0-intel.dmg` and drag **Nuframe.app** into **Applications**.
 
 The app is ad-hoc signed, so Gatekeeper may block the first launch. On macOS 15+ the old right-click → **Open** shortcut no longer bypasses Gatekeeper; instead open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nuframe message, or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
 
-### macOS — Option B: Building from Source
+### macOS — Option C: Building from Source
 Requires Rust **1.95+** ([rustup.rs](https://rustup.rs)) and the Xcode Command Line Tools (`xcode-select --install`):
 
 ```sh
@@ -89,7 +96,7 @@ The **About** dialog shows version and contact links. Financial support is never
 
 ## 7. Troubleshooting & Known Limitations
 
-- **macOS Gatekeeper blocks the first launch**: The app is ad-hoc signed. On macOS 15+, open **System Settings → Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
+- **macOS Gatekeeper blocks the first launch**: This applies to the DMG install; the Homebrew cask removes the quarantine attribute, so it shows no Gatekeeper prompt. The app is ad-hoc signed and not notarized either way. For a DMG install on macOS 15+, open **System Settings → Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
 - **Windows SmartScreen warning**: The installer is unsigned; click **More info** → **Run anyway**.
 - **`.cbr` output without `rar` installed**: Nuframe writes ZIP data with the `.cbr` extension. Modern comic readers open it transparently, but strict RAR-only tools may reject it; install the system `rar` command or export as `.cbz` instead.
 - **Lossy re-encoding**: JPEG and lossy WebP permanently discard image detail. Choose **PNG** or **Lossless WebP** for exact pixels.

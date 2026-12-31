@@ -63,9 +63,17 @@ The optimizer rewrites each comic archive page by page:
 
 ## Download & install
 
-Pre-built artifacts are published on the [Releases page](https://github.com/RustedNewfie/Nuframe/releases/latest) (15 files per release: 7 binaries — 3 macOS `.dmg`, Windows setup `.exe` + portable `.zip`, and 2 Linux `.AppImage` — plus per-file `*.sha256` checksums and `SHA256SUMS.txt`; verify downloads against them). Artifact names carry the release version, e.g. `Nuframe-<version>-universal.dmg`. See [USER_GUIDE.md](USER_GUIDE.md#1-installation--launching-macos-windows--linux) for per-platform steps.
+**macOS (recommended) — Homebrew:**
 
-- **macOS (ad-hoc signed):** drag **Nuframe.app** into **Applications**. If Gatekeeper blocks the first launch, on macOS 15+ open **System Settings → Privacy & Security** and click **Open Anyway** (right-click → **Open** no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
+```sh
+brew install --cask rustednewfie/tap/nuframe
+```
+
+The cask removes the quarantine attribute from the installed app, so there is no Gatekeeper prompt on first launch. Nuframe is still ad-hoc signed and not notarized; Homebrew does not change that.
+
+Pre-built artifacts are also published on the [Releases page](https://github.com/RustedNewfie/Nuframe/releases/latest) (15 files per release: 7 binaries — 3 macOS `.dmg`, Windows setup `.exe` + portable `.zip`, and 2 Linux `.AppImage` — plus per-file `*.sha256` checksums and `SHA256SUMS.txt`; verify downloads against them). Artifact names carry the release version, e.g. `Nuframe-<version>-universal.dmg`. See [USER_GUIDE.md](USER_GUIDE.md#1-installation--launching-macos-windows--linux) for per-platform steps.
+
+- **macOS (DMG alternative, ad-hoc signed):** drag **Nuframe.app** into **Applications**. If Gatekeeper blocks the first launch, on macOS 15+ open **System Settings → Privacy & Security** and click **Open Anyway** (right-click → **Open** no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nuframe.app` in Terminal.
 - **Windows (unsigned):** if SmartScreen warns, click **More info** → **Run anyway**. The setup installer offers an optional "Open With" registration task that never changes extension defaults.
 - **Linux:** `chmod +x Nuframe-<version>-linux-<arch>.AppImage`, then launch it.
 
