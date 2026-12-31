@@ -306,13 +306,13 @@ fn read_comic_entries_filtered_inner(
     }
     let header = read_magic_header(path).with_context(|| format!("Open {}", path.display()))?;
     if matches!(&header[..4], b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08") {
-        return read_zip_entries_filtered(path, filter_junk);
+        return read_zip_entries_filtered_cancellable(path, filter_junk, cancel);
     }
     if header[..6] == [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C] {
-        return read_sevenz_entries_filtered(path, filter_junk);
+        return read_sevenz_entries_filtered_cancellable(path, filter_junk, cancel);
     }
     if &header[257..262] == b"ustar" && matches!(header[262], 0 | b' ') {
-        return read_tar_entries_filtered(path, filter_junk);
+        return read_tar_entries_filtered_cancellable(path, filter_junk, cancel);
     }
     let ext = path
         .extension()
@@ -321,10 +321,10 @@ fn read_comic_entries_filtered_inner(
         .to_ascii_lowercase();
     match ext.as_str() {
         "cbr" => read_rar_entries_filtered_cancellable(path, filter_junk, cancel),
-        "cb7" => read_sevenz_entries_filtered(path, filter_junk),
+        "cb7" => read_sevenz_entries_filtered_cancellable(path, filter_junk, cancel),
         // Extension fallback also covers v7 tars without ustar magic.
-        "cbt" => read_tar_entries_filtered(path, filter_junk),
-        _ => read_zip_entries_filtered(path, filter_junk),
+        "cbt" => read_tar_entries_filtered_cancellable(path, filter_junk, cancel),
+        _ => read_zip_entries_filtered_cancellable(path, filter_junk, cancel),
     }
 }
 
@@ -347,8 +347,18 @@ pub fn is_name_filtered_entry(name: &str) -> bool {
     is_os_junk_entry(name) || (!is_convertible_image(name) && !is_comicinfo_entry(name))
 }
 
-fn read_zip_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
-    read_zip_entries_with_limits_filtered(path, MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES, filter_junk)
+fn read_zip_entries_filtered_cancellable(
+    path: &Path,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<Entry>> {
+    read_zip_entries_with_limits_filtered_cancellable(
+        path,
+        MAX_ENTRY_BYTES,
+        MAX_ARCHIVE_BYTES,
+        filter_junk,
+        cancel,
+    )
 }
 
 /// Read ZIP archive entries while enforcing per-entry, total, and entry-count caps.
@@ -369,6 +379,24 @@ pub fn read_zip_entries_with_limits_filtered(
     max_total_bytes: u64,
     filter_junk: bool,
 ) -> Result<Vec<Entry>> {
+    read_zip_entries_with_limits_filtered_cancellable(
+        path,
+        max_entry_bytes,
+        max_total_bytes,
+        filter_junk,
+        None,
+    )
+}
+
+/// [`read_zip_entries_with_limits_filtered`] checking `cancel` before every
+/// entry (NR2-02). A single entry's decompression is not interruptible.
+pub fn read_zip_entries_with_limits_filtered_cancellable(
+    path: &Path,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<Entry>> {
     let file = File::open(path).with_context(|| format!("Open {}", path.display()))?;
     let mut archive =
         ZipArchive::new(file).with_context(|| format!("Read ZIP {}", path.display()))?;
@@ -382,6 +410,9 @@ pub fn read_zip_entries_with_limits_filtered(
     let mut entries = Vec::with_capacity(archive.len().min(4096));
     let mut total_bytes = 0u64;
     for i in 0..archive.len() {
+        if is_cancelled(cancel) {
+            return Err(NuframeError::Cancelled.into());
+        }
         let entry = archive.by_index(i)?;
         let raw_name = entry.name()?.into_owned();
         if !is_safe_archive_path(&raw_name) {
@@ -415,8 +446,18 @@ pub fn read_zip_entries_with_limits_filtered(
     Ok(entries)
 }
 
-fn read_sevenz_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
-    read_sevenz_entries_with_limits_filtered(path, MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES, filter_junk)
+fn read_sevenz_entries_filtered_cancellable(
+    path: &Path,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<Entry>> {
+    read_sevenz_entries_with_limits_filtered_cancellable(
+        path,
+        MAX_ENTRY_BYTES,
+        MAX_ARCHIVE_BYTES,
+        filter_junk,
+        cancel,
+    )
 }
 
 /// Read 7z (`.cb7`) archive entries while enforcing per-entry, total, and
@@ -438,6 +479,25 @@ pub fn read_sevenz_entries_with_limits_filtered(
     max_entry_bytes: u64,
     max_total_bytes: u64,
     filter_junk: bool,
+) -> Result<Vec<Entry>> {
+    read_sevenz_entries_with_limits_filtered_cancellable(
+        path,
+        max_entry_bytes,
+        max_total_bytes,
+        filter_junk,
+        None,
+    )
+}
+
+/// [`read_sevenz_entries_with_limits_filtered`] checking `cancel` before
+/// every decoded entry (NR2-02); the solid-block decode of one entry is
+/// not interruptible, but the callback stops before the next entry.
+pub fn read_sevenz_entries_with_limits_filtered_cancellable(
+    path: &Path,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<Entry>> {
     let file = File::open(path).with_context(|| format!("Open {}", path.display()))?;
     let mut reader = sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty())
@@ -519,6 +579,10 @@ pub fn read_sevenz_entries_with_limits_filtered(
     let mut total_bytes = 0u64;
     let mut failure: Option<anyhow::Error> = None;
     let decode_result = reader.for_each_entries_with_decision(|entry, data| {
+        if is_cancelled(cancel) {
+            failure = Some(NuframeError::Cancelled.into());
+            return Ok(sevenz_rust2::EntryDecision::Stop);
+        }
         if entry.is_anti_item {
             return Ok(sevenz_rust2::EntryDecision::Continue);
         }
@@ -593,8 +657,18 @@ fn sevenz_read_error(path: &Path, err: sevenz_rust2::Error) -> anyhow::Error {
     }
 }
 
-fn read_tar_entries_filtered(path: &Path, filter_junk: bool) -> Result<Vec<Entry>> {
-    read_tar_entries_with_limits_filtered(path, MAX_ENTRY_BYTES, MAX_ARCHIVE_BYTES, filter_junk)
+fn read_tar_entries_filtered_cancellable(
+    path: &Path,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<Entry>> {
+    read_tar_entries_with_limits_filtered_cancellable(
+        path,
+        MAX_ENTRY_BYTES,
+        MAX_ARCHIVE_BYTES,
+        filter_junk,
+        cancel,
+    )
 }
 
 /// Read tar (`.cbt`) archive entries while enforcing per-entry, total,
@@ -616,6 +690,24 @@ pub fn read_tar_entries_with_limits_filtered(
     max_total_bytes: u64,
     filter_junk: bool,
 ) -> Result<Vec<Entry>> {
+    read_tar_entries_with_limits_filtered_cancellable(
+        path,
+        max_entry_bytes,
+        max_total_bytes,
+        filter_junk,
+        None,
+    )
+}
+
+/// [`read_tar_entries_with_limits_filtered`] checking `cancel` before every
+/// entry (NR2-02).
+pub fn read_tar_entries_with_limits_filtered_cancellable(
+    path: &Path,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    filter_junk: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<Vec<Entry>> {
     let file = File::open(path).with_context(|| format!("Open {}", path.display()))?;
     let mut archive = tar::Archive::new(file);
     let mut entries = Vec::new();
@@ -624,6 +716,9 @@ pub fn read_tar_entries_with_limits_filtered(
         .entries()
         .with_context(|| format!("Read tar {}", path.display()))?
     {
+        if is_cancelled(cancel) {
+            return Err(NuframeError::Cancelled.into());
+        }
         let mut entry = item.with_context(|| format!("Read tar {}", path.display()))?;
         if entries.len() >= MAX_ARCHIVE_ENTRIES {
             return Err(NuframeError::TooManyEntries {
@@ -909,6 +1004,35 @@ struct TimedOutput {
     stderr: Vec<u8>,
     timed_out: bool,
     cancelled: bool,
+    quota_exceeded: bool,
+    output_overflow: bool,
+}
+
+/// Total size of regular files under `dir` (no symlink following), stopping
+/// early once `limit` is exceeded. Errors are ignored: a file being written
+/// concurrently may vanish between listing and stat (NR2-01 watchdog).
+fn dir_size_bytes_capped(dir: &Path, limit: u64) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(read) = fs::read_dir(&current) else {
+            continue;
+        };
+        for item in read.flatten() {
+            let Ok(meta) = fs::symlink_metadata(item.path()) else {
+                continue;
+            };
+            if meta.is_dir() {
+                stack.push(item.path());
+            } else if meta.is_file() {
+                total = total.saturating_add(meta.len());
+                if total > limit {
+                    return total;
+                }
+            }
+        }
+    }
+    total
 }
 
 fn kill_child_tree(child: &mut Child) {
@@ -935,9 +1059,24 @@ fn kill_child_tree(child: &mut Child) {
 /// wall-clock timeout. On expiry or cancellation the child (and on Unix its
 /// own process group) is killed and reaped (NR-01).
 fn run_with_timeout_cancellable(
+    command: Command,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+) -> io::Result<TimedOutput> {
+    run_with_timeout_cancellable_quota(command, timeout, cancel, None)
+}
+
+/// Like [`run_with_timeout_cancellable`], plus an optional disk quota:
+/// `quota = (dir, max_bytes)` polls the extraction directory while the
+/// child runs and kills it once the quota is exceeded (NR2-01), so a
+/// lying listing cannot fill the disk before post-collection caps run.
+/// Pipe-cap overflow also kills the child immediately instead of letting
+/// it block on a full pipe until the deadline (NR2-06).
+fn run_with_timeout_cancellable_quota(
     mut command: Command,
     timeout: Duration,
     cancel: Option<&AtomicBool>,
+    quota: Option<(&Path, u64)>,
 ) -> io::Result<TimedOutput> {
     let deadline = Instant::now()
         .checked_add(timeout)
@@ -958,6 +1097,8 @@ fn run_with_timeout_cancellable(
     let mut err_pipe = child.stderr.take().expect("stderr piped");
     let (out_tx, out_rx) = std::sync::mpsc::channel();
     let (err_tx, err_rx) = std::sync::mpsc::channel();
+    let overflow = std::sync::Arc::new(AtomicBool::new(false));
+    let out_overflow = std::sync::Arc::clone(&overflow);
     let out_handle = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = out_pipe
@@ -966,24 +1107,44 @@ fn run_with_timeout_cancellable(
             .read_to_end(&mut buf);
         let truncated = (buf.len() as u64) > MAX_LISTING_BYTES;
         if truncated {
+            out_overflow.store(true, Ordering::Relaxed);
             buf.truncate(MAX_LISTING_BYTES as usize);
         }
         let _ = out_tx.send((buf, truncated));
     });
+    let err_overflow = std::sync::Arc::clone(&overflow);
     let err_handle = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = err_pipe
             .by_ref()
-            .take(MAX_STDERR_BYTES)
+            .take(MAX_STDERR_BYTES.saturating_add(1))
             .read_to_end(&mut buf);
+        if (buf.len() as u64) > MAX_STDERR_BYTES {
+            err_overflow.store(true, Ordering::Relaxed);
+            buf.truncate(MAX_STDERR_BYTES as usize);
+        }
         let _ = err_tx.send(buf);
     });
+    let mut quota_exceeded = false;
+    let mut output_overflow = false;
     let (status, timed_out, cancelled) = loop {
         match child.try_wait() {
             Ok(Some(status)) => break (status, false, false),
             Ok(None) if is_cancelled(cancel) => {
                 kill_child_tree(&mut child);
                 break (child.wait()?, false, true);
+            }
+            Ok(None) if overflow.load(Ordering::Relaxed) => {
+                output_overflow = true;
+                kill_child_tree(&mut child);
+                break (child.wait()?, false, false);
+            }
+            Ok(None)
+                if quota.is_some_and(|(dir, limit)| dir_size_bytes_capped(dir, limit) > limit) =>
+            {
+                quota_exceeded = true;
+                kill_child_tree(&mut child);
+                break (child.wait()?, false, false);
             }
             Ok(None) if Instant::now() >= deadline => {
                 kill_child_tree(&mut child);
@@ -1023,7 +1184,11 @@ fn run_with_timeout_cancellable(
     let (stdout, stdout_truncated, output_incomplete) = collect_out(out_rx, out_handle);
     let stderr = collect_err(err_rx, err_handle);
     Ok(TimedOutput {
-        success: status.success() && !timed_out && !cancelled,
+        success: status.success()
+            && !timed_out
+            && !cancelled
+            && !quota_exceeded
+            && !output_overflow,
         status: status.to_string(),
         stdout,
         stdout_truncated,
@@ -1031,6 +1196,8 @@ fn run_with_timeout_cancellable(
         stderr,
         timed_out,
         cancelled,
+        quota_exceeded,
+        output_overflow,
     })
 }
 
@@ -1154,6 +1321,14 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
                 }
                 .into());
             }
+            Ok(out) if out.output_overflow => {
+                return Err(NuframeError::Generic {
+                    detail: format!(
+                        "{tool} archive listing output exceeded pipe caps and was rejected"
+                    ),
+                }
+                .into());
+            }
             Ok(out) if out.output_incomplete => {
                 return Err(NuframeError::Generic {
                     detail: format!("{tool} archive listing output did not finish in time"),
@@ -1188,15 +1363,18 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
         // A listing that violates caps is definitive for this archive:
         // do not fall through to the other extractor.
         enforce_listing_limits_filtered(&listed, filter_junk)?;
-        if tool == "bsdtar"
-            && listed.iter().any(|e| {
-                !(e.is_dir
-                    || e.is_link
-                    || e.size.is_some()
-                    || filter_junk && is_name_filtered_entry(&e.name))
-            })
-        {
-            errors.push("bsdtar list omitted entry sizes; refusing blind extraction".to_string());
+        // NR2-01: refuse unsized listings for BOTH tools (previously only
+        // bsdtar): a missing/unparseable `Size:` must not bypass caps.
+        // Fall through to the other extractor instead of failing outright.
+        if listed.iter().any(|e| {
+            !(e.is_dir
+                || e.is_link
+                || e.size.is_some()
+                || filter_junk && is_name_filtered_entry(&e.name))
+        }) {
+            errors.push(format!(
+                "{tool} list omitted entry sizes; refusing blind extraction"
+            ));
             continue;
         }
         if is_cancelled(cancel) {
@@ -1226,9 +1404,31 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
                 .arg("-f")
                 .arg(&abs_path);
         }
-        match run_with_timeout_cancellable(extract_cmd, extract_timeout, cancel) {
+        // Disk quota (NR2-01): listed total (incl. name-filtered entries
+        // the extractor still writes) + 16 MiB slack, capped at the
+        // archive cap + slack. A lying extractor is watchdog-killed
+        // past it instead of filling the disk until post-collection.
+        let listed_total = listed
+            .iter()
+            .filter(|e| !e.is_dir)
+            .fold(0u64, |sum, e| sum.saturating_add(e.size.unwrap_or(0)));
+        let quota = listed_total
+            .saturating_add(16 * 1024 * 1024)
+            .min(MAX_ARCHIVE_BYTES.saturating_add(16 * 1024 * 1024));
+        match run_with_timeout_cancellable_quota(
+            extract_cmd,
+            extract_timeout,
+            cancel,
+            Some((tmp.path(), quota)),
+        ) {
             Ok(out) if out.cancelled => {
                 return Err(NuframeError::Cancelled.into());
+            }
+            Ok(out) if out.quota_exceeded => {
+                return Err(NuframeError::ArchiveTooLarge {
+                    limit: MAX_ARCHIVE_BYTES,
+                }
+                .into());
             }
             Ok(out) if out.success => {
                 let mut entries = Vec::new();
@@ -1242,6 +1442,19 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
                     MAX_ARCHIVE_BYTES,
                     filter_junk,
                 )?;
+                // Parser-differential guard (NR2-01): what was extracted
+                // must match the pre-listing file count (e.g. a newline in
+                // a name desyncing the listing parser fails here).
+                let listed_files = listed.iter().filter(|e| !e.is_dir).count();
+                if entries.len() != listed_files {
+                    return Err(NuframeError::Generic {
+                        detail: format!(
+                            "{tool} extraction produced {} file(s) but listing promised {listed_files}; refusing mismatched archive",
+                            entries.len()
+                        ),
+                    }
+                    .into());
+                }
                 sort_entries_natural(&mut entries);
                 return Ok(entries);
             }
@@ -1506,7 +1719,7 @@ pub fn write_comic_archive_noclobber_cancellable(
     if is_cancelled(cancel) {
         return Err(NuframeError::Cancelled.into());
     }
-    let tmp = build_archive_tempfile(&abs_out_dir, entries, format)?;
+    let tmp = build_archive_tempfile_cancellable(&abs_out_dir, entries, format, cancel)?;
     if is_cancelled(cancel) {
         return Err(NuframeError::Cancelled.into());
     }
@@ -1515,12 +1728,21 @@ pub fn write_comic_archive_noclobber_cancellable(
 }
 
 pub fn write_zip_max_compression(dest: &Path, entries: &[Entry]) -> Result<()> {
+    write_zip_max_compression_cancellable(dest, entries, None)
+}
+
+/// [`write_zip_max_compression`] checking `cancel` before every entry (NR2-02).
+pub fn write_zip_max_compression_cancellable(
+    dest: &Path,
+    entries: &[Entry],
+    cancel: Option<&AtomicBool>,
+) -> Result<()> {
     let parent = dest
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
-    let tmp = build_zip_tempfile(parent, entries)?;
+    let tmp = build_zip_tempfile_cancellable(parent, entries, cancel)?;
     tmp.persist_noclobber(dest)
         .map_err(|e| anyhow::anyhow!("Persist archive {}: {}", dest.display(), e.error))?;
     Ok(())
@@ -1551,21 +1773,39 @@ fn build_archive_tempfile(
     entries: &[Entry],
     format: ArchiveFormat,
 ) -> Result<NamedTempFile> {
+    build_archive_tempfile_cancellable(parent, entries, format, None)
+}
+
+fn build_archive_tempfile_cancellable(
+    parent: &Path,
+    entries: &[Entry],
+    format: ArchiveFormat,
+    cancel: Option<&AtomicBool>,
+) -> Result<NamedTempFile> {
     match format {
-        ArchiveFormat::Cb7 => build_sevenz_tempfile(parent, entries),
-        ArchiveFormat::Cbt => build_tar_tempfile(parent, entries),
+        ArchiveFormat::Cb7 => build_sevenz_tempfile_cancellable(parent, entries, cancel),
+        ArchiveFormat::Cbt => build_tar_tempfile_cancellable(parent, entries, cancel),
         // Cbr without system rar falls back to ZIP bytes (see callers).
-        ArchiveFormat::Cbz | ArchiveFormat::Cbr => build_zip_tempfile(parent, entries),
+        ArchiveFormat::Cbz | ArchiveFormat::Cbr => {
+            build_zip_tempfile_cancellable(parent, entries, cancel)
+        }
     }
 }
 
-fn build_sevenz_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile> {
+fn build_sevenz_tempfile_cancellable(
+    parent: &Path,
+    entries: &[Entry],
+    cancel: Option<&AtomicBool>,
+) -> Result<NamedTempFile> {
     let files = validated_file_entries(entries)?;
     let tmp = NamedTempFile::new_in(parent).context("Create temporary output file")?;
     {
         let mut writer = sevenz_rust2::ArchiveWriter::new(tmp.as_file())
             .map_err(|err| anyhow::Error::new(err).context("Create 7z archive"))?;
         for (name, bytes) in files {
+            if is_cancelled(cancel) {
+                return Err(NuframeError::Cancelled.into());
+            }
             let entry = sevenz_rust2::ArchiveEntry::new_file(&name.replace('\\', "/"));
             writer
                 .push_archive_entry(entry, Some(io::Cursor::new(bytes)))
@@ -1581,12 +1821,19 @@ fn build_sevenz_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFi
     Ok(tmp)
 }
 
-fn build_tar_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile> {
+fn build_tar_tempfile_cancellable(
+    parent: &Path,
+    entries: &[Entry],
+    cancel: Option<&AtomicBool>,
+) -> Result<NamedTempFile> {
     let files = validated_file_entries(entries)?;
     let tmp = NamedTempFile::new_in(parent).context("Create temporary output file")?;
     {
         let mut builder = tar::Builder::new(tmp.as_file());
         for (name, bytes) in files {
+            if is_cancelled(cancel) {
+                return Err(NuframeError::Cancelled.into());
+            }
             let mut header = tar::Header::new_gnu();
             header.set_size(bytes.len() as u64);
             header.set_mode(0o644);
@@ -1604,12 +1851,19 @@ fn build_tar_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile>
     Ok(tmp)
 }
 
-fn build_zip_tempfile(parent: &Path, entries: &[Entry]) -> Result<NamedTempFile> {
+fn build_zip_tempfile_cancellable(
+    parent: &Path,
+    entries: &[Entry],
+    cancel: Option<&AtomicBool>,
+) -> Result<NamedTempFile> {
     let files = validated_file_entries(entries)?;
     let tmp = NamedTempFile::new_in(parent).context("Create temporary output file")?;
     {
         let mut writer = ZipWriter::new(tmp.as_file());
         for (name, bytes) in files {
+            if is_cancelled(cancel) {
+                return Err(NuframeError::Cancelled.into());
+            }
             let normalized = name.replace('\\', "/");
             // Already-compressed pages are Stored; text/XML still gets DEFLATE-9.
             let ext = Path::new(&normalized)

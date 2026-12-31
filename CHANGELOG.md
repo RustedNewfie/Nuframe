@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.3.0] - Unreleased
 
+### Fixed
+- **Rust audit wave NR2-01..03 (2026-12-31):** RAR extraction now runs under a disk quota (listed total + 16 MiB slack, watchdog-killed past it), unsized `unrar` listings are refused like `bsdtar` ones (falling back to the other extractor), and an extraction whose file count differs from the listing is rejected. Cancellation reaches ZIP/7z/tar entry loops and archive writer loops (checked per entry), and closing the window detaches the batch worker instead of joining it on the UI thread. Page conversion runs in bounded chunks applied incrementally, so converted outputs no longer accumulate for the whole archive while all originals stay in RAM; a mid-conversion cancel may leave earlier chunks converted, so retry from the source archive.
+
 ### Added
 - **Homebrew install for macOS (recommended):** `brew install --cask rustednewfie/tap/nuframe`. The cask removes the quarantine attribute from the installed app, so there is no Gatekeeper prompt on first launch; the app remains ad-hoc signed and not notarized. The DMG from Releases remains available as an alternative, with the macOS 15+ **Open Anyway** first-launch step. Documented in README.md and USER_GUIDE.md.
 

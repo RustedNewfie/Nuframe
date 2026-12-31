@@ -168,7 +168,7 @@ bash scripts/check-version-sync.sh
 - Re-encoding pages as JPEG or lossy WebP is lossy; choose **PNG** or **Lossless WebP** to preserve exact pixels (including exact 4-level E-Ink grayscale values).
 - DRM-protected comics are unsupported.
 - Encrypted (password-protected) `.cb7` archives are rejected with a clean error; generic `.zip`/`.rar`/`.7z`/`.tar` files are not accepted — rename comic archives to `.cbz`/`.cbr`/`.cb7`/`.cbt` (contents are detected by magic bytes).
-- RAR (`.cbr`) reading lists the archive first and enforces entry-count/size/path/link caps before extraction, with timeouts on the external `unrar`/`bsdtar` tools; archives whose listing declares oversized or link entries are rejected without extracting.
+- RAR (`.cbr`) reading lists the archive first and enforces entry-count/size/path/link caps before extraction (unsized listings refused), extracts under a disk quota (listed total + 16 MiB slack, watchdog-killed), rejects listing/extraction count mismatches, and times out the external `unrar`/`bsdtar` tools; archives whose listing declares oversized or link entries are rejected without extracting. Cancellation is checked per archive entry on ZIP/7z/tar read/write and per page during conversion; page conversion applies bounded chunks incrementally to bound peak RAM.
 
 ## Repository structure
 
