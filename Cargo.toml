@@ -23,7 +23,10 @@ rfd = "0.18"
 zip = { version = "9.9", features = ["deflate"] }
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["aes256", "bzip2", "compress", "deflate", "ppmd"] }
 tar = { version = "0.4", default-features = false }
-image = "0.25"
+# NR2-08: only the decoders/encoders for accepted page formats
+# (jpeg/png/gif/bmp/tiff/webp); default features pulled AVIF/EXR/DDS/
+# HDR/QOI/TGA/... parsers plus rayon nested in the page worker pool.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "tiff", "webp"] }
 webp = "0.3"
 anyhow = "1"
 tempfile = "3"

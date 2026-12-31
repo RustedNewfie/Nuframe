@@ -15,6 +15,11 @@ use std::{
     time::{Duration, Instant},
 };
 use tempfile::{NamedTempFile, TempDir};
+
+pub use crate::archive_listing::{
+    enforce_listing_limits, enforce_listing_limits_filtered, parse_bsdtar_listing,
+    parse_unrar_listing, ListedEntry,
+};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 /// Maximum uncompressed size allowed for a single archive entry (128 MiB).
@@ -224,6 +229,7 @@ fn absolutize_path(path: &Path) -> Result<PathBuf> {
 }
 
 /// Return true if the file header begins with a ZIP magic signature.
+#[deprecated(note = "unused internally (NR2-09); routing uses read_magic_header")]
 pub fn is_zip_magic(path: &Path) -> bool {
     let Ok(mut f) = File::open(path) else {
         return false;
@@ -414,7 +420,27 @@ pub fn read_zip_entries_with_limits_filtered_cancellable(
             return Err(NuframeError::Cancelled.into());
         }
         let entry = archive.by_index(i)?;
-        let raw_name = entry.name()?.into_owned();
+        // NR2-04: uniform non-UTF8 policy across containers: typed
+        // UnsafePath rejection (tar mirrors this below; 7z names are
+        // already String). Duplicate names keep the documented
+        // deterministic-rename policy in scrub_and_flatten_entries.
+        let raw_name = match entry.name() {
+            Ok(name) => name.into_owned(),
+            Err(_) => {
+                return Err(NuframeError::UnsafePath {
+                    name: String::from_utf8_lossy(entry.name_raw()).into_owned(),
+                }
+                .into())
+            }
+        };
+        // NR2-04: reject ZIP symlink entries like 7z/tar/RAR do, so a
+        // link payload is never materialized as a regular page/metadata.
+        if entry
+            .unix_mode()
+            .is_some_and(|mode| mode & 0o170_000 == 0o120_000)
+        {
+            return Err(NuframeError::UnsafeLink { name: raw_name }.into());
+        }
         if !is_safe_archive_path(&raw_name) {
             return Err(NuframeError::UnsafePath { name: raw_name }.into());
         }
@@ -645,11 +671,8 @@ pub fn read_sevenz_entries_with_limits_filtered_cancellable(
 fn sevenz_read_error(path: &Path, err: sevenz_rust2::Error) -> anyhow::Error {
     match err {
         sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) => {
-            NuframeError::Generic {
-                detail: format!(
-                    "{} is an encrypted 7z archive; password-protected comics are not supported",
-                    path.display()
-                ),
+            NuframeError::EncryptedArchive {
+                path: path.display().to_string(),
             }
             .into()
         }
@@ -727,11 +750,17 @@ pub fn read_tar_entries_with_limits_filtered_cancellable(
             }
             .into());
         }
-        let raw_name = entry
-            .path()
-            .with_context(|| format!("Read tar entry path in {}", path.display()))?
-            .to_string_lossy()
-            .replace('\\', "/");
+        // NR2-04: reject non-UTF8 tar names instead of lossy-mangling
+        // them into possible collisions (mirrors the ZIP policy).
+        let raw_name = match std::str::from_utf8(entry.path_bytes().as_ref()) {
+            Ok(name) => name.replace('\\', "/"),
+            Err(_) => {
+                return Err(NuframeError::UnsafePath {
+                    name: String::from_utf8_lossy(&entry.path_bytes()).into_owned(),
+                }
+                .into())
+            }
+        };
         // GNU tar marks directories with a trailing slash; normalize for
         // the path-safety check the same way ZIP entries are checked.
         let is_dir = entry.header().entry_type().is_dir() || raw_name.ends_with('/');
@@ -798,6 +827,71 @@ pub fn ensure_trailing_separator(path: &Path) -> OsString {
     out
 }
 
+/// Resolve an external tool by bare name against `path_var`, excluding
+/// empty/relative entries and the current directory (NR2-05): a planted
+/// `unrar.exe`/`rar.exe` next to a comic must never be picked up.
+/// Returns an absolute path, or `None` when not found.
+pub fn resolve_tool_in_path(
+    name: &str,
+    path_var: Option<&std::ffi::OsStr>,
+    cwd: &Path,
+) -> Option<PathBuf> {
+    let names: Vec<String> = if cfg!(windows) && !name.to_ascii_lowercase().ends_with(".exe") {
+        vec![format!("{name}.exe"), name.to_string()]
+    } else {
+        vec![name.to_string()]
+    };
+    let cwd_canon = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    for dir in std::env::split_paths(path_var?) {
+        if !dir.is_absolute() {
+            continue;
+        }
+        if fs::canonicalize(&dir).is_ok_and(|d| d == cwd_canon) {
+            continue;
+        }
+        for candidate_name in &names {
+            let candidate = dir.join(candidate_name);
+            let Ok(meta) = fs::metadata(&candidate) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if meta.permissions().mode() & 0o111 == 0 {
+                    continue;
+                }
+            }
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Whitelisted child environment (NR2-05): no inherited `RAR`-style
+/// config vars; C locale everywhere so listings stay parseable and tool
+/// messages are stable. `PATH` is kept for the tools' own helpers.
+fn apply_tool_env(command: &mut Command) {
+    command.env_clear();
+    for var in [
+        "PATH",
+        "SystemRoot",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+    ] {
+        if let Some(value) = std::env::var_os(var) {
+            command.env(var, value);
+        }
+    }
+    command.env("LC_ALL", "C").env("LANG", "C");
+}
+
 fn read_rar_entries_filtered_cancellable(
     path: &Path,
     filter_junk: bool,
@@ -812,187 +906,6 @@ fn read_rar_entries_filtered_cancellable(
         filter_junk,
         cancel,
     )
-}
-
-/// One entry from a pre-extraction RAR listing (NR-01).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListedEntry {
-    pub name: String,
-    pub size: Option<u64>,
-    pub is_dir: bool,
-    pub is_link: bool,
-}
-
-/// Parse `unrar lt` (technical list) output. Blocks carry `Name:`, `Type:`
-/// and `Size:` fields; unknown fields are ignored.
-pub fn parse_unrar_listing(text: &str) -> Vec<ListedEntry> {
-    let mut out = Vec::new();
-    let mut current: Option<ListedEntry> = None;
-    for line in text.lines() {
-        let line = line.trim_start();
-        if let Some(name) = line.strip_prefix("Name: ") {
-            if let Some(done) = current.take() {
-                out.push(done);
-            }
-            current = Some(ListedEntry {
-                name: name.trim_end_matches(['\r', '\n']).to_string(),
-                size: None,
-                is_dir: false,
-                is_link: false,
-            });
-        } else if let Some(entry) = current.as_mut() {
-            if let Some(kind) = line.strip_prefix("Type: ") {
-                let kind = kind.trim().to_ascii_lowercase();
-                entry.is_dir = kind.contains("directory") || kind.contains("folder");
-                entry.is_link = kind.contains("link");
-            } else if let Some(size) = line.strip_prefix("Size: ") {
-                entry.size = size.trim().parse::<u64>().ok();
-            }
-        }
-    }
-    if let Some(done) = current.take() {
-        out.push(done);
-    }
-    out
-}
-
-/// Parse `bsdtar -tvf` output (both libarchive and GNU-style columns).
-/// Size/name extraction is heuristic across tool versions; entry count,
-/// unsafe names, and link markers are always recovered, and the
-/// post-extraction collection caps remain the hard backstop.
-pub fn parse_bsdtar_listing(text: &str) -> Vec<ListedEntry> {
-    let mut out = Vec::new();
-    for line in text.lines() {
-        let line = line.trim_end();
-        if line.len() < 11 || !line.is_char_boundary(10) {
-            continue;
-        }
-        let mode = &line[..10];
-        if !mode.chars().next().is_some_and(|c| "-dlhbcps".contains(c)) {
-            continue;
-        }
-        // Tokenize with byte offsets so the name (which may contain
-        // spaces) can be recovered verbatim from its first token.
-        let mut tokens: Vec<(usize, &str)> = Vec::new();
-        let mut rest = line;
-        let mut offset = 0usize;
-        while !rest.is_empty() {
-            let trimmed = rest.trim_start();
-            offset += rest.len() - trimmed.len();
-            if trimmed.is_empty() {
-                break;
-            }
-            let tok_len = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
-            tokens.push((offset, &trimmed[..tok_len]));
-            offset += tok_len;
-            rest = &trimmed[tok_len..];
-        }
-        if tokens.len() < 6 {
-            continue;
-        }
-        let (size, name_start) = if tokens[1].1.contains('/')
-            && tokens[2].1.chars().all(|c| c.is_ascii_digit())
-            && tokens[3].1.contains('-')
-        {
-            // GNU tar: mode owner/group size YYYY-MM-DD HH:MM name
-            (tokens[2].1.parse::<u64>().ok(), tokens.get(5).map(|t| t.0))
-        } else if tokens.len() >= 9 && tokens[4].1.chars().all(|c| c.is_ascii_digit()) {
-            // bsdtar: mode links owner group size Mon DD YYYY|HH:MM name
-            (tokens[4].1.parse::<u64>().ok(), tokens.get(8).map(|t| t.0))
-        } else {
-            (None, tokens.last().map(|t| t.0))
-        };
-        let Some(name_start) = name_start else {
-            continue;
-        };
-        let raw_name = line[name_start..].trim_end();
-        let mode_is_link = mode.starts_with('l') || mode.starts_with('h');
-        let mode_is_special = mode.starts_with(['b', 'c', 'p', 's']);
-        let name = if mode_is_link {
-            match raw_name.split_once(" -> ") {
-                Some((n, _)) => n,
-                None => match raw_name.split_once(" link to ") {
-                    Some((n, _)) => n,
-                    None => raw_name,
-                },
-            }
-        } else {
-            raw_name
-        };
-        out.push(ListedEntry {
-            name: name.to_string(),
-            size,
-            is_dir: mode.starts_with('d') || name.ends_with('/'),
-            is_link: mode_is_link || mode_is_special,
-        });
-    }
-    out
-}
-
-/// Enforce archive caps on a pre-extraction listing (NR-01): entry count,
-/// per-entry and total uncompressed size, unsafe paths, and link entries
-/// are all rejected before a single byte is extracted, so a RAR bomb or a
-/// symlink-redirect archive never reaches the filesystem.
-pub fn enforce_listing_limits(listed: &[ListedEntry]) -> Result<()> {
-    enforce_listing_limits_filtered(listed, false)
-}
-
-/// [`enforce_listing_limits`] with optional NR-06 name pre-filter: filtered
-/// entries still undergo link and path-safety validation, while their declared
-/// sizes are skipped so junk entries never cause false bomb rejections.
-pub fn enforce_listing_limits_filtered(listed: &[ListedEntry], filter_junk: bool) -> Result<()> {
-    if listed.len() > MAX_ARCHIVE_ENTRIES {
-        return Err(NuframeError::TooManyEntries {
-            count: listed.len(),
-            limit: MAX_ARCHIVE_ENTRIES,
-        }
-        .into());
-    }
-    let mut total = 0u64;
-    for entry in listed {
-        if entry.is_link {
-            return Err(NuframeError::UnsafeLink {
-                name: entry.name.clone(),
-            }
-            .into());
-        }
-        if entry.name.is_empty() && !entry.is_dir {
-            return Err(NuframeError::UnsafePath {
-                name: entry.name.clone(),
-            }
-            .into());
-        }
-        if !entry.name.is_empty() && !is_safe_archive_path(&entry.name) {
-            return Err(NuframeError::UnsafePath {
-                name: entry.name.clone(),
-            }
-            .into());
-        }
-        if entry.is_dir || (filter_junk && is_name_filtered_entry(&entry.name)) {
-            continue;
-        }
-        if let Some(size) = entry.size {
-            if size > MAX_ENTRY_BYTES {
-                return Err(NuframeError::EntryTooLarge {
-                    name: entry.name.clone(),
-                    limit: MAX_ENTRY_BYTES,
-                }
-                .into());
-            }
-            total = total
-                .checked_add(size)
-                .ok_or(NuframeError::ArchiveTooLarge {
-                    limit: MAX_ARCHIVE_BYTES,
-                })?;
-            if total > MAX_ARCHIVE_BYTES {
-                return Err(NuframeError::ArchiveTooLarge {
-                    limit: MAX_ARCHIVE_BYTES,
-                }
-                .into());
-            }
-        }
-    }
-    Ok(())
 }
 
 struct TimedOutput {
@@ -1294,15 +1207,38 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
         if is_cancelled(cancel) {
             return Err(NuframeError::Cancelled.into());
         }
-        let bin = if tool == "unrar" {
-            unrar_bin
-        } else {
-            bsdtar_bin
+        let bin_owned;
+        let bin = {
+            let requested = if tool == "unrar" {
+                unrar_bin
+            } else {
+                bsdtar_bin
+            };
+            if requested.parent().is_none_or(|p| p.as_os_str().is_empty()) {
+                // Bare name: resolve to an absolute PATH entry excluding
+                // the current directory (NR2-05) or refuse to run it.
+                let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+                match resolve_tool_in_path(
+                    &requested.to_string_lossy(),
+                    std::env::var_os("PATH").as_deref(),
+                    &cwd,
+                ) {
+                    Some(resolved) => {
+                        bin_owned = resolved;
+                        &bin_owned
+                    }
+                    None => {
+                        errors.push(format!("{tool}: not found in PATH"));
+                        continue;
+                    }
+                }
+            } else {
+                requested
+            }
         };
         // --- Pre-list and enforce caps before extracting anything. ---
         let mut list_cmd = Command::new(bin);
-        // Force English/C locale so tool field labels remain parseable.
-        list_cmd.env("LC_ALL", "C").env("LANG", "C");
+        apply_tool_env(&mut list_cmd);
         if tool == "unrar" {
             list_cmd.arg("lt").arg("-p-").arg("--").arg(&abs_path);
         } else {
@@ -1384,6 +1320,7 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
         // --- Extract into a fresh temp dir under timeout. ---
         let tmp = TempDir::new().context("Create temp extraction directory")?;
         let mut extract_cmd = Command::new(bin);
+        apply_tool_env(&mut extract_cmd);
         if tool == "unrar" {
             let dest = ensure_trailing_separator(tmp.path());
             extract_cmd
@@ -1677,7 +1614,10 @@ pub fn write_comic_archive(dest: &Path, entries: &[Entry], format: ArchiveFormat
     fs::create_dir_all(parent)?;
     let tmp = build_archive_tempfile(parent, entries, format)?;
     tmp.persist_noclobber(dest)
-        .map_err(|e| anyhow::anyhow!("Persist archive {}: {}", dest.display(), e.error))?;
+        .map_err(|e| NuframeError::PersistFailed {
+            path: dest.display().to_string(),
+            detail: e.error.to_string(),
+        })?;
     Ok(false)
 }
 
@@ -1744,7 +1684,10 @@ pub fn write_zip_max_compression_cancellable(
     fs::create_dir_all(parent)?;
     let tmp = build_zip_tempfile_cancellable(parent, entries, cancel)?;
     tmp.persist_noclobber(dest)
-        .map_err(|e| anyhow::anyhow!("Persist archive {}: {}", dest.display(), e.error))?;
+        .map_err(|e| NuframeError::PersistFailed {
+            path: dest.display().to_string(),
+            detail: e.error.to_string(),
+        })?;
     Ok(())
 }
 
@@ -1908,11 +1851,11 @@ fn persist_tempfile_noclobber(
                 index += 1;
             }
             Err(err) => {
-                return Err(anyhow::anyhow!(
-                    "Persist archive {}: {}",
-                    candidate.display(),
-                    err.error
-                ));
+                return Err(NuframeError::PersistFailed {
+                    path: candidate.display().to_string(),
+                    detail: err.error.to_string(),
+                }
+                .into());
             }
         }
     }
@@ -2044,32 +1987,8 @@ pub fn prepare_rar_staging_entries(entries: &[Entry]) -> Result<Vec<(String, &[u
 }
 
 fn resolve_rar_cli() -> Option<PathBuf> {
-    let paths = std::env::var_os("PATH")?;
-    let names: &[&str] = if cfg!(windows) {
-        &["rar.exe", "rar"]
-    } else {
-        &["rar"]
-    };
-    for dir in std::env::split_paths(&paths) {
-        for name in names {
-            let candidate = dir.join(name);
-            let Ok(meta) = fs::metadata(&candidate) else {
-                continue;
-            };
-            if !meta.is_file() {
-                continue;
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                if meta.permissions().mode() & 0o111 == 0 {
-                    continue;
-                }
-            }
-            return Some(candidate);
-        }
-    }
-    None
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    resolve_tool_in_path("rar", std::env::var_os("PATH").as_deref(), &cwd)
 }
 
 fn stage_rar_archive(output_parent: &Path, entries: &[Entry]) -> Result<Option<StagedRar>> {
@@ -2130,6 +2049,7 @@ fn stage_rar_archive_cancellable(
     let list_arg = format!("@{}", list_path.display());
 
     let mut rar_cmd = Command::new(&rar_bin);
+    apply_tool_env(&mut rar_cmd);
     rar_cmd
         .arg("a")
         .arg("-ep1")

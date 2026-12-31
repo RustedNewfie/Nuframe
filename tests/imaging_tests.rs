@@ -113,7 +113,7 @@ fn corrupt_animated_gif_does_not_emit_animated_warning() {
     assert_eq!(stats.warnings.len(), 1);
     assert!(matches!(
         &stats.warnings[0],
-        NuframeError::PageSkipped { name } if name == "bad.gif"
+        NuframeError::PageSkippedWithReason { name, .. } if name == "bad.gif"
     ));
 }
 

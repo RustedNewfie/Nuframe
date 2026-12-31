@@ -151,6 +151,7 @@ pub fn icon_texture_from_data(ctx: &egui::Context, icon: &egui::IconData) -> egu
     ctx.load_texture("nuframe_app_icon", img, egui::TextureOptions::LINEAR)
 }
 
+#[deprecated(note = "unused internally (NR2-09); use icon_texture_from_data")]
 pub fn load_app_icon_texture(ctx: &egui::Context) -> egui::TextureHandle {
     let icon = load_window_icon();
     icon_texture_from_data(ctx, &icon)

@@ -140,9 +140,12 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
         OutputFormat::Webp => {
             let (w, h) = (img.width(), img.height());
             if w > MAX_WEBP_DIMENSION || h > MAX_WEBP_DIMENSION {
-                anyhow::bail!(
-                    "WebP dimensions {w}x{h} exceed format limit ({MAX_WEBP_DIMENSION}x{MAX_WEBP_DIMENSION})"
-                );
+                return Err(NuframeError::WebpTooLarge {
+                    width: w,
+                    height: h,
+                    limit: MAX_WEBP_DIMENSION,
+                }
+                .into());
             }
             // NR-06: encode RGB/RGBA buffers directly; avoid RGBA expansion for Luma8.
             let rgba_owned;
@@ -177,7 +180,11 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
                 encoder.encode(sanitize_quality(settings.quality).clamp(0.0, 100.0))
             };
             if encoded.is_empty() {
-                anyhow::bail!("WebP encoder produced empty output for {w}x{h} image");
+                return Err(NuframeError::WebpEmpty {
+                    width: w,
+                    height: h,
+                }
+                .into());
             }
             Ok(encoded.to_vec())
         }
@@ -185,9 +192,17 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
             // Best compression; drop alpha when opaque and use gray8/LA8 for
             // grayscale pages instead of always writing RGBA (NR-09).
             let mut out = Vec::new();
+            // NR2-07: Best+Adaptive is very slow on large pages; above
+            // ~4 MP use Fast (still lossless, slightly larger files).
+            let pixels = (img.width() as u64).saturating_mul(img.height() as u64);
+            let compression = if pixels > 4_000_000 {
+                image::codecs::png::CompressionType::Fast
+            } else {
+                image::codecs::png::CompressionType::Best
+            };
             let encoder = image::codecs::png::PngEncoder::new_with_quality(
                 &mut out,
-                image::codecs::png::CompressionType::Best,
+                compression,
                 image::codecs::png::FilterType::Adaptive,
             );
             match img {
@@ -503,8 +518,9 @@ pub fn convert_image_entries(
     convert_image_entries_with_progress(entries, settings, stats, None, None)
 }
 
-/// Upper bound on parallel page workers (NR-10).
-pub const MAX_PAGE_WORKERS: usize = 4;
+/// Upper bound on parallel page workers (NR-10; raised 4 -> 8 in NR2-07,
+/// the byte budget below still bounds decoded memory).
+pub const MAX_PAGE_WORKERS: usize = 8;
 /// Aggregate in-flight input budget steering worker count (NR-06/NR-10):
 /// very large pages convert with fewer workers so decoded buffers stay
 /// bounded instead of scaling with core count.
@@ -757,10 +773,7 @@ pub fn convert_image_entries_with_progress(
             })
         };
         if worker_panicked {
-            return Err(NuframeError::Generic {
-                detail: "Page conversion worker panicked".to_string(),
-            }
-            .into());
+            return Err(NuframeError::WorkerPanicked.into());
         }
         if outcomes.len() < chunk_len {
             return Err(NuframeError::Cancelled.into());
@@ -773,7 +786,9 @@ pub fn convert_image_entries_with_progress(
             match outcome.result {
                 Ok(new_bytes) => {
                     stats.issues += outcome.warnings.len();
-                    stats.warnings.extend(outcome.warnings);
+                    for warning in outcome.warnings {
+                        stats.push_warning(warning);
+                    }
                     if outcome.resized {
                         stats.resized += 1;
                     }
@@ -784,10 +799,14 @@ pub fn convert_image_entries_with_progress(
                     entries[index].0 = target_names[ordinal].clone();
                     stats.images += 1;
                 }
-                Err(_) => {
+                Err(err) => {
                     stats.issues += 1;
-                    stats.warnings.push(NuframeError::PageSkipped {
+                    // NR2-10: keep a short reason instead of discarding it.
+                    let detail = format!("{err:#}");
+                    let detail: String = detail.chars().take(200).collect();
+                    stats.push_warning(NuframeError::PageSkippedWithReason {
                         name: page_names[ordinal].clone(),
+                        detail,
                     });
                     remove.insert(index);
                 }
@@ -795,6 +814,7 @@ pub fn convert_image_entries_with_progress(
         }
         ordinal_start = ordinal_end;
     }
+    stats.finish_warnings();
     if !remove.is_empty() {
         let mut i = 0usize;
         entries.retain(|_| {

@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod archive;
+pub mod archive_listing;
 pub mod error;
 pub mod i18n;
 pub mod imaging;

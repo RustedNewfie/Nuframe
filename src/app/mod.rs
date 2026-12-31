@@ -1,3 +1,4 @@
+pub mod batch;
 pub mod console;
 pub mod dialogs;
 pub mod flags;
@@ -5,9 +6,8 @@ pub mod theme;
 
 use crate::{
     app::{
-        console::{
-            build_console_layout_job, format_compact_log_lines, format_summary_log_line, LogLine,
-        },
+        batch::BatchJob,
+        console::{build_console_layout_job, LogLine},
         theme::{
             draw_icon, eink_panel_card_frame, eink_visuals, format_file_size,
             icon_texture_from_data, load_app_fonts, load_window_icon, muted_text_color,
@@ -15,10 +15,9 @@ use crate::{
             secondary_icon_button, use_two_column_layout, AppIcons,
         },
     },
-    error::{localize_error, NuframeError},
+    error::NuframeError,
     i18n::Language,
     menu::{install_native_menu_localized, MenuAction, NativeMenu},
-    pipeline::{process_comic, process_comic_with_progress, ProcessResult},
     types::{
         is_supported_comic, load_prefs, resolve_settings_path, save_prefs, validate_dimensions,
         AppTheme, ArchiveFormat, OutputFormat, Prefs, Settings, DEFAULT_MAX_HEIGHT,
@@ -29,47 +28,9 @@ use eframe::egui;
 use std::{
     collections::{HashMap, HashSet},
     path::{Component, Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
-    },
-    thread,
+    sync::{atomic::Ordering, mpsc, Arc},
     time::{Duration, Instant},
 };
-
-enum BatchEvent {
-    PageProgress {
-        path: PathBuf,
-        done: usize,
-        total: usize,
-    },
-    ItemDone {
-        path: PathBuf,
-        result: Result<ProcessResult, String>,
-        completed: usize,
-        total: usize,
-    },
-    Finished {
-        ok_count: usize,
-        total_count: usize,
-        total_orig: u64,
-        total_new: u64,
-        cancelled: bool,
-    },
-}
-
-struct BatchJob {
-    rx: mpsc::Receiver<BatchEvent>,
-    cancel: Arc<AtomicBool>,
-    completed: usize,
-    total: usize,
-    page_done: usize,
-    page_total: usize,
-    current: String,
-    lang: Language,
-    format: OutputFormat,
-    handle: Option<thread::JoinHandle<()>>,
-}
 
 pub struct NuframeApp {
     pub icons: Option<AppIcons>,
@@ -495,323 +456,6 @@ impl NuframeApp {
         self.log_lines.push(line);
         console::trim_log_lines(&mut self.log_lines);
         self.log_revision = self.log_revision.wrapping_add(1);
-    }
-
-    fn append_item_result(
-        log_lines: &mut Vec<LogLine>,
-        path: &Path,
-        result: Result<ProcessResult, String>,
-        format: OutputFormat,
-        lang: Language,
-    ) -> Option<(u64, u64)> {
-        match result {
-            Ok(res) => {
-                for warning in &res.stats.warnings {
-                    log_lines.push(LogLine {
-                        kind: console::LogKind::Warning,
-                        text: format!(
-                            "⚠ {}: {}",
-                            console::display_file_name(path),
-                            warning.localized(lang)
-                        ),
-                        bold_range: None,
-                    });
-                }
-                log_lines.extend(format_compact_log_lines(
-                    path,
-                    Some(res.orig_bytes),
-                    Some(res.new_bytes),
-                    &res.stats,
-                    format,
-                    lang,
-                ));
-                Some((res.orig_bytes, res.new_bytes))
-            }
-            Err(err) => {
-                log_lines.push(LogLine {
-                    kind: console::LogKind::Error,
-                    text: format!("✗ {}: {err}", console::display_file_name(path)),
-                    bold_range: None,
-                });
-                None
-            }
-        }
-    }
-
-    pub fn is_batch_running(&self) -> bool {
-        self.active_job.is_some()
-    }
-
-    pub fn cancel_batch(&self) {
-        if let Some(job) = &self.active_job {
-            job.cancel.store(true, Ordering::Relaxed);
-        }
-    }
-
-    pub fn start_batch(&mut self, dry_run: bool, ctx: egui::Context) {
-        if self.active_job.is_some() || self.queue.is_empty() {
-            return;
-        }
-        let Some(settings) = self.build_settings() else {
-            return;
-        };
-        let paths = self.queue.clone();
-        let total = paths.len();
-        let output_dir = self.output_dir.clone();
-        let lang = self.lang;
-        let format = settings.format;
-        let cancel = Arc::new(AtomicBool::new(false));
-        let cancel_worker = Arc::clone(&cancel);
-        let (tx, rx) = mpsc::channel();
-
-        let handle = thread::spawn(move || {
-            let mut ok_count = 0usize;
-            let mut total_orig = 0u64;
-            let mut total_new = 0u64;
-            let mut cancelled = false;
-
-            for (idx, path) in paths.into_iter().enumerate() {
-                if cancel_worker.load(Ordering::Relaxed) {
-                    cancelled = true;
-                    break;
-                }
-                let progress_tx = tx.clone();
-                let progress_path = path.clone();
-                let progress_ctx = ctx.clone();
-                let progress_interval = Duration::from_millis(50);
-                let last_repaint = Mutex::new((
-                    Instant::now()
-                        .checked_sub(progress_interval)
-                        .unwrap_or_else(Instant::now),
-                    0usize,
-                ));
-                let report = move |done: usize, total: usize| {
-                    let should_send = {
-                        let mut guard = last_repaint
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        if done < guard.1 {
-                            false
-                        } else if done <= 1
-                            || done >= total
-                            || guard.0.elapsed() >= progress_interval
-                        {
-                            guard.0 = Instant::now();
-                            guard.1 = done;
-                            true
-                        } else {
-                            false
-                        }
-                    };
-                    if should_send {
-                        let _ = progress_tx.send(BatchEvent::PageProgress {
-                            path: progress_path.clone(),
-                            done,
-                            total,
-                        });
-                        progress_ctx.request_repaint();
-                    }
-                };
-                let _ = tx.send(BatchEvent::PageProgress {
-                    path: path.clone(),
-                    done: 0,
-                    total: 0,
-                });
-                ctx.request_repaint();
-                let raw_result = process_comic_with_progress(
-                    &path,
-                    output_dir.as_deref(),
-                    settings,
-                    dry_run,
-                    Some(&cancel_worker),
-                    Some(&report),
-                );
-                let result = match raw_result {
-                    Ok(res) => {
-                        ok_count += 1;
-                        total_orig = total_orig.saturating_add(res.orig_bytes);
-                        total_new = total_new.saturating_add(res.new_bytes);
-                        Ok(res)
-                    }
-                    Err(err) if is_cancelled_error(&err) => {
-                        cancelled = true;
-                        break;
-                    }
-                    Err(err) => Err(localize_error(&err, lang)),
-                };
-                if tx
-                    .send(BatchEvent::ItemDone {
-                        path,
-                        result,
-                        completed: idx + 1,
-                        total,
-                    })
-                    .is_err()
-                {
-                    return;
-                }
-                ctx.request_repaint();
-            }
-
-            let _ = tx.send(BatchEvent::Finished {
-                ok_count,
-                total_count: total,
-                total_orig,
-                total_new,
-                cancelled,
-            });
-            ctx.request_repaint();
-        });
-
-        self.active_job = Some(BatchJob {
-            rx,
-            cancel,
-            completed: 0,
-            total,
-            page_done: 0,
-            page_total: 0,
-            current: String::new(),
-            lang,
-            format,
-            handle: Some(handle),
-        });
-    }
-
-    fn poll_batch(&mut self) {
-        let mut finished = false;
-        let mut worker_disconnected_lang = None;
-        let mut log_mutated = false;
-        if let Some(job) = self.active_job.as_mut() {
-            loop {
-                match job.rx.try_recv() {
-                    Ok(BatchEvent::PageProgress { path, done, total }) => {
-                        apply_monotonic_page_progress(
-                            &mut job.current,
-                            &mut job.page_done,
-                            &mut job.page_total,
-                            &path,
-                            done,
-                            total,
-                        );
-                    }
-                    Ok(BatchEvent::ItemDone {
-                        path,
-                        result,
-                        completed,
-                        total,
-                    }) => {
-                        job.completed = completed;
-                        job.total = total;
-                        job.page_done = 0;
-                        job.page_total = 0;
-                        job.current.clear();
-                        Self::append_item_result(
-                            &mut self.log_lines,
-                            &path,
-                            result,
-                            job.format,
-                            job.lang,
-                        );
-                        log_mutated = true;
-                    }
-                    Ok(BatchEvent::Finished {
-                        ok_count,
-                        total_count,
-                        total_orig,
-                        total_new,
-                        cancelled,
-                    }) => {
-                        if cancelled {
-                            self.log_lines.push(LogLine {
-                                kind: console::LogKind::Info,
-                                text: job.lang.batch_cancelled().to_string(),
-                                bold_range: None,
-                            });
-                        }
-                        let mut summary = format_summary_log_line(
-                            ok_count,
-                            total_count,
-                            total_orig,
-                            total_new,
-                            job.lang,
-                        );
-                        if cancelled && ok_count == 0 {
-                            summary.kind = console::LogKind::Info;
-                        }
-                        self.log_lines.push(summary);
-                        log_mutated = true;
-                        finished = true;
-                        break;
-                    }
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        worker_disconnected_lang = Some(job.lang);
-                        finished = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if let Some(lang) = worker_disconnected_lang {
-            self.log_lines.push(LogLine {
-                kind: console::LogKind::Error,
-                text: format!("✗ {}", lang.batch_worker_stopped()),
-                bold_range: None,
-            });
-            log_mutated = true;
-        }
-        if log_mutated {
-            console::trim_log_lines(&mut self.log_lines);
-            self.log_revision = self.log_revision.wrapping_add(1);
-        }
-        if finished {
-            // Join the worker instead of detaching it (NR-08).
-            if let Some(mut job) = self.active_job.take() {
-                if let Some(handle) = job.handle.take() {
-                    let _ = handle.join();
-                }
-            }
-        }
-    }
-
-    pub fn run_batch(&mut self, dry_run: bool) {
-        let Some(settings) = self.build_settings() else {
-            return;
-        };
-        let mut ok_count = 0usize;
-        let mut total_orig = 0u64;
-        let mut total_new = 0u64;
-        let mut log_mutated = false;
-        for path in &self.queue {
-            let result = process_comic(path, self.output_dir.as_deref(), settings, dry_run)
-                .map_err(|err| localize_error(&err, self.lang));
-            if let Some((orig, new)) = Self::append_item_result(
-                &mut self.log_lines,
-                path,
-                result,
-                settings.format,
-                self.lang,
-            ) {
-                ok_count += 1;
-                total_orig = total_orig.saturating_add(orig);
-                total_new = total_new.saturating_add(new);
-            }
-            log_mutated = true;
-        }
-        if !self.queue.is_empty() {
-            self.log_lines.push(format_summary_log_line(
-                ok_count,
-                self.queue.len(),
-                total_orig,
-                total_new,
-                self.lang,
-            ));
-            log_mutated = true;
-        }
-        if log_mutated {
-            console::trim_log_lines(&mut self.log_lines);
-            self.log_revision = self.log_revision.wrapping_add(1);
-        }
     }
 }
 

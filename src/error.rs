@@ -64,6 +64,47 @@ pub enum NuframeError {
     PageSkipped {
         name: String,
     },
+    /// Warning: skipped page with the underlying decode/encode reason
+    /// kept for diagnosis (NR2-10). `detail` is the library/OS message.
+    PageSkippedWithReason {
+        name: String,
+        detail: String,
+    },
+    /// Warning summary when per-archive warnings were capped (NR2-10).
+    WarningsTruncated {
+        count: usize,
+    },
+    /// Encrypted archive (no password support).
+    EncryptedArchive {
+        path: String,
+    },
+    /// Source path is not a regular file.
+    SourceNotFile {
+        path: String,
+    },
+    /// Output directory is not writable.
+    OutputNotWritable {
+        path: String,
+        detail: String,
+    },
+    /// WebP dimension limit exceeded.
+    WebpTooLarge {
+        width: u32,
+        height: u32,
+        limit: u32,
+    },
+    /// WebP encoder produced no output.
+    WebpEmpty {
+        width: u32,
+        height: u32,
+    },
+    /// Page conversion worker panicked.
+    WorkerPanicked,
+    /// Persisting the output archive failed.
+    PersistFailed {
+        path: String,
+        detail: String,
+    },
     /// Warning: animated image converted from its first frame (NR-07).
     AnimatedFirstFrame {
         name: String,
@@ -133,6 +174,65 @@ impl NuframeError {
             ),
             Self::RarTimeout { path } => (ex.err_rar_timeout, vec![("{path}", path.clone())]),
             Self::PageSkipped { name } => (ex.err_page_skipped, vec![("{name}", name.clone())]),
+            Self::PageSkippedWithReason { name, detail } => (
+                ex.err_page_skipped_reason,
+                vec![("{name}", name.clone()), ("{detail}", detail.clone())],
+            ),
+            Self::WarningsTruncated { count } => {
+                (ex.err_warnings_more, vec![("{count}", count.to_string())])
+            }
+            // Typed variants below render through the localized generic
+            // template with a structured detail (NR2-10): programmatic
+            // matching works, headline stays localized x44.
+            Self::EncryptedArchive { path } => (
+                ex.err_generic,
+                vec![(
+                    "{detail}",
+                    format!(
+                        "{path} is an encrypted archive; password-protected comics are not supported"
+                    ),
+                )],
+            ),
+            Self::SourceNotFile { path } => (
+                ex.err_generic,
+                vec![(
+                    "{detail}",
+                    format!("Source path is not a regular file: {path}"),
+                )],
+            ),
+            Self::OutputNotWritable { path, detail } => (
+                ex.err_generic,
+                vec![(
+                    "{detail}",
+                    format!("Output directory is not writable ({path}): {detail}"),
+                )],
+            ),
+            Self::WebpTooLarge {
+                width,
+                height,
+                limit,
+            } => (
+                ex.err_generic,
+                vec![(
+                    "{detail}",
+                    format!("WebP dimensions {width}x{height} exceed format limit ({limit}x{limit})"),
+                )],
+            ),
+            Self::WebpEmpty { width, height } => (
+                ex.err_generic,
+                vec![(
+                    "{detail}",
+                    format!("WebP encoder produced empty output for {width}x{height} image"),
+                )],
+            ),
+            Self::WorkerPanicked => (
+                ex.err_generic,
+                vec![("{detail}", "Page conversion worker panicked".to_string())],
+            ),
+            Self::PersistFailed { path, detail } => (
+                ex.err_generic,
+                vec![("{detail}", format!("Persist archive {path}: {detail}"))],
+            ),
             Self::AnimatedFirstFrame { name } => {
                 (ex.err_animated_first_frame, vec![("{name}", name.clone())])
             }
@@ -171,6 +271,8 @@ impl NuframeError {
         matches!(
             self,
             Self::PageSkipped { .. }
+                | Self::PageSkippedWithReason { .. }
+                | Self::WarningsTruncated { .. }
                 | Self::AnimatedFirstFrame { .. }
                 | Self::MultiPageFirstPage { .. }
                 | Self::IccProfileDropped { .. }
