@@ -7,7 +7,10 @@ use crate::{
     app::console::{format_compact_log_lines, format_summary_log_line, LogLine},
     error::localize_error,
     i18n::Language,
-    pipeline::{process_comic, process_comic_with_progress, ProcessResult},
+    pipeline::{
+        probe_output_dir, process_comic, process_comic_with_progress,
+        process_comic_with_progress_preprobed, ProcessResult,
+    },
     types::OutputFormat,
 };
 use eframe::egui;
@@ -113,6 +116,7 @@ impl NuframeApp {
         if self.active_job.is_some() || self.queue.is_empty() {
             return;
         }
+        self.refresh_queue_file_sizes();
         let Some(settings) = self.build_settings() else {
             return;
         };
@@ -130,6 +134,15 @@ impl NuframeApp {
             let mut total_orig = 0u64;
             let mut total_new = 0u64;
             let mut cancelled = false;
+            // NR2-16: probe the shared output directory once per batch.
+            let probe_error = if dry_run {
+                None
+            } else {
+                output_dir
+                    .as_deref()
+                    .and_then(|dir| probe_output_dir(dir).err())
+                    .map(|err| localize_error(&err, lang))
+            };
 
             for (idx, path) in paths.into_iter().enumerate() {
                 if cancel_worker.load(Ordering::Relaxed) {
@@ -179,14 +192,27 @@ impl NuframeApp {
                     total: 0,
                 });
                 ctx.request_repaint();
-                let raw_result = process_comic_with_progress(
-                    &path,
-                    output_dir.as_deref(),
-                    settings,
-                    dry_run,
-                    Some(&cancel_worker),
-                    Some(&report),
-                );
+                let raw_result = if let Some(err) = &probe_error {
+                    Err(anyhow::anyhow!(err.clone()))
+                } else if output_dir.is_some() && !dry_run {
+                    process_comic_with_progress_preprobed(
+                        &path,
+                        output_dir.as_deref(),
+                        settings,
+                        dry_run,
+                        Some(&cancel_worker),
+                        Some(&report),
+                    )
+                } else {
+                    process_comic_with_progress(
+                        &path,
+                        output_dir.as_deref(),
+                        settings,
+                        dry_run,
+                        Some(&cancel_worker),
+                        Some(&report),
+                    )
+                };
                 let result = match raw_result {
                     Ok(res) => {
                         ok_count += 1;
@@ -336,6 +362,7 @@ impl NuframeApp {
     }
 
     pub fn run_batch(&mut self, dry_run: bool) {
+        self.refresh_queue_file_sizes();
         let Some(settings) = self.build_settings() else {
             return;
         };

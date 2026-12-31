@@ -151,7 +151,10 @@ impl NuframeApp {
         load_app_fonts(&cc.egui_ctx);
         let prefs = resolve_settings_path()
             .map(|p| load_prefs(&p))
-            .unwrap_or_default();
+            .unwrap_or_else(|| Prefs {
+                language: crate::i18n::detect_system_language(),
+                ..Prefs::default()
+            });
         cc.egui_ctx.set_visuals(eink_visuals(prefs.theme));
         let (menu_tx, menu_rx) = mpsc::channel();
         let menu_ctx = cc.egui_ctx.clone();
@@ -226,6 +229,11 @@ impl NuframeApp {
 
     /// Add supported comic paths with canonical deduplication and return
     /// `(added, duplicates_skipped, unsupported_skipped)`.
+    /// Upper bound on paths classified per drop/dialog call (NR2-16);
+    /// excess paths count as unsupported instead of stalling the UI
+    /// thread with unbounded canonicalize/stat work.
+    pub const MAX_PATHS_PER_ADD: usize = 2_000;
+
     pub fn add_paths_classified(&mut self, paths: Vec<PathBuf>) -> (usize, usize, usize) {
         // Canonical dedup: the same file via relative/absolute/symlink paths
         // is queued once (NR-12).
@@ -245,7 +253,10 @@ impl NuframeApp {
         let mut added = 0usize;
         let mut duplicates = 0usize;
         let mut unsupported = 0usize;
-        for p in paths {
+        if paths.len() > Self::MAX_PATHS_PER_ADD {
+            unsupported += paths.len() - Self::MAX_PATHS_PER_ADD;
+        }
+        for p in paths.into_iter().take(Self::MAX_PATHS_PER_ADD) {
             if !is_supported_comic(&p) || !p.is_file() {
                 unsupported += 1;
                 continue;
@@ -267,6 +278,15 @@ impl NuframeApp {
             self.queue_file_sizes.retain(|k, _| live.contains(k));
         }
         (added, duplicates, unsupported)
+    }
+
+    /// Refresh cached queue file sizes (NR2-16): files may have changed
+    /// since queueing; called at batch start.
+    pub fn refresh_queue_file_sizes(&mut self) {
+        for path in &self.queue {
+            let size = std::fs::metadata(path).ok().map(|m| m.len());
+            self.queue_file_sizes.insert(path.clone(), size);
+        }
     }
 
     /// Clear the queue while keeping a single-step Undo snapshot.

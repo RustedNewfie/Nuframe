@@ -1618,6 +1618,7 @@ pub fn write_comic_archive(dest: &Path, entries: &[Entry], format: ArchiveFormat
             path: dest.display().to_string(),
             detail: e.error.to_string(),
         })?;
+    sync_parent_dir(dest);
     Ok(false)
 }
 
@@ -1688,6 +1689,7 @@ pub fn write_zip_max_compression_cancellable(
             path: dest.display().to_string(),
             detail: e.error.to_string(),
         })?;
+    sync_parent_dir(dest);
     Ok(())
 }
 
@@ -1814,12 +1816,18 @@ fn build_zip_tempfile_cancellable(
                 .and_then(|e| e.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
+            // NR2-13: fixed 1980-01-01 timestamp (like tar mtime 0) so
+            // identical inputs produce identical CBZ bytes.
+            let epoch = zip::DateTime::from_date_and_time(1980, 1, 1, 0, 0, 0).unwrap_or_default();
             let opts = if matches!(ext.as_str(), "jpg" | "jpeg" | "webp" | "png") {
-                SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+                SimpleFileOptions::default()
+                    .compression_method(CompressionMethod::Stored)
+                    .last_modified_time(epoch)
             } else {
                 SimpleFileOptions::default()
                     .compression_method(CompressionMethod::Deflated)
                     .compression_level(Some(9))
+                    .last_modified_time(epoch)
             };
             writer.start_file(normalized, opts)?;
             writer.write_all(bytes)?;
@@ -1832,6 +1840,20 @@ fn build_zip_tempfile_cancellable(
     Ok(tmp)
 }
 
+/// Best-effort parent-directory sync after persist (NR2-13), mirroring
+/// `save_prefs`: a crash must not lose the directory entry of a
+/// successfully written archive.
+fn sync_parent_dir(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
 fn persist_tempfile_noclobber(
     mut tmp: NamedTempFile,
     output_dir: &Path,
@@ -1842,7 +1864,10 @@ fn persist_tempfile_noclobber(
     loop {
         let candidate = output_path_candidate(output_dir, source_path, archive_format, index);
         match tmp.persist_noclobber(&candidate) {
-            Ok(_) => return Ok(candidate),
+            Ok(_) => {
+                sync_parent_dir(&candidate);
+                return Ok(candidate);
+            }
             Err(err)
                 if err.error.kind() == io::ErrorKind::AlreadyExists
                     && index < MAX_NOCLOBBER_ATTEMPTS =>
@@ -1914,7 +1939,10 @@ fn persist_file_noclobber(
     loop {
         let candidate = output_path_candidate(output_dir, source_path, archive_format, index);
         match persist_exact_noclobber(staged_path, &candidate) {
-            Ok(()) => return Ok(candidate),
+            Ok(()) => {
+                sync_parent_dir(&candidate);
+                return Ok(candidate);
+            }
             Err(err)
                 if err
                     .downcast_ref::<io::Error>()
@@ -2082,6 +2110,10 @@ fn stage_rar_archive_cancellable(
             detail: format!("rar exited with {}", stderr_detail(&output)),
         }
         .into());
+    }
+    // NR2-13: sync staged RAR bytes before hard-linking into place.
+    if let Ok(file) = fs::File::open(&stage_rar) {
+        let _ = file.sync_all();
     }
     Ok(Some(StagedRar {
         _dir: stage_dir,
