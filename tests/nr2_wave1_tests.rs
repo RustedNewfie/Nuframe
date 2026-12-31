@@ -3,6 +3,8 @@
 //! writers, chunked page conversion.
 
 use image::ImageEncoder;
+#[cfg(unix)]
+use nuframe_comic_optimizer::archive::read_rar_entries_with_bins;
 use nuframe_comic_optimizer::{
     archive::{
         read_sevenz_entries_with_limits_filtered_cancellable,
@@ -14,8 +16,6 @@ use nuframe_comic_optimizer::{
     imaging::convert_image_entries,
     types::{ArchiveFormat, Settings, Stats},
 };
-#[cfg(unix)]
-use nuframe_comic_optimizer::archive::read_rar_entries_with_bins;
 use std::sync::atomic::AtomicBool;
 use tempfile::TempDir;
 
