@@ -48,6 +48,63 @@ pub fn process_comic_with_progress(
     cancel: Option<&AtomicBool>,
     progress: Option<&(dyn Fn(usize, usize) + Sync)>,
 ) -> Result<ProcessResult> {
+    process_comic_inner(
+        source_path,
+        output_dir,
+        settings,
+        dry_run,
+        cancel,
+        progress,
+        true,
+    )
+}
+
+/// Like [`process_comic_with_progress`] but skips the per-archive
+/// output-directory writability probe (NR2-16): batch callers probe the
+/// shared output directory once, then use this for every archive.
+#[allow(clippy::too_many_arguments)]
+pub fn process_comic_with_progress_preprobed(
+    source_path: &Path,
+    output_dir: Option<&Path>,
+    settings: Settings,
+    dry_run: bool,
+    cancel: Option<&AtomicBool>,
+    progress: Option<&(dyn Fn(usize, usize) + Sync)>,
+) -> Result<ProcessResult> {
+    process_comic_inner(
+        source_path,
+        output_dir,
+        settings,
+        dry_run,
+        cancel,
+        progress,
+        false,
+    )
+}
+
+/// Probe an output directory once for a whole batch (NR2-16).
+pub fn probe_output_dir(path: &Path) -> Result<()> {
+    tempfile::NamedTempFile::new_in(path)
+        .map(|_| ())
+        .map_err(|err| {
+            NuframeError::OutputNotWritable {
+                path: path.display().to_string(),
+                detail: err.to_string(),
+            }
+            .into()
+        })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn process_comic_inner(
+    source_path: &Path,
+    output_dir: Option<&Path>,
+    settings: Settings,
+    dry_run: bool,
+    cancel: Option<&AtomicBool>,
+    progress: Option<&(dyn Fn(usize, usize) + Sync)>,
+    probe_output: bool,
+) -> Result<ProcessResult> {
     let meta = fs::metadata(source_path)?;
     if !meta.is_file() {
         return Err(NuframeError::SourceNotFile {
@@ -68,15 +125,12 @@ pub fn process_comic_with_progress(
                     .unwrap_or_else(|| Path::new("."))
             })
             .to_path_buf();
-        // Probe destination directory writability before decoding the archive
-        // so read-only mounts or missing folders fail immediately.
-        let probe = tempfile::NamedTempFile::new_in(&path).map_err(|err| {
-            NuframeError::OutputNotWritable {
-                path: path.display().to_string(),
-                detail: err.to_string(),
-            }
-        })?;
-        drop(probe);
+        // Probe destination directory writability before decoding the
+        // archive so read-only mounts fail immediately (skipped when
+        // the batch already probed once, NR2-16).
+        if probe_output {
+            probe_output_dir(&path)?;
+        }
         path
     };
 

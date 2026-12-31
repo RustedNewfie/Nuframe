@@ -282,11 +282,14 @@ pub struct Prefs {
 }
 
 impl Default for Prefs {
+    /// Pure default (NR2-14): English, no subprocess. System-language
+    /// detection happens once in [`load_prefs`] / app start, never in
+    /// parsing or tests.
     fn default() -> Self {
         Self {
             max_width: DEFAULT_MAX_WIDTH,
             max_height: DEFAULT_MAX_HEIGHT,
-            language: i18n::detect_system_language(),
+            language: Language::En,
             theme: AppTheme::Light,
             default_archive_format: ArchiveFormat::Cbz,
             default_image_format: OutputFormat::Jpeg,
@@ -483,9 +486,25 @@ pub fn serialize_prefs(prefs: &Prefs) -> String {
 }
 
 pub fn load_prefs(path: &Path) -> Prefs {
-    fs::read_to_string(path)
-        .map(|s| parse_prefs(&s))
-        .unwrap_or_default()
+    match fs::read_to_string(path) {
+        Ok(content) => {
+            let mut prefs = parse_prefs(&content);
+            // Detect once at load when the file carries no explicit
+            // language (NR2-14); parse_prefs itself stays pure.
+            let has_language = content.lines().any(|line| {
+                line.split_once('=')
+                    .is_some_and(|(k, _)| k.trim() == "language")
+            });
+            if !has_language {
+                prefs.language = i18n::detect_system_language();
+            }
+            prefs
+        }
+        Err(_) => Prefs {
+            language: i18n::detect_system_language(),
+            ..Prefs::default()
+        },
+    }
 }
 
 pub fn save_prefs(path: &Path, prefs: &Prefs) -> anyhow::Result<()> {
