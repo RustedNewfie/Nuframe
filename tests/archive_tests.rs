@@ -947,9 +947,18 @@ fn entry_helpers_and_magic_detection_edge_cases() {
     assert_eq!(names, vec!["1.jpg", "2.jpg", "10.jpg"]);
 
     let mut used = HashSet::new();
-    assert_eq!(unique_path_in_dir("ch1", "Page.jpg", &mut used), "ch1/Page.jpg");
-    assert_eq!(unique_path_in_dir("ch1", "page.jpg", &mut used), "ch1/page_1.jpg");
-    assert_eq!(unique_path_in_dir("ch1", "PAGE.jpg", &mut used), "ch1/PAGE_2.jpg");
+    assert_eq!(
+        unique_path_in_dir("ch1", "Page.jpg", &mut used),
+        "ch1/Page.jpg"
+    );
+    assert_eq!(
+        unique_path_in_dir("ch1", "page.jpg", &mut used),
+        "ch1/page_1.jpg"
+    );
+    assert_eq!(
+        unique_path_in_dir("ch1", "PAGE.jpg", &mut used),
+        "ch1/PAGE_2.jpg"
+    );
 
     let dir = TempDir::new().unwrap();
     let missing = dir.path().join("nope.bin");
