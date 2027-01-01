@@ -182,7 +182,7 @@ Nuframe/
 │   │   ├── nightly-macos.yml # Nightly macOS-only DMG build, non-public artifacts kept 30 days
 │   │   └── dependabot-auto-merge.yml # Auto-merges Dependabot patch updates after green CI
 │   └── dependabot.yml        # Weekly Cargo/npm/GitHub Actions dependency updates
-├── .cargo/audit.toml         # cargo-audit ignore list (RUSTSEC-2026-0724, transitive zbus)
+├── .cargo/audit.toml         # cargo-audit config (no ignores; zbus 5.19.3 fixes RUSTSEC-2026-0752)
 ├── build.rs                  # Windows-only icon/VERSIONINFO resource embedder (rc.exe / windres)
 ├── index.html                # Web preview entry page
 ├── vite.config.ts            # Web preview Vite config (tsconfig.json alongside)
