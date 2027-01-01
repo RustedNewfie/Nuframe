@@ -13,6 +13,7 @@ jobs:
   rust-macos:
     name: Rust & Packaging (macOS)
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -30,6 +31,7 @@ jobs:
   rust-windows:
     name: Rust & Packaging (Windows)
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -104,10 +106,34 @@ jobs:
           --test imaging_tests --test pipeline_tests --test app_tests
           --test audit_wave3_tests --test cb7_cbt_tests --test corpus_tests
           --test audit_wave2_tests -- --skip safe_path_predicate --skip natural_cmp_is_antisymmetric
+      # NR2-11: real RAR extraction against generated RAR4/RAR5 fixtures
+      # (ignored test) plus image feature-trim assertion.
+      - name: Install RAR tool (x86_64)
+        if: matrix.arch == 'x86_64'
+        run: |
+          sudo apt-get install -y --no-install-recommends unrar-free libarchive-tools
+      - name: Run ignored RAR extraction test (x86_64)
+        if: matrix.arch == 'x86_64'
+        run: >
+          cargo test --locked --release --test audit_wave2_tests
+          generated_rar4_rar5_fixtures_extract_when_tool_available -- --ignored --exact
+      - name: Assert trimmed image features (x86_64)
+        if: matrix.arch == 'x86_64'
+        run: |
+          set -euo pipefail
+          tree="$(cargo tree --locked -e features -i image)"
+          echo "$tree"
+          for feat in avif exr qoi; do
+            if echo "$tree" | grep -E "image feature \"$feat\"" >/dev/null; then
+              echo "image feature $feat must stay disabled (NR2-08)" >&2
+              exit 1
+            fi
+          done
 
   preview-web:
     name: Preview App (Web)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -125,6 +151,7 @@ jobs:
   cargo-audit:
     name: Security Audit (Cargo)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -134,5 +161,5 @@ jobs:
         with:
           shared-key: cargo-audit
       - name: Install cargo-audit
-        run: cargo install --locked cargo-audit
+        run: cargo install --locked cargo-audit --version 0.23.0
       - run: cargo audit
