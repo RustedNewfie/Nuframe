@@ -6,10 +6,14 @@ use nuframe_comic_optimizer::archive::{
 use nuframe_comic_optimizer::{
     archive::{
         copy_file_noclobber, enforce_listing_limits, enforce_listing_limits_filtered,
-        ensure_trailing_separator, is_os_junk_entry, non_destructive_output_path,
-        parse_bsdtar_listing, prepare_rar_staging_entries, read_comic_entries,
-        read_tar_entries_with_limits, read_zip_entries_with_limits, scrub_and_flatten_entries,
-        unique_root_name, write_comic_archive_noclobber, write_zip_max_compression, ListedEntry,
+        ensure_trailing_separator, is_name_filtered_entry, is_os_junk_entry,
+        non_destructive_output_path, parse_bsdtar_listing, prepare_rar_staging_entries,
+        read_comic_entries, read_sevenz_entries_with_limits_filtered_cancellable,
+        read_tar_entries_with_limits, read_tar_entries_with_limits_filtered_cancellable,
+        read_zip_entries_with_limits, read_zip_entries_with_limits_filtered,
+        read_zip_entries_with_limits_filtered_cancellable, scrub_and_flatten_entries,
+        unique_root_name, write_comic_archive, write_comic_archive_noclobber,
+        write_zip_max_compression, write_zip_max_compression_cancellable, ListedEntry,
         MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES,
     },
     error::NuframeError,
@@ -17,7 +21,7 @@ use nuframe_comic_optimizer::{
 };
 #[cfg(unix)]
 use std::path::Path;
-use std::{collections::HashSet, io::Write};
+use std::{collections::HashSet, io::Write, sync::atomic::AtomicBool};
 use tempfile::TempDir;
 use zip::{write::SimpleFileOptions, ZipWriter};
 
@@ -675,4 +679,194 @@ fn tar_reader_propagates_invalid_header_size() {
         err.to_string().contains("size") || err.to_string().contains("Read tar"),
         "unexpected error: {err}"
     );
+}
+
+#[test]
+fn nr06_junk_filtered_by_name_before_read_and_caps() {
+    use image::ImageEncoder;
+
+    fn write_zip(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut writer = ZipWriter::new(file);
+        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, bytes) in entries {
+            writer.start_file(*name, opts).unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    fn png_page(seed: u8) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(16, 16, |x, y| {
+            image::Rgb([seed.wrapping_add(x as u8), seed.wrapping_add(y as u8), seed])
+        });
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(img.as_raw(), 16, 16, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        out
+    }
+
+    assert!(is_name_filtered_entry("__MACOSX/._page1.jpg"));
+    assert!(is_name_filtered_entry("notes.txt"));
+    assert!(!is_name_filtered_entry("page1.jpg"));
+    assert!(!is_name_filtered_entry("ComicInfo.xml"));
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("book.cbz");
+    let page = png_page(7);
+    let junk = vec![0u8; 4096];
+    write_zip(
+        &path,
+        &[
+            ("__MACOSX/._page1.png", &junk),
+            ("readme.txt", &junk),
+            ("page1.png", &page),
+            ("ComicInfo.xml", b"<ComicInfo/>"),
+        ],
+    );
+    // Total cap below junk size: unfiltered read must fail, filtered passes
+    // and junk placeholders carry no bytes (memory ceiling, NR-06).
+    assert!(read_zip_entries_with_limits_filtered(&path, 8192, 2048, false).is_err());
+    let entries = read_zip_entries_with_limits_filtered(&path, 8192, 2048, true).unwrap();
+    assert_eq!(entries.len(), 4);
+    assert!(entries[0].1.is_empty() && entries[1].1.is_empty());
+    assert_eq!(entries[2].1, page);
+    // Scrub still counts the filtered placeholders.
+    let (kept, junk_removed, non_images, _, comicinfo) =
+        scrub_and_flatten_entries(entries, true, true);
+    assert_eq!(kept.len(), 2);
+    assert_eq!((junk_removed, non_images, comicinfo), (1, 1, 1));
+}
+
+#[test]
+fn cancelled_readers_and_writers_stop_before_work() {
+    let dir = TempDir::new().unwrap();
+    let entries = vec![("001.jpg".to_string(), vec![1u8, 2, 3], false)];
+    for format in [ArchiveFormat::Cbz, ArchiveFormat::Cb7, ArchiveFormat::Cbt] {
+        let path = dir.path().join(format!("x.{}", format.extension()));
+        write_comic_archive(&path, &entries, format).unwrap();
+        let cancel = AtomicBool::new(true);
+        let err = match format {
+            ArchiveFormat::Cbz => read_zip_entries_with_limits_filtered_cancellable(
+                &path,
+                MAX_ENTRY_BYTES,
+                MAX_ARCHIVE_BYTES,
+                false,
+                Some(&cancel),
+            )
+            .unwrap_err(),
+            ArchiveFormat::Cb7 => read_sevenz_entries_with_limits_filtered_cancellable(
+                &path,
+                MAX_ENTRY_BYTES,
+                MAX_ARCHIVE_BYTES,
+                false,
+                Some(&cancel),
+            )
+            .unwrap_err(),
+            _ => read_tar_entries_with_limits_filtered_cancellable(
+                &path,
+                MAX_ENTRY_BYTES,
+                MAX_ARCHIVE_BYTES,
+                false,
+                Some(&cancel),
+            )
+            .unwrap_err(),
+        };
+        assert!(
+            matches!(
+                err.downcast_ref::<NuframeError>(),
+                Some(NuframeError::Cancelled)
+            ),
+            "{format:?}: {err:#}"
+        );
+    }
+    let dest = dir.path().join("out.cbz");
+    let cancel = AtomicBool::new(true);
+    let err = write_zip_max_compression_cancellable(&dest, &entries, Some(&cancel)).unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::Cancelled)
+    ));
+    assert!(!dest.exists(), "cancelled write left an output file");
+}
+
+#[test]
+fn zip_symlink_entry_rejected() {
+    // NR2-04: craft a ZIP whose entry carries Unix symlink mode.
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("link.cbz");
+    {
+        let file = std::fs::File::create(&path).unwrap();
+        let mut writer = ZipWriter::new(file);
+        writer
+            .start_file("001.jpg", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"/etc/passwd").unwrap();
+        writer.finish().unwrap();
+    }
+    // Patch central directory: version-made-by = Unix, external
+    // attributes = symlink mode (0o120777) in the high 16 bits, as
+    // produced by `zip -y` on a symlink. (zip crate's writer masks
+    // file-type bits, so craft it at the byte level.)
+    let mut bytes = std::fs::read(&path).unwrap();
+    let cd = bytes
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .expect("central directory");
+    bytes[cd + 5] = 3; // version made by: Unix
+    bytes[cd + 38..cd + 42].copy_from_slice(&(0o120_777u32 << 16).to_le_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    let err = read_comic_entries(&path).unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<NuframeError>(),
+            Some(NuframeError::UnsafeLink { .. })
+        ),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn tar_non_utf8_name_rejected() {
+    // NR2-04: tar header with invalid UTF-8 in the name field.
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("bad.cbt");
+    let mut header = [0u8; 512];
+    header[..4].copy_from_slice(&[0xFF, 0xFE, b'.', b'j']);
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[124..136].copy_from_slice(b"00000000001\0");
+    header[148..156].copy_from_slice(b"        ");
+    header[156] = b'0';
+    header[257..263].copy_from_slice(b"ustar\0");
+    // checksum
+    let sum: u32 = header.iter().map(|b| *b as u32).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let mut data = header.to_vec();
+    data.extend_from_slice(&[7u8; 512]);
+    data.extend_from_slice(&[0u8; 1024]);
+    std::fs::write(&path, data).unwrap();
+    let err = read_comic_entries(&path).unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<NuframeError>(),
+            Some(NuframeError::UnsafePath { .. })
+        ),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn zip_output_is_reproducible() {
+    // NR2-13: fixed ZIP timestamp -> identical bytes for identical input.
+    let dir = TempDir::new().unwrap();
+    let entries = vec![
+        ("001.jpg".to_string(), vec![1u8, 2, 3, 4], false),
+        ("ComicInfo.xml".to_string(), b"<ComicInfo/>".to_vec(), false),
+    ];
+    let a = dir.path().join("a.cbz");
+    let b = dir.path().join("b.cbz");
+    write_zip_max_compression(&a, &entries).unwrap();
+    write_zip_max_compression(&b, &entries).unwrap();
+    assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
 }

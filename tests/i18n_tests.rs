@@ -278,3 +278,19 @@ fn macos_bundle_declares_all_localizations() {
     let expected: Vec<&str> = Language::ALL.iter().map(|lang| lang.code()).collect();
     assert_eq!(declared, expected);
 }
+
+#[test]
+fn nr17_preview_language_codes_match_rust() {
+    let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/preview/i18n.ts"))
+        .unwrap();
+    let mut ts_codes: Vec<&str> = ts
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("{ code: '"))
+        .filter_map(|l| l.split('\'').next())
+        .collect();
+    ts_codes.sort_unstable();
+    let mut rust_codes: Vec<&str> = Language::ALL.iter().map(|l| l.code()).collect();
+    rust_codes.sort_unstable();
+    assert_eq!(ts_codes.len(), 44);
+    assert_eq!(ts_codes, rust_codes, "preview/Rust language drift (NR-17)");
+}

@@ -25,7 +25,7 @@ NUFRAME_CORPUS_DIR=/path/to/comics cargo test --test corpus_tests -- --ignored -
 
 ## Generated RAR4/RAR5 fixtures (NR-14)
 
-Real RAR containers are generated in code by `tests/audit_wave2_tests.rs`
+Real RAR containers are generated in code by `tests/rar_tests.rs`
 (`build_rar4_store` / `build_rar5_store`, stored/uncompressed entries, no
 proprietary `rar` needed to produce them). The test extracts them through
 the production `read_comic_entries` path when a system `unrar` or

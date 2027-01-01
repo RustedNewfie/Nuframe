@@ -2,7 +2,7 @@ use eframe::egui;
 use nuframe_comic_optimizer::{
     app::console::{
         build_console_layout_job, display_file_name, format_compact_log_lines,
-        format_summary_log_line, log_line_color, LogKind, LogLine,
+        format_summary_log_line, log_line_color, trim_log_lines, LogKind, LogLine, MAX_LOG_LINES,
     },
     i18n::Language,
     menu::MenuLabels,
@@ -542,4 +542,41 @@ fn layout_and_theme_helpers_match_preview_contract() {
     }
     assert!(ratio(muted_text_color(false), egui::Color32::WHITE) >= 4.5);
     assert!(ratio(muted_text_color(true), egui::Color32::BLACK) >= 4.5);
+}
+
+#[test]
+fn nr17_log_lines_capped() {
+    let mut lines: Vec<LogLine> = (0..MAX_LOG_LINES + 50)
+        .map(|i| LogLine {
+            kind: LogKind::Info,
+            text: i.to_string(),
+            bold_range: None,
+        })
+        .collect();
+    trim_log_lines(&mut lines);
+    assert_eq!(lines.len(), MAX_LOG_LINES);
+    assert_eq!(lines[0].text, "50");
+}
+
+#[test]
+fn queue_add_is_bounded_and_sizes_refresh() {
+    // NR2-16
+    use nuframe_comic_optimizer::app::NuframeApp;
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut app = NuframeApp::default();
+    let many: Vec<_> = (0..(NuframeApp::MAX_PATHS_PER_ADD + 5))
+        .map(|i| dir.path().join(format!("{i}.cbz")))
+        .collect();
+    let (added, _dup, unsupported) = app.add_paths_classified(many);
+    assert_eq!(added, 0);
+    assert_eq!(unsupported, NuframeApp::MAX_PATHS_PER_ADD + 5);
+
+    let real = dir.path().join("real.cbz");
+    std::fs::write(&real, b"12345").unwrap();
+    app.add_paths(vec![real.clone()]);
+    std::fs::write(&real, b"1234567890").unwrap();
+    app.refresh_queue_file_sizes();
+    // Size cache is private; refresh must at least not panic and the
+    // queue stays intact. (Display value verified via UI code path.)
+    assert_eq!(app.queue.len(), 1);
 }

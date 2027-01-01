@@ -29,8 +29,9 @@ import imagingTestsRs from '../../tests/imaging_tests.rs?raw';
 import pipelineTestsRs from '../../tests/pipeline_tests.rs?raw';
 import typesTestsRs from '../../tests/types_tests.rs?raw';
 import corpusTestsRs from '../../tests/corpus_tests.rs?raw';
-import auditWave2TestsRs from '../../tests/audit_wave2_tests.rs?raw';
-import auditWave3TestsRs from '../../tests/audit_wave3_tests.rs?raw';
+import rarTestsRs from '../../tests/rar_tests.rs?raw';
+import errorTestsRs from '../../tests/error_tests.rs?raw';
+import propertyTestsRs from '../../tests/property_tests.rs?raw';
 import cb7CbtTestsRs from '../../tests/cb7_cbt_tests.rs?raw';
 import corpusMd from '../../tests/corpus/CORPUS.md?raw';
 import corpusLicenseMd from '../../tests/corpus/LICENSE-CORPUS.md?raw';
@@ -77,8 +78,9 @@ export const REPO_FILES: RepoFileEntry[] = [
   { path: 'tests/types_tests.rs', group: 'Rust Core', content: typesTestsRs },
   { path: 'tests/corpus_tests.rs', group: 'Rust Core', content: corpusTestsRs },
   { path: 'tests/cb7_cbt_tests.rs', group: 'Rust Core', content: cb7CbtTestsRs },
-  { path: 'tests/audit_wave2_tests.rs', group: 'Rust Core', content: auditWave2TestsRs },
-  { path: 'tests/audit_wave3_tests.rs', group: 'Rust Core', content: auditWave3TestsRs },
+  { path: 'tests/rar_tests.rs', group: 'Rust Core', content: rarTestsRs },
+  { path: 'tests/error_tests.rs', group: 'Rust Core', content: errorTestsRs },
+  { path: 'tests/property_tests.rs', group: 'Rust Core', content: propertyTestsRs },
   { path: 'src/app/mod.rs', group: 'Rust GUI', content: appModRs },
   { path: 'src/app/theme.rs', group: 'Rust GUI', content: appThemeRs },
   { path: 'src/app/dialogs.rs', group: 'Rust GUI', content: appDialogsRs },

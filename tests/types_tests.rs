@@ -249,3 +249,26 @@ fn save_and_commit_settings_keeps_live_state_unchanged_on_failure() {
     assert_eq!(loaded.language, Language::Fr);
     assert_eq!(loaded.theme, AppTheme::Dark);
 }
+
+#[test]
+fn nr17_preview_default_dimensions_match_rust() {
+    let ts = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/preview/nuframeEngine.ts"
+    ))
+    .unwrap();
+    assert!(ts.contains(&format!("DEFAULT_MAX_WIDTH = {DEFAULT_MAX_WIDTH}")));
+    assert!(ts.contains(&format!("DEFAULT_MAX_HEIGHT = {DEFAULT_MAX_HEIGHT}")));
+}
+
+#[test]
+fn prefs_default_and_parse_are_pure_english() {
+    // NR2-14: no subprocess / system detection in Default or parse.
+    assert_eq!(Prefs::default().language, Language::En);
+    assert_eq!(parse_prefs("max_width=1024\n").language, Language::En);
+    assert_eq!(
+        parse_prefs("language=pl\n").language,
+        Language::Pl,
+        "explicit language still honoured"
+    );
+}

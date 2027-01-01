@@ -1,12 +1,14 @@
-use image::{DynamicImage, Rgba, RgbaImage};
+use image::{DynamicImage, ImageEncoder, Rgba, RgbaImage};
 use nuframe_comic_optimizer::{
     error::NuframeError,
     imaging::{
-        apply_eink_grayscale, convert_image_entries, encode_image, is_animated_image,
-        resize_if_needed, tiff_page_count, MAX_WEBP_DIMENSION,
+        apply_eink_grayscale, convert_image_entries, convert_image_entries_with_progress,
+        encode_image, gif_frame_count, is_animated_image, page_worker_count, resize_if_needed,
+        tiff_page_count, MAX_PAGE_WORKERS, MAX_WEBP_DIMENSION,
     },
-    types::{OutputFormat, Settings, Stats},
+    types::{Entry, OutputFormat, Settings, Stats},
 };
+use std::sync::atomic::AtomicBool;
 
 #[test]
 fn eink_grayscale_quantizes_to_four_levels_and_preserves_alpha() {
@@ -262,7 +264,7 @@ fn valid_two_frame_gif_emits_animated_first_frame_warning() {
 
 #[test]
 fn icc_profile_and_multipage_tiff_emit_expected_warnings() {
-    use image::{ExtendedColorType, ImageEncoder};
+    use image::ExtendedColorType;
 
     fn crc32_ieee(bytes: &[u8]) -> u32 {
         let mut crc = 0xFFFF_FFFFu32;
@@ -393,4 +395,283 @@ fn webp_rejects_oversized_dimensions_and_truncated_vp8x_is_safe() {
     truncated_vp8x.extend_from_slice(&10u32.to_le_bytes());
     truncated_vp8x.push(0x02); // animation flag set, but 9 bytes missing
     assert!(!is_animated_image(&truncated_vp8x));
+}
+
+fn jpeg_bytes(w: u32, h: u32) -> Vec<u8> {
+    let img = DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        w,
+        h,
+        image::Rgb([200, 30, 30]),
+    ));
+    let mut out = Vec::new();
+    img.write_to(
+        &mut std::io::Cursor::new(&mut out),
+        image::ImageFormat::Jpeg,
+    )
+    .unwrap();
+    out
+}
+
+fn jpeg_with_exif_orientation(orientation: u16) -> Vec<u8> {
+    let base = jpeg_bytes(8, 4);
+    // APP1 segment: "Exif\0\0" + little-endian TIFF, one IFD entry
+    // (tag 0x0112 Orientation, SHORT, count 1).
+    let mut tiff = Vec::new();
+    tiff.extend_from_slice(b"II*\0\x08\0\0\0");
+    tiff.extend_from_slice(&1u16.to_le_bytes());
+    tiff.extend_from_slice(&0x0112u16.to_le_bytes());
+    tiff.extend_from_slice(&3u16.to_le_bytes());
+    tiff.extend_from_slice(&1u32.to_le_bytes());
+    tiff.extend_from_slice(&orientation.to_le_bytes());
+    tiff.extend_from_slice(&[0, 0]);
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    let mut app1 = Vec::new();
+    app1.extend_from_slice(b"Exif\0\0");
+    app1.extend_from_slice(&tiff);
+    let seg_len = (app1.len() + 2) as u16;
+    let mut out = Vec::new();
+    out.extend_from_slice(&base[..2]); // SOI
+    out.extend_from_slice(&[0xFF, 0xE1]);
+    out.extend_from_slice(&seg_len.to_be_bytes());
+    out.extend_from_slice(&app1);
+    out.extend_from_slice(&base[2..]);
+    out
+}
+
+fn png_page(seed: u8) -> Vec<u8> {
+    let img = image::RgbImage::from_fn(16, 16, |x, y| {
+        image::Rgb([seed.wrapping_add(x as u8), seed.wrapping_add(y as u8), seed])
+    });
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(img.as_raw(), 16, 16, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    out
+}
+
+#[test]
+fn exif_orientation_applied_to_pages() {
+    // Orientation 6 = rotate 90 CW: 8x4 stored becomes 4x8 displayed.
+    let mut entries = vec![("001.jpg".into(), jpeg_with_exif_orientation(6), false)];
+    let mut stats = Stats::default();
+    convert_image_entries(
+        &mut entries,
+        Settings {
+            limits: None,
+            ..Settings::default()
+        },
+        &mut stats,
+    )
+    .unwrap();
+    assert_eq!(stats.images, 1);
+    let decoded = image::load_from_memory(&entries[0].1).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (4, 8));
+}
+
+#[test]
+fn animated_and_multipage_detection() {
+    // Two-frame GIF via the image crate encoder.
+    let mut gif = Vec::new();
+    {
+        let frame = |v: u8| {
+            image::Frame::new(image::RgbaImage::from_pixel(
+                4,
+                4,
+                image::Rgba([v, v, v, 255]),
+            ))
+        };
+        let mut enc = image::codecs::gif::GifEncoder::new(&mut gif);
+        enc.encode_frames([frame(10), frame(200)]).unwrap();
+    }
+    assert_eq!(gif_frame_count(&gif), 2);
+    let mut entries = vec![("001.gif".into(), gif, false)];
+    let mut stats = Stats::default();
+    convert_image_entries(&mut entries, Settings::default(), &mut stats).unwrap();
+    assert!(stats
+        .warnings
+        .iter()
+        .any(|w| matches!(w, NuframeError::AnimatedFirstFrame { .. })));
+
+    // Synthetic APNG header (acTL before IDAT) and animated WebP chunk.
+    let mut apng = b"\x89PNG\r\n\x1a\n".to_vec();
+    apng.extend_from_slice(&8u32.to_be_bytes());
+    apng.extend_from_slice(b"acTL");
+    apng.extend_from_slice(&[0u8; 12]);
+    assert!(is_animated_image(&apng));
+    let mut webp = b"RIFF\x10\0\0\0WEBPVP8X\x0a\0\0\0\x02\0\0\0".to_vec();
+    webp.extend_from_slice(&[0u8; 6]);
+    assert!(is_animated_image(&webp));
+    assert!(!is_animated_image(&jpeg_bytes(4, 4)));
+
+    // Synthetic 2-IFD TIFF header.
+    let mut tiff = Vec::new();
+    tiff.extend_from_slice(b"II*\0\x08\0\0\0"); // first IFD at 8
+    tiff.extend_from_slice(&0u16.to_le_bytes()); // 0 entries
+    tiff.extend_from_slice(&14u32.to_le_bytes()); // next IFD at 14
+    tiff.extend_from_slice(&0u16.to_le_bytes());
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(tiff_page_count(&tiff), 2);
+    assert_eq!(tiff_page_count(&jpeg_bytes(4, 4)), 0);
+}
+
+#[test]
+fn cancel_and_progress_are_per_page() {
+    let mut entries: Vec<_> = (1..=3)
+        .map(|i| (format!("00{i}.jpg"), jpeg_bytes(8, 8), false))
+        .collect();
+    let cancel = AtomicBool::new(true);
+    let mut stats = Stats::default();
+    let err = convert_image_entries_with_progress(
+        &mut entries,
+        Settings::default(),
+        &mut stats,
+        Some(&cancel),
+        None,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::Cancelled)
+    ));
+    assert_eq!(stats.images, 0);
+
+    // Retry on the SAME entries: a cancelled conversion must leave
+    // page buffers intact, not drain them.
+    let seen = std::sync::Mutex::new(Vec::new());
+    let report = |done: usize, total: usize| seen.lock().unwrap().push((done, total));
+    let mut stats = Stats::default();
+    convert_image_entries_with_progress(
+        &mut entries,
+        Settings::default(),
+        &mut stats,
+        Some(&AtomicBool::new(false)),
+        Some(&report),
+    )
+    .unwrap();
+    assert_eq!(*seen.lock().unwrap(), vec![(1, 3), (2, 3), (3, 3)]);
+    assert_eq!(stats.images, 3);
+}
+
+#[test]
+fn image_header_scanners_handle_overflowing_chunk_lengths() {
+    // PNG with u32::MAX chunk length (must not overflow pos + len + 12).
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&u32::MAX.to_be_bytes());
+    png.extend_from_slice(b"XXXX");
+    assert!(!is_animated_image(&png));
+
+    // WebP with u32::MAX chunk length (must not overflow len + (len % 2) + 8).
+    let mut webp = b"RIFF\x10\0\0\0WEBPVP8X".to_vec();
+    webp.extend_from_slice(&u32::MAX.to_le_bytes());
+    webp.extend_from_slice(&[0u8; 8]);
+    assert!(!is_animated_image(&webp));
+
+    // TIFF with crafted huge IFD offset and huge entry count.
+    let mut tiff = b"II*\0".to_vec();
+    tiff.extend_from_slice(&(u32::MAX - 1).to_le_bytes());
+    assert_eq!(tiff_page_count(&tiff), 0);
+
+    let mut tiff_huge_count = b"II*\0\x08\0\0\0".to_vec();
+    tiff_huge_count.extend_from_slice(&u16::MAX.to_le_bytes());
+    assert_eq!(tiff_page_count(&tiff_huge_count), 1);
+}
+
+#[test]
+fn dynamic_work_stealing_reports_monotonic_progress_on_mixed_sizes() {
+    let mut entries: Vec<_> = (1..=6u32)
+        .map(|i| (format!("00{i}.jpg"), jpeg_bytes(i * 12, i * 16), false))
+        .collect();
+    let seen = std::sync::Mutex::new(Vec::new());
+    let report = |done: usize, total: usize| seen.lock().unwrap().push((done, total));
+    let mut stats = Stats::default();
+    convert_image_entries_with_progress(
+        &mut entries,
+        Settings::default(),
+        &mut stats,
+        Some(&AtomicBool::new(false)),
+        Some(&report),
+    )
+    .unwrap();
+    let progress = seen.into_inner().unwrap();
+    assert_eq!(
+        progress,
+        vec![(1, 6), (2, 6), (3, 6), (4, 6), (5, 6), (6, 6)]
+    );
+    assert_eq!(stats.images, 6);
+}
+
+#[test]
+fn nr10_worker_count_bounded_by_cores_pages_and_budget() {
+    assert_eq!(page_worker_count(0, 0), 1);
+    assert_eq!(page_worker_count(1, 10), 1);
+    assert!(page_worker_count(100, 100 * 1024) <= MAX_PAGE_WORKERS);
+    // Huge pages: budget forces a single worker.
+    assert_eq!(page_worker_count(100, 100 * 512 * 1024 * 1024), 1);
+}
+
+#[test]
+fn nr10_parallel_conversion_is_deterministic() {
+    let make = || -> Vec<Entry> {
+        (1..=12u8)
+            .map(|i| (format!("p{i}.png"), png_page(i * 17), false))
+            .chain(std::iter::once((
+                "ComicInfo.xml".to_string(),
+                b"<ComicInfo/>".to_vec(),
+                false,
+            )))
+            .collect()
+    };
+    let mut a = make();
+    let mut stats_a = Stats::default();
+    convert_image_entries(&mut a, Settings::default(), &mut stats_a).unwrap();
+    let mut b = make();
+    let mut stats_b = Stats::default();
+    convert_image_entries(&mut b, Settings::default(), &mut stats_b).unwrap();
+    assert_eq!(a, b, "parallel output must be byte-identical across runs");
+    assert_eq!(stats_a.images, 12);
+    assert_eq!(stats_b.images, 12);
+    let names: Vec<&str> = a.iter().map(|e| e.0.as_str()).collect();
+    assert_eq!(names.first().copied(), Some("ComicInfo.xml"));
+    assert!(names.contains(&"p2.jpg") && names.contains(&"p10.jpg"));
+}
+
+#[test]
+fn chunked_conversion_many_pages_deterministic() {
+    // 40 small JPEG pages cross several conversion chunks by count of
+    // outcomes applied incrementally; order/names stay deterministic.
+    let img = image::RgbImage::from_pixel(16, 16, image::Rgb([200, 30, 30]));
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
+        .write_image(img.as_raw(), 16, 16, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    let mut entries: Vec<_> = (1..=40)
+        .map(|i| (format!("{i:03}.jpg"), jpeg.clone(), false))
+        .collect();
+    let mut stats = Stats::default();
+    convert_image_entries(&mut entries, Settings::default(), &mut stats).unwrap();
+    assert_eq!(stats.images, 40);
+    assert_eq!(entries.len(), 40);
+    assert_eq!(entries[0].0, "001.jpg");
+    assert_eq!(entries[39].0, "040.jpg");
+}
+
+#[test]
+fn mislabeled_exr_page_is_skipped_not_decoded() {
+    // NR2-08: EXR magic in a .jpg page; trimmed image features mean no
+    // EXR decoder exists to run on it.
+    let mut entries = vec![(
+        "001.jpg".to_string(),
+        vec![0x76, 0x2F, 0x31, 0x01, 0, 0, 0, 0],
+        false,
+    )];
+    let img = image::RgbImage::from_pixel(8, 8, image::Rgb([10, 10, 200]));
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
+        .write_image(img.as_raw(), 8, 8, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    entries.push(("002.jpg".to_string(), jpeg, false));
+    let mut stats = Stats::default();
+    convert_image_entries(&mut entries, Settings::default(), &mut stats).unwrap();
+    assert_eq!(stats.images, 1);
+    assert_eq!(stats.issues, 1);
 }

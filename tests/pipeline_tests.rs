@@ -1,7 +1,8 @@
 use image::{DynamicImage, ExtendedColorType, ImageEncoder, Rgba, RgbaImage};
 use nuframe_comic_optimizer::{
-    archive::{read_comic_entries, write_zip_max_compression},
-    pipeline::process_comic,
+    archive::{read_comic_entries, write_comic_archive, write_zip_max_compression},
+    error::NuframeError,
+    pipeline::{probe_output_dir, process_comic, process_comic_with_progress},
     types::{ArchiveFormat, OutputFormat, Settings},
 };
 use tempfile::TempDir;
@@ -237,4 +238,137 @@ fn process_comic_fails_fast_when_output_dir_is_missing() {
         err.to_string().contains("Output directory is not writable"),
         "expected fast output dir error, got: {err}"
     );
+}
+
+fn jpeg_bytes(w: u32, h: u32) -> Vec<u8> {
+    let img = DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        w,
+        h,
+        image::Rgb([200, 30, 30]),
+    ));
+    let mut out = Vec::new();
+    img.write_to(
+        &mut std::io::Cursor::new(&mut out),
+        image::ImageFormat::Jpeg,
+    )
+    .unwrap();
+    out
+}
+
+fn cbz_with(
+    dir: &TempDir,
+    name: &str,
+    entries: Vec<(String, Vec<u8>, bool)>,
+) -> std::path::PathBuf {
+    let path = dir.path().join(name);
+    write_zip_max_compression(&path, &entries).unwrap();
+    path
+}
+
+#[test]
+fn corrupt_page_skipped_good_pages_convert() {
+    let dir = TempDir::new().unwrap();
+    let src = cbz_with(
+        &dir,
+        "mixed.cbz",
+        vec![
+            ("001.jpg".into(), jpeg_bytes(16, 16), false),
+            ("002.jpg".into(), b"not a jpeg at all".to_vec(), false),
+            ("003.jpg".into(), jpeg_bytes(16, 16), false),
+        ],
+    );
+    let out = TempDir::new().unwrap();
+    let res = process_comic_with_progress(
+        &src,
+        Some(out.path()),
+        Settings::default(),
+        false,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(res.stats.images, 2);
+    assert_eq!(res.stats.issues, 1);
+    assert!(res.stats.warnings.iter().any(|w| matches!(
+        w,
+        NuframeError::PageSkippedWithReason { name, detail } if name == "002.jpg" && !detail.is_empty()
+    )));
+    let written = read_comic_entries(res.output_path.as_ref().unwrap()).unwrap();
+    assert_eq!(written.len(), 2);
+}
+
+#[test]
+fn all_corrupt_pages_fail_without_output() {
+    let dir = TempDir::new().unwrap();
+    let src = cbz_with(
+        &dir,
+        "bad.cbz",
+        vec![("001.jpg".into(), b"junk".to_vec(), false)],
+    );
+    let out = TempDir::new().unwrap();
+    let err = process_comic_with_progress(
+        &src,
+        Some(out.path()),
+        Settings::default(),
+        false,
+        None,
+        None,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::NoConvertiblePages { .. })
+    ));
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn dry_run_estimates_without_writing() {
+    // NR2-07
+    let dir = TempDir::new().unwrap();
+    let src = dir.path().join("x.cbz");
+    let img = image::RgbImage::from_pixel(64, 64, image::Rgb([200, 10, 10]));
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
+        .write_image(img.as_raw(), 64, 64, ExtendedColorType::Rgb8)
+        .unwrap();
+    write_comic_archive(
+        &src,
+        &[("001.jpg".to_string(), jpeg, false)],
+        ArchiveFormat::Cbz,
+    )
+    .unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let res = process_comic(&src, Some(&out), Settings::default(), true).unwrap();
+    assert!(res.output_path.is_none());
+    assert!(res.new_bytes > 0);
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+    assert!(res.new_bytes_is_estimate);
+}
+
+#[test]
+fn probe_output_dir_reports_unwritable() {
+    // NR2-16
+    let dir = TempDir::new().unwrap();
+    assert!(probe_output_dir(dir.path()).is_ok());
+    let missing = dir.path().join("nope").join("deep");
+    assert!(probe_output_dir(&missing).is_err());
+}
+
+#[test]
+fn convert_still_works_end_to_end() {
+    let dir = TempDir::new().unwrap();
+    let src = dir.path().join("x.cbz");
+    let img = image::RgbImage::from_pixel(32, 32, image::Rgb([10, 200, 200]));
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
+        .write_image(img.as_raw(), 32, 32, ExtendedColorType::Rgb8)
+        .unwrap();
+    write_zip_max_compression(&src, &[("001.jpg".to_string(), jpeg, false)]).unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let res = process_comic(&src, Some(&out), Settings::default(), false).unwrap();
+    assert!(!res.new_bytes_is_estimate);
+    assert!(res.output_path.unwrap().exists());
 }
