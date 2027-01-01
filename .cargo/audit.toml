@@ -1,7 +1,7 @@
 [advisories]
-# NR2-12: the former RUSTSEC-2026-0724 ignore was removed 2026-12-31:
-# zbus 5.19.2 in Cargo.lock no longer matches that advisory and
-# `cargo audit` passes without it. Remaining allowed warnings
+# NR2-12: the former RUSTSEC-2026-0724 ignore was removed 2026-12-31.
+# zbus is at 5.19.3 in Cargo.lock (2027-01-01, fixing
+# RUSTSEC-2026-0752) and `cargo audit` passes with no ignores. Remaining allowed warnings
 # (unmaintained paste/zvariant stack, yanked field-offset) are
 # transitive via eframe/accesskit; revisit on eframe upgrades.
 ignore = []
