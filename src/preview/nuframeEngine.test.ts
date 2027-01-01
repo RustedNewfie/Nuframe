@@ -489,3 +489,112 @@ test('simulateArchiveConversion lists kept non-images when removeOsJunk is false
   assert.deepEqual(res.flattenedPreview, ['001.jpg', 'ComicInfo.xml', 'notes.txt']);
 });
 
+test('simulateArchiveConversion covers webp lossy/lossless, png, grayscale, and kept OS junk', () => {
+  const item = {
+    id: 'modes',
+    name: 'modes.cbz',
+    sourcePath: '~/Comics/modes.cbz',
+    origBytes: 1_000_000,
+    format: 'cbz' as const,
+    entries: [
+      { path: '001.jpg', bytes: 800_000, width: 800, height: 1200 },
+      { path: 'notes.txt', bytes: 50_000 },
+      { path: '.DS_Store', bytes: 10_000 },
+    ],
+  };
+  const base = {
+    archiveFormat: 'cbz' as const,
+    quality: 80,
+    lossless: false,
+    maxWidth: 800,
+    maxHeight: 1280,
+    removeOsJunk: true,
+    flattenToRoot: true,
+    grayscale: false,
+  };
+  const webpLossy = simulateArchiveConversion(item, { ...base, format: 'webp', lossless: false }, new Set());
+  const webpLossless = simulateArchiveConversion(item, { ...base, format: 'webp', lossless: true }, new Set());
+  const png = simulateArchiveConversion(item, { ...base, format: 'png' }, new Set());
+  const gray = simulateArchiveConversion(item, { ...base, format: 'jpeg', grayscale: true }, new Set());
+  const color = simulateArchiveConversion(item, { ...base, format: 'jpeg', grayscale: false }, new Set());
+  const keepJunk = simulateArchiveConversion(item, { ...base, format: 'jpeg', removeOsJunk: false }, new Set());
+
+  assert.deepEqual(webpLossy.flattenedPreview, ['001.webp']);
+  assert.ok(webpLossless.newBytes > webpLossy.newBytes);
+  assert.deepEqual(png.flattenedPreview, ['001.png']);
+  assert.equal(gray.stats.grayscale, 1);
+  assert.ok(gray.newBytes < color.newBytes);
+  assert.equal(color.stats.nonImagesRemoved, 1);
+  assert.equal(color.stats.osJunkRemoved, 1);
+  assert.equal(keepJunk.stats.osJunkRemoved, 0);
+  assert.ok(keepJunk.newBytes > color.newBytes);
+});
+
+test('formatCompactLogLine and formatBatchSummaryLine handle zero and negative savings', () => {
+  const stats = {
+    images: 1,
+    resized: 0,
+    flattened: 0,
+    osJunkRemoved: 0,
+    nonImagesRemoved: 0,
+    grayscale: 0,
+    issues: 0,
+    cbrZipFallback: false,
+    details: [],
+  };
+  const zeroLine = formatCompactLogLine('zero.cbz', 0, 500, stats, 'jpeg');
+  assert.ok(!zeroLine.text.includes('NaN'));
+  assert.ok(zeroLine.text.includes('+0.0%'));
+
+  const negLine = formatCompactLogLine('grow.cbz', 1_000_000, 1_500_000, stats, 'png');
+  assert.ok(negLine.text.includes('-50.0%'));
+
+  const zeroSum = formatBatchSummaryLine(0, 1, 0, 0);
+  assert.equal(zeroSum.kind, 'error');
+  assert.ok(zeroSum.text.includes('Saved 0.00 MB (0.0%)'));
+
+  const negSum = formatBatchSummaryLine(1, 1, 1_000_000, 1_250_000);
+  assert.equal(negSum.kind, 'success');
+  assert.ok(negSum.text.includes('+0.25 MB (-25.0%)'));
+});
+
+test('edge cases for output names, naturalCmp, sanitizePrefs, dimension errors, luminance, and OS junk', () => {
+  assert.equal(nonDestructiveOutputName('NoExtension', 'cbz', new Set()), 'NoExtension.cbz');
+  assert.equal(nonDestructiveOutputName('My.Comic.v1.cbz', 'cb7', new Set()), 'My.Comic.v1.cb7');
+
+  assert.ok(naturalCmp('02.jpg', '002.jpg') < 0);
+  assert.ok(naturalCmp('page', 'page1') < 0);
+
+  const partial = sanitizePrefs({ maxWidth: 1024, maxHeight: 50, language: 'pl' });
+  assert.equal(partial.maxWidth, 1024);
+  assert.equal(partial.maxHeight, DEFAULT_PREFS.maxHeight);
+  assert.equal(partial.language, 'pl');
+
+  assert.equal(
+    formatDimensionError(validateDimensions('800', '1280'), {
+      err_width_number: 'WN',
+      err_height_number: 'HN',
+      err_width_range: 'WR',
+      err_height_range: 'HR',
+    }),
+    undefined,
+  );
+  const badBoth = validateDimensions('abc', '100');
+  assert.equal(badBoth.errorCode, 'width_number');
+  assert.equal(badBoth.widthInvalid, true);
+  assert.equal(badBoth.heightInvalid, true);
+  const badHRange = validateDimensions('800', '100');
+  assert.equal(badHRange.errorCode, 'height_range');
+  assert.equal(badHRange.widthInvalid, false);
+  assert.equal(badHRange.heightInvalid, true);
+
+  // Rec.709 luminance weighting: green >> blue
+  assert.equal(quantizeEInkGrayscale(0, 255, 0), 170);
+  assert.equal(quantizeEInkGrayscale(0, 0, 255), 0);
+
+  assert.equal(isOsJunkEntry('ehthumbs.db'), true);
+  assert.equal(isOsJunkEntry('ehthumbs_vista.db'), true);
+  assert.equal(isOsJunkEntry('.localized'), true);
+  assert.equal(isOsJunkEntry('__MACOSX\\._01.jpg'), true);
+  assert.equal(isOsJunkEntry('sub/__MACOSX/file.jpg'), true);
+});

@@ -2,7 +2,10 @@ use image::{DynamicImage, ExtendedColorType, ImageEncoder, Rgba, RgbaImage};
 use nuframe_comic_optimizer::{
     archive::{read_comic_entries, write_comic_archive, write_zip_max_compression},
     error::NuframeError,
-    pipeline::{probe_output_dir, process_comic, process_comic_with_progress},
+    pipeline::{
+        probe_output_dir, process_comic, process_comic_with_progress,
+        process_comic_with_progress_preprobed,
+    },
     types::{ArchiveFormat, OutputFormat, Settings},
 };
 use tempfile::TempDir;
@@ -371,4 +374,85 @@ fn convert_still_works_end_to_end() {
     let res = process_comic(&src, Some(&out), Settings::default(), false).unwrap();
     assert!(!res.new_bytes_is_estimate);
     assert!(res.output_path.unwrap().exists());
+}
+
+#[test]
+fn process_comic_preprobed_and_typed_error_variants() {
+    use std::sync::atomic::AtomicBool;
+
+    let tmp = TempDir::new().unwrap();
+    let out = tmp.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    probe_output_dir(&out).unwrap();
+
+    let src = cbz_with(
+        &tmp,
+        "comic.cbz",
+        vec![
+            ("001.jpg".into(), jpeg_bytes(16, 16), false),
+            ("ComicInfo.xml".into(), b"<ComicInfo/>".to_vec(), false),
+        ],
+    );
+
+    // Pre-probed call succeeds end-to-end.
+    let res =
+        process_comic_with_progress_preprobed(&src, Some(&out), Settings::default(), false, None, None)
+            .unwrap();
+    assert!(res.output_path.unwrap().exists());
+    assert_eq!(res.stats.images, 1);
+
+    // Dry-run records ComicInfo.xml preserved detail.
+    let dry = process_comic(&src, Some(&out), Settings::default(), true).unwrap();
+    assert!(dry
+        .stats
+        .details
+        .iter()
+        .any(|(k, v)| k == "ComicInfo.xml" && v == "preserved"));
+
+    // Typed SourceNotFile on directory.
+    let err = process_comic(tmp.path(), Some(&out), Settings::default(), true).unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::SourceNotFile { .. })
+    ));
+
+    // Typed OutputNotWritable on missing output directory.
+    let missing_out = tmp.path().join("missing-out");
+    let err = process_comic(&src, Some(&missing_out), Settings::default(), false).unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::OutputNotWritable { .. })
+    ));
+
+    // Typed ArchiveEmpty on a valid 0-entry ZIP archive.
+    let empty_zip = tmp.path().join("zero_entries.cbz");
+    {
+        let file = std::fs::File::create(&empty_zip).unwrap();
+        let writer = zip::ZipWriter::new(file);
+        writer.finish().unwrap();
+    }
+    let err = process_comic(&empty_zip, Some(&out), Settings::default(), true).unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::ArchiveEmpty { .. })
+    ));
+
+    // Pre-cancelled conversion aborts before reading/writing.
+    let cancel_out = tmp.path().join("cancel_out");
+    std::fs::create_dir_all(&cancel_out).unwrap();
+    let cancel = AtomicBool::new(true);
+    let err = process_comic_with_progress(
+        &src,
+        Some(&cancel_out),
+        Settings::default(),
+        false,
+        Some(&cancel),
+        None,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::Cancelled)
+    ));
+    assert_eq!(std::fs::read_dir(&cancel_out).unwrap().count(), 0);
 }

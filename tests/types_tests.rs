@@ -1,11 +1,13 @@
 #[cfg(unix)]
 use nuframe_comic_optimizer::types::resolve_settings_path_linux;
 use nuframe_comic_optimizer::{
+    error::NuframeError,
     i18n::Language,
     types::{
         is_safe_archive_path, is_supported_comic, load_prefs, parse_prefs, save_prefs,
-        serialize_prefs, validate_dimensions, AppTheme, ArchiveFormat, OutputFormat, Prefs,
-        Settings, DEFAULT_MAX_HEIGHT, DEFAULT_MAX_WIDTH, DEFAULT_QUALITY,
+        serialize_prefs, validate_dimensions, AppTheme, ArchiveEntry, ArchiveFormat, Entry,
+        OutputFormat, Prefs, Settings, Stats, DEFAULT_MAX_HEIGHT, DEFAULT_MAX_WIDTH,
+        DEFAULT_QUALITY, MAX_WARNINGS_PER_ARCHIVE,
     },
 };
 #[cfg(unix)]
@@ -271,4 +273,90 @@ fn prefs_default_and_parse_are_pure_english() {
         Language::Pl,
         "explicit language still honoured"
     );
+}
+
+#[test]
+fn archive_entry_from_conversions_round_trip() {
+    let raw: Entry = ("chapter/001.jpg".to_string(), vec![1, 2, 3], false);
+    let named: ArchiveEntry = raw.clone().into();
+    assert_eq!(named.name, "chapter/001.jpg");
+    assert_eq!(named.bytes, vec![1, 2, 3]);
+    assert!(!named.is_dir);
+    let back: Entry = named.into();
+    assert_eq!(back, raw);
+}
+
+#[test]
+fn stats_warning_cap_truncation_and_details() {
+    // Below cap: missing warnings collapse into WarningsTruncated { count: hidden }.
+    let mut below = Stats {
+        issues: 5,
+        os_junk_removed: 2,
+        non_images_removed: 3,
+        ..Stats::default()
+    };
+    assert_eq!(below.total_scrubbed(), 5);
+    below.push_warning(NuframeError::PageSkipped {
+        name: "001.jpg".into(),
+    });
+    below.push_warning(NuframeError::PageSkipped {
+        name: "002.jpg".into(),
+    });
+    below.finish_warnings();
+    assert_eq!(below.warnings.len(), 3);
+    assert!(matches!(
+        below.warnings.last(),
+        Some(NuframeError::WarningsTruncated { count: 3 })
+    ));
+    // Calling finish_warnings twice is idempotent.
+    below.finish_warnings();
+    assert_eq!(below.warnings.len(), 3);
+
+    // At cap: last slot is replaced so len stays <= MAX_WARNINGS_PER_ARCHIVE.
+    let mut capped = Stats {
+        issues: MAX_WARNINGS_PER_ARCHIVE + 4,
+        ..Stats::default()
+    };
+    for i in 0..(MAX_WARNINGS_PER_ARCHIVE + 4) {
+        capped.push_warning(NuframeError::PageSkipped {
+            name: format!("{i:03}.jpg"),
+        });
+    }
+    assert_eq!(capped.warnings.len(), MAX_WARNINGS_PER_ARCHIVE);
+    capped.finish_warnings();
+    assert_eq!(capped.warnings.len(), MAX_WARNINGS_PER_ARCHIVE);
+    assert!(matches!(
+        capped.warnings.last(),
+        Some(NuframeError::WarningsTruncated { count: 5 })
+    ));
+
+    // When issues == warnings.len(), no truncation summary is added.
+    let mut exact = Stats {
+        issues: 1,
+        ..Stats::default()
+    };
+    exact.push_warning(NuframeError::PageSkipped {
+        name: "only.jpg".into(),
+    });
+    exact.finish_warnings();
+    assert_eq!(exact.warnings.len(), 1);
+
+    exact.add_detail("ComicInfo.xml", "preserved");
+    assert_eq!(
+        exact.details,
+        vec![("ComicInfo.xml".to_string(), "preserved".to_string())]
+    );
+}
+
+#[test]
+fn format_mime_types_and_theme_helpers() {
+    assert_eq!(OutputFormat::Jpeg.mime_type(), "image/jpeg");
+    assert_eq!(OutputFormat::Webp.mime_type(), "image/webp");
+    assert_eq!(OutputFormat::Png.mime_type(), "image/png");
+    assert!(!AppTheme::Light.is_dark());
+    assert!(AppTheme::Dark.is_dark());
+    for theme in AppTheme::ALL {
+        assert!(!theme.label(Language::En).is_empty());
+        assert!(!theme.label(Language::Pl).is_empty());
+    }
 }

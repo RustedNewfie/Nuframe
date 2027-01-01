@@ -3,7 +3,8 @@ use nuframe_comic_optimizer::{
     archive::{
         is_sevenz_magic, is_tar_magic, read_comic_entries, read_comic_entries_filtered,
         read_sevenz_entries_with_limits, read_sevenz_entries_with_limits_filtered,
-        read_tar_entries_with_limits, write_comic_archive, write_comic_archive_noclobber,
+        read_tar_entries_with_limits, read_tar_entries_with_limits_filtered, write_comic_archive,
+        write_comic_archive_noclobber,
     },
     error::NuframeError,
     pipeline::process_comic,
@@ -417,4 +418,48 @@ fn cb7_filter_junk_caps_declared_skipped_bytes() {
     // 2048 <= 1024 * 4 (4096) => allowed with placeholder
     let ok = read_sevenz_entries_with_limits_filtered(&cb7, 1024, 1024, true).unwrap();
     assert_eq!(ok.len(), 2);
+}
+
+#[test]
+fn cbt_rejects_hard_link_entries() {
+    let tmp = TempDir::new().unwrap();
+    let cbt = tmp.path().join("hardlink.cbt");
+    let file = std::fs::File::create(&cbt).unwrap();
+    let mut builder = tar::Builder::new(file);
+    let mut header = tar::Header::new_ustar();
+    header.set_entry_type(tar::EntryType::Link);
+    header.set_size(0);
+    header.set_link_name("001.jpg").unwrap();
+    builder
+        .append_data(&mut header, "002.jpg", Cursor::new(Vec::new()))
+        .unwrap();
+    builder.finish().unwrap();
+
+    let err = read_comic_entries(&cbt).unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::UnsafeLink { .. })
+    ));
+}
+
+#[test]
+fn tar_filter_junk_skips_oversized_junk_entry() {
+    let tmp = TempDir::new().unwrap();
+    let cbt = tmp.path().join("junk_heavy.cbt");
+    let entries = vec![
+        ("001.jpg".into(), vec![0xFF, 0xD8, 1, 2], false),
+        ("notes.txt".into(), vec![0u8; 4096], false),
+    ];
+    build_tar_fixture(&cbt, &entries);
+
+    let err = read_tar_entries_with_limits_filtered(&cbt, 1024, 2048, false).unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::EntryTooLarge { .. })
+    ));
+
+    let ok = read_tar_entries_with_limits_filtered(&cbt, 1024, 2048, true).unwrap();
+    assert_eq!(ok.len(), 2);
+    assert_eq!(ok[0].1, vec![0xFF, 0xD8, 1, 2]);
+    assert!(ok[1].1.is_empty());
 }

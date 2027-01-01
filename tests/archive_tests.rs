@@ -6,15 +6,15 @@ use nuframe_comic_optimizer::archive::{
 use nuframe_comic_optimizer::{
     archive::{
         copy_file_noclobber, enforce_listing_limits, enforce_listing_limits_filtered,
-        ensure_trailing_separator, is_name_filtered_entry, is_os_junk_entry,
-        non_destructive_output_path, parse_bsdtar_listing, prepare_rar_staging_entries,
-        read_comic_entries, read_sevenz_entries_with_limits_filtered_cancellable,
-        read_tar_entries_with_limits, read_tar_entries_with_limits_filtered_cancellable,
-        read_zip_entries_with_limits, read_zip_entries_with_limits_filtered,
-        read_zip_entries_with_limits_filtered_cancellable, scrub_and_flatten_entries,
-        unique_root_name, write_comic_archive, write_comic_archive_noclobber,
-        write_zip_max_compression, write_zip_max_compression_cancellable, ListedEntry,
-        MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES,
+        ensure_trailing_separator, entry_file_name, is_comicinfo_entry, is_name_filtered_entry,
+        is_os_junk_entry, is_sevenz_magic, is_tar_magic, non_destructive_output_path,
+        parse_bsdtar_listing, prepare_rar_staging_entries, read_comic_entries,
+        read_sevenz_entries_with_limits_filtered_cancellable, read_tar_entries_with_limits,
+        read_tar_entries_with_limits_filtered_cancellable, read_zip_entries_with_limits,
+        read_zip_entries_with_limits_filtered, read_zip_entries_with_limits_filtered_cancellable,
+        scrub_and_flatten_entries, sort_entries_natural, unique_path_in_dir, unique_root_name,
+        write_comic_archive, write_comic_archive_noclobber, write_zip_max_compression,
+        write_zip_max_compression_cancellable, ListedEntry, MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES,
     },
     error::NuframeError,
     types::ArchiveFormat,
@@ -869,4 +869,103 @@ fn zip_output_is_reproducible() {
     write_zip_max_compression(&a, &entries).unwrap();
     write_zip_max_compression(&b, &entries).unwrap();
     assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+}
+
+#[test]
+fn zip_non_utf8_name_rejected() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("bad_utf8.cbz");
+    {
+        let file = std::fs::File::create(&path).unwrap();
+        let mut writer = ZipWriter::new(file);
+        writer
+            .start_file("xxxx.jpg", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"page").unwrap();
+        writer.finish().unwrap();
+    }
+    let mut bytes = std::fs::read(&path).unwrap();
+    let lfh = bytes
+        .windows(4)
+        .position(|w| w == b"PK\x03\x04")
+        .expect("local file header");
+    let cd = bytes
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .expect("central directory");
+    assert_eq!(&bytes[lfh + 30..lfh + 38], b"xxxx.jpg");
+    assert_eq!(&bytes[cd + 46..cd + 54], b"xxxx.jpg");
+    let bad = [0xFF, 0xFE, b'a', b'b'];
+    bytes[lfh + 30..lfh + 34].copy_from_slice(&bad);
+    bytes[cd + 46..cd + 50].copy_from_slice(&bad);
+    std::fs::write(&path, bytes).unwrap();
+    let err = read_comic_entries(&path).unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<NuframeError>(),
+            Some(NuframeError::UnsafePath { .. })
+        ),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn duplicate_entry_returns_typed_error_for_cbz_cb7_cbt() {
+    let dir = TempDir::new().unwrap();
+    let dup = vec![
+        ("001.jpg".to_string(), vec![1u8], false),
+        ("001.JPG".to_string(), vec![2u8], false),
+    ];
+    for format in [ArchiveFormat::Cbz, ArchiveFormat::Cb7, ArchiveFormat::Cbt] {
+        let dest = dir.path().join(format!("dup.{}", format.extension()));
+        let err = write_comic_archive(&dest, &dup, format).unwrap_err();
+        assert!(
+            matches!(
+                err.downcast_ref::<NuframeError>(),
+                Some(NuframeError::DuplicateEntry { .. })
+            ),
+            "{format:?}: {err:#}"
+        );
+    }
+}
+
+#[test]
+fn entry_helpers_and_magic_detection_edge_cases() {
+    assert_eq!(entry_file_name("ch1\\sub\\001.jpg"), "001.jpg");
+    assert_eq!(entry_file_name("001.jpg"), "001.jpg");
+    assert!(is_comicinfo_entry("meta/comicinfo.XML"));
+    assert!(is_comicinfo_entry("ComicInfo.xml"));
+    assert!(!is_comicinfo_entry("notes.xml"));
+
+    let mut entries = vec![
+        ("10.jpg".to_string(), vec![], false),
+        ("2.jpg".to_string(), vec![], false),
+        ("1.jpg".to_string(), vec![], false),
+    ];
+    sort_entries_natural(&mut entries);
+    let names: Vec<&str> = entries.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(names, vec!["1.jpg", "2.jpg", "10.jpg"]);
+
+    let mut used = HashSet::new();
+    assert_eq!(unique_path_in_dir("ch1", "Page.jpg", &mut used), "ch1/Page.jpg");
+    assert_eq!(unique_path_in_dir("ch1", "page.jpg", &mut used), "ch1/page_1.jpg");
+    assert_eq!(unique_path_in_dir("ch1", "PAGE.jpg", &mut used), "ch1/PAGE_2.jpg");
+
+    let dir = TempDir::new().unwrap();
+    let missing = dir.path().join("nope.bin");
+    assert!(!is_sevenz_magic(&missing));
+    assert!(!is_tar_magic(&missing));
+
+    let short = dir.path().join("short.bin");
+    std::fs::write(&short, b"123").unwrap();
+    assert!(!is_sevenz_magic(&short));
+    assert!(!is_tar_magic(&short));
+
+    // GNU tar magic has trailing space at byte 262 ("ustar ").
+    let gnu_tar = dir.path().join("gnu.cbt");
+    let mut header = [0u8; 512];
+    header[257..263].copy_from_slice(b"ustar ");
+    std::fs::write(&gnu_tar, header).unwrap();
+    assert!(is_tar_magic(&gnu_tar));
+    assert!(!is_sevenz_magic(&gnu_tar));
 }

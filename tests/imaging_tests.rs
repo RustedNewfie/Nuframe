@@ -3,8 +3,9 @@ use nuframe_comic_optimizer::{
     error::NuframeError,
     imaging::{
         apply_eink_grayscale, convert_image_entries, convert_image_entries_with_progress,
-        encode_image, gif_frame_count, is_animated_image, page_worker_count, resize_if_needed,
-        tiff_page_count, MAX_PAGE_WORKERS, MAX_WEBP_DIMENSION,
+        decode_image_with_limits, encode_image, gif_frame_count, is_animated_image,
+        is_convertible_image, page_worker_count, resize_if_needed, tiff_page_count,
+        MAX_PAGE_WORKERS, MAX_WEBP_DIMENSION,
     },
     types::{Entry, OutputFormat, Settings, Stats},
 };
@@ -674,4 +675,137 @@ fn mislabeled_exr_page_is_skipped_not_decoded() {
     convert_image_entries(&mut entries, Settings::default(), &mut stats).unwrap();
     assert_eq!(stats.images, 1);
     assert_eq!(stats.issues, 1);
+}
+
+#[test]
+fn is_convertible_image_checks_extensions_case_and_stem() {
+    for good in [
+        "001.jpg",
+        "001.JPEG",
+        "ch1/001.png",
+        "a.gif",
+        "b.bmp",
+        "c.tif",
+        "d.tiff",
+        "e.webp",
+    ] {
+        assert!(is_convertible_image(good), "expected convertible: {good}");
+    }
+    for bad in [
+        "",
+        "noext",
+        ".png",
+        "dir/.jpg",
+        "page.",
+        "notes.txt",
+        "ComicInfo.xml",
+    ] {
+        assert!(!is_convertible_image(bad), "expected rejected: {bad}");
+    }
+}
+
+#[test]
+fn decode_image_with_limits_decodes_valid_and_rejects_corrupt() {
+    let valid = jpeg_bytes(12, 10);
+    let img = decode_image_with_limits(&valid).expect("valid jpeg must decode");
+    assert_eq!((img.width(), img.height()), (12, 10));
+    assert!(decode_image_with_limits(b"not an image").is_err());
+}
+
+#[test]
+fn eink_grayscale_handles_rgb8_and_luma8_and_png_compacts_gray_rgb8() {
+    let mut rgb = image::RgbImage::new(4, 1);
+    rgb.put_pixel(0, 0, image::Rgb([10, 10, 10]));
+    rgb.put_pixel(1, 0, image::Rgb([90, 90, 90]));
+    rgb.put_pixel(2, 0, image::Rgb([175, 175, 175]));
+    rgb.put_pixel(3, 0, image::Rgb([250, 250, 250]));
+    let rgb_out = apply_eink_grayscale(DynamicImage::ImageRgb8(rgb)).to_rgb8();
+    assert_eq!(rgb_out.get_pixel(0, 0).0, [0, 0, 0]);
+    assert_eq!(rgb_out.get_pixel(1, 0).0, [85, 85, 85]);
+    assert_eq!(rgb_out.get_pixel(2, 0).0, [170, 170, 170]);
+    assert_eq!(rgb_out.get_pixel(3, 0).0, [255, 255, 255]);
+
+    let mut luma = image::GrayImage::new(4, 1);
+    luma.put_pixel(0, 0, image::Luma([10]));
+    luma.put_pixel(1, 0, image::Luma([90]));
+    luma.put_pixel(2, 0, image::Luma([175]));
+    luma.put_pixel(3, 0, image::Luma([250]));
+    let luma_out = apply_eink_grayscale(DynamicImage::ImageLuma8(luma));
+    let DynamicImage::ImageLuma8(ref gray) = luma_out else {
+        panic!("expected ImageLuma8 variant");
+    };
+    assert_eq!(gray.get_pixel(0, 0).0, [0]);
+    assert_eq!(gray.get_pixel(1, 0).0, [85]);
+    assert_eq!(gray.get_pixel(2, 0).0, [170]);
+    assert_eq!(gray.get_pixel(3, 0).0, [255]);
+
+    let settings = Settings {
+        format: OutputFormat::Png,
+        ..Settings::default()
+    };
+    let luma_png = encode_image(&luma_out, settings).unwrap();
+    assert_eq!(luma_png[25], 0, "ImageLuma8 must encode as gray8");
+
+    let gray_rgb = DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        4,
+        4,
+        image::Rgb([128, 128, 128]),
+    ));
+    let gray_rgb_png = encode_image(&gray_rgb, settings).unwrap();
+    assert_eq!(gray_rgb_png[25], 0, "all-gray RGB8 must compact to gray8");
+}
+
+#[test]
+fn animated_and_tiff_header_edge_cases() {
+    // WebP ANIM and ANMF chunks are detected as animated; static VP8X is not.
+    let mut anim = b"RIFF\x14\0\0\0WEBPVP8X\x0a\0\0\0\x00\0\0\0".to_vec();
+    anim.extend_from_slice(&[0u8; 6]);
+    assert!(!is_animated_image(&anim));
+    anim.extend_from_slice(b"ANIM\x06\0\0\0\0\0\0\0\0\0");
+    assert!(is_animated_image(&anim));
+
+    let mut anmf = b"RIFF\x14\0\0\0WEBPVP8X\x0a\0\0\0\x00\0\0\0".to_vec();
+    anmf.extend_from_slice(&[0u8; 6]);
+    anmf.extend_from_slice(b"ANMF\x00\0\0\0");
+    assert!(is_animated_image(&anmf));
+
+    // PNG with IDAT before acTL returns false.
+    let mut png_idat = b"\x89PNG\r\n\x1a\n".to_vec();
+    png_idat.extend_from_slice(&0u32.to_be_bytes());
+    png_idat.extend_from_slice(b"IDAT");
+    png_idat.extend_from_slice(&0u32.to_be_bytes()); // CRC
+    png_idat.extend_from_slice(&0u32.to_be_bytes());
+    png_idat.extend_from_slice(b"acTL");
+    assert!(!is_animated_image(&png_idat));
+
+    // GIF87a single-frame with comment extension block (0x21).
+    let gif87a: Vec<u8> = vec![
+        b'G', b'I', b'F', b'8', b'7', b'a', 1, 0, 1, 0, 0x00, 0, 0, // header
+        0x21, 0xFE, 2, b'h', b'i', 0, // comment extension
+        0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 1, 0, 0, // 1 frame
+        0x3B,
+    ];
+    assert_eq!(gif_frame_count(&gif87a), 1);
+    assert!(!is_animated_image(&gif87a));
+    assert_eq!(gif_frame_count(b"GIF"), 0);
+    assert_eq!(gif_frame_count(b"not a gif header bytes"), 0);
+
+    // Big-endian (MM) 2-IFD TIFF.
+    let mut tiff_be = Vec::new();
+    tiff_be.extend_from_slice(b"MM");
+    tiff_be.extend_from_slice(&42u16.to_be_bytes());
+    tiff_be.extend_from_slice(&8u32.to_be_bytes());
+    tiff_be.extend_from_slice(&0u16.to_be_bytes());
+    tiff_be.extend_from_slice(&14u32.to_be_bytes());
+    tiff_be.extend_from_slice(&0u16.to_be_bytes());
+    tiff_be.extend_from_slice(&0u32.to_be_bytes());
+    assert_eq!(tiff_page_count(&tiff_be), 2);
+
+    // TIFF negative cases: short, wrong magic (43), zero IFD offset.
+    assert_eq!(tiff_page_count(b"II*\0"), 0);
+    let mut bad_magic = b"II".to_vec();
+    bad_magic.extend_from_slice(&43u16.to_le_bytes());
+    bad_magic.extend_from_slice(&8u32.to_le_bytes());
+    assert_eq!(tiff_page_count(&bad_magic), 0);
+    assert_eq!(tiff_page_count(b"II*\0\0\0\0\0"), 0);
 }

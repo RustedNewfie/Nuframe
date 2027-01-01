@@ -144,3 +144,178 @@ fn warnings_capped_with_summary_and_reason_kept() {
         );
     }
 }
+
+#[test]
+fn remaining_error_variants_localize_and_display_cleanly() {
+    let samples = [
+        NuframeError::HeightNotNumber {
+            min: 320,
+            max: 7680,
+        },
+        NuframeError::HeightOutOfRange {
+            min: 320,
+            max: 7680,
+        },
+        NuframeError::DuplicateEntry {
+            name: "001.jpg".into(),
+        },
+        NuframeError::UnsafeLink {
+            name: "link.jpg".into(),
+        },
+        NuframeError::ArchiveTooLarge { limit: 1024 },
+        NuframeError::RarExtractFailed {
+            path: "x.cbr".into(),
+            detail: "bad rar".into(),
+        },
+        NuframeError::EncryptedArchive {
+            path: "secret.cb7".into(),
+        },
+        NuframeError::SourceNotFile { path: "dir".into() },
+        NuframeError::OutputNotWritable {
+            path: "/ro".into(),
+            detail: "permission denied".into(),
+        },
+        NuframeError::WebpTooLarge {
+            width: 20000,
+            height: 100,
+            limit: 16383,
+        },
+        NuframeError::WebpEmpty {
+            width: 8,
+            height: 8,
+        },
+        NuframeError::WorkerPanicked,
+        NuframeError::PersistFailed {
+            path: "out.cbz".into(),
+            detail: "disk full".into(),
+        },
+        NuframeError::MultiPageFirstPage {
+            name: "scan.tif".into(),
+        },
+        NuframeError::IccProfileDropped {
+            name: "icc.png".into(),
+        },
+        NuframeError::SettingsLocationUnknown,
+        NuframeError::Generic {
+            detail: "io error".into(),
+        },
+    ];
+    for sample in &samples {
+        assert_eq!(sample.to_string(), sample.localized(Language::En));
+        for lang in Language::ALL {
+            let text = sample.localized(lang);
+            assert!(!text.is_empty(), "{lang:?} {sample:?}");
+            assert!(
+                !text.contains('{'),
+                "unsubstituted placeholder {lang:?}: {text}"
+            );
+        }
+    }
+    assert!(matches!(
+        validate_dimensions("800", "abc").unwrap_err(),
+        NuframeError::HeightNotNumber { .. }
+    ));
+    assert!(matches!(
+        validate_dimensions("800", "100").unwrap_err(),
+        NuframeError::HeightOutOfRange { .. }
+    ));
+}
+
+#[test]
+fn is_warning_classifies_only_non_fatal_warning_variants() {
+    let warnings = [
+        NuframeError::PageSkipped {
+            name: "001.jpg".into(),
+        },
+        NuframeError::PageSkippedWithReason {
+            name: "001.jpg".into(),
+            detail: "bad".into(),
+        },
+        NuframeError::WarningsTruncated { count: 3 },
+        NuframeError::AnimatedFirstFrame {
+            name: "001.gif".into(),
+        },
+        NuframeError::MultiPageFirstPage {
+            name: "001.tif".into(),
+        },
+        NuframeError::IccProfileDropped {
+            name: "001.png".into(),
+        },
+    ];
+    for w in &warnings {
+        assert!(w.is_warning(), "expected warning: {w:?}");
+    }
+
+    let errors = [
+        NuframeError::WidthNotNumber {
+            min: 240,
+            max: 4320,
+        },
+        NuframeError::HeightNotNumber {
+            min: 320,
+            max: 7680,
+        },
+        NuframeError::WidthOutOfRange {
+            min: 240,
+            max: 4320,
+        },
+        NuframeError::HeightOutOfRange {
+            min: 320,
+            max: 7680,
+        },
+        NuframeError::ArchiveEmpty {
+            path: "a.cbz".into(),
+        },
+        NuframeError::NoConvertiblePages {
+            path: "a.cbz".into(),
+        },
+        NuframeError::UnsafePath {
+            name: "../a".into(),
+        },
+        NuframeError::UnsafeLink { name: "l".into() },
+        NuframeError::DuplicateEntry {
+            name: "001.jpg".into(),
+        },
+        NuframeError::EntryTooLarge {
+            name: "001.jpg".into(),
+            limit: 1,
+        },
+        NuframeError::ArchiveTooLarge { limit: 1 },
+        NuframeError::TooManyEntries { count: 2, limit: 1 },
+        NuframeError::RarExtractFailed {
+            path: "a.cbr".into(),
+            detail: "x".into(),
+        },
+        NuframeError::RarTimeout {
+            path: "a.cbr".into(),
+        },
+        NuframeError::EncryptedArchive {
+            path: "a.cb7".into(),
+        },
+        NuframeError::SourceNotFile { path: "dir".into() },
+        NuframeError::OutputNotWritable {
+            path: "/ro".into(),
+            detail: "no".into(),
+        },
+        NuframeError::WebpTooLarge {
+            width: 1,
+            height: 1,
+            limit: 1,
+        },
+        NuframeError::WebpEmpty {
+            width: 1,
+            height: 1,
+        },
+        NuframeError::WorkerPanicked,
+        NuframeError::PersistFailed {
+            path: "a".into(),
+            detail: "b".into(),
+        },
+        NuframeError::SettingsLocationUnknown,
+        NuframeError::Cancelled,
+        NuframeError::Generic { detail: "x".into() },
+    ];
+    for e in &errors {
+        assert!(!e.is_warning(), "expected fatal error: {e:?}");
+    }
+}

@@ -3,8 +3,9 @@
 
 use nuframe_comic_optimizer::{
     archive::{
-        enforce_listing_limits, parse_bsdtar_listing, parse_unrar_listing, read_comic_entries,
-        ListedEntry, MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES,
+        enforce_listing_limits, enforce_listing_limits_filtered, parse_bsdtar_listing,
+        parse_unrar_listing, read_comic_entries, ListedEntry, MAX_ARCHIVE_BYTES,
+        MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES,
     },
     error::NuframeError,
 };
@@ -461,4 +462,57 @@ fn generated_rar4_rar5_fixtures_extract_when_tool_available() {
             assert_eq!(entries[0].1, page, "{label} page bytes");
         }
     }
+}
+
+#[test]
+fn listing_parsers_handle_links_bad_sizes_special_modes_and_entry_cap() {
+    let unrar = "\
+        Name: sym.jpg
+        Type: Symbolic Link
+        Size: not-a-number
+
+        Name: ch1
+        Type: Folder
+        Size: 0
+";
+    let parsed_unrar = parse_unrar_listing(unrar);
+    assert_eq!(parsed_unrar.len(), 2);
+    assert!(parsed_unrar[0].is_link);
+    assert_eq!(parsed_unrar[0].size, None);
+    assert!(parsed_unrar[1].is_dir);
+    assert!(!parsed_unrar[1].is_link);
+
+    let bsdtar = "\
+short
+-rw-r--r-- few tokens
+brw-r--r--  0 root  disk      0, 0 Jan  1  2020 dev_blk
+srw-r--r--  0 root  root         0 Jan  1  2020 sock_entry
+";
+    let parsed_bsdtar = parse_bsdtar_listing(bsdtar);
+    assert_eq!(parsed_bsdtar.len(), 2, "{parsed_bsdtar:?}");
+    assert!(parsed_bsdtar[0].is_link);
+    assert!(parsed_bsdtar[1].is_link);
+
+    // Empty directory name is allowed, while exceeding MAX_ARCHIVE_ENTRIES fails.
+    let empty_dir = vec![ListedEntry {
+        name: String::new(),
+        size: Some(0),
+        is_dir: true,
+        is_link: false,
+    }];
+    assert!(enforce_listing_limits_filtered(&empty_dir, true).is_ok());
+
+    let too_many: Vec<ListedEntry> = (0..=MAX_ARCHIVE_ENTRIES)
+        .map(|i| ListedEntry {
+            name: format!("{i}.jpg"),
+            size: Some(1),
+            is_dir: false,
+            is_link: false,
+        })
+        .collect();
+    let err = enforce_listing_limits_filtered(&too_many, false).unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::TooManyEntries { .. })
+    ));
 }
