@@ -399,11 +399,7 @@ fn webp_rejects_oversized_dimensions_and_truncated_vp8x_is_safe() {
 }
 
 fn jpeg_bytes(w: u32, h: u32) -> Vec<u8> {
-    let img = DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
-        w,
-        h,
-        image::Rgb([200, 30, 30]),
-    ));
+    let img = DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb([200, 30, 30])));
     let mut out = Vec::new();
     img.write_to(
         &mut std::io::Cursor::new(&mut out),

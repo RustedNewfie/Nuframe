@@ -424,8 +424,11 @@ pub fn read_zip_entries_with_limits_filtered_cancellable(
         // UnsafePath rejection (tar mirrors this below; 7z names are
         // already String). Duplicate names keep the documented
         // deterministic-rename policy in scrub_and_flatten_entries.
-        let raw_name = match entry.name() {
-            Ok(name) => name.into_owned(),
+        // Validate the raw bytes ourselves: `entry.name()` silently
+        // CP437-decodes legacy names without the UTF-8 flag, which
+        // would let non-UTF8 names through (zip_non_utf8_name_rejected).
+        let raw_name = match std::str::from_utf8(entry.name_raw()) {
+            Ok(name) => name.to_owned(),
             Err(_) => {
                 return Err(NuframeError::UnsafePath {
                     name: String::from_utf8_lossy(entry.name_raw()).into_owned(),
