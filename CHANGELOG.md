@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.4.0] - Unreleased
 
+### Fixed
+- **Nightly macOS verification gates:** `validate_fallback_path` in the macOS-only Open With handler now rejects bare descriptor strings carrying percent-escapes (e.g. `/tmp/issue%201.cbz`), matching its unit test; previously it queued the literal `%20` path, so `fallback_path_accepts_absolute_and_file_urls_only` failed under `cargo test` on macOS (exit 101 in the nightly `Run verification gates` step, runs 53081228453 and 53240595201) while Linux/Windows CI stayed green because the module is `cfg(target_os = "macos")`. Real files with a literal `%` still arrive through `fileURLValue` and are unaffected.
+
 ### Changed
 - Bumped development version from `0.3.0` to `0.4.0` across Cargo/package manifests, lockfiles (root entries), installer metadata, documentation, and web preview after the v0.3.0 release (2027-01-02). `assets/dmg_background.png` still shows v0.3.0; its regeneration for v0.4.0 is pending.
 
