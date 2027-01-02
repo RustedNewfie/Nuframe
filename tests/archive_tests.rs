@@ -978,3 +978,68 @@ fn entry_helpers_and_magic_detection_edge_cases() {
     assert!(is_tar_magic(&gnu_tar));
     assert!(!is_sevenz_magic(&gnu_tar));
 }
+
+#[test]
+fn encrypted_zip_entry_returns_encrypted_archive_error() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("encrypted.cbz");
+    {
+        let file = std::fs::File::create(&path).unwrap();
+        let mut writer = ZipWriter::new(file);
+        writer
+            .start_file("001.jpg", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"secret").unwrap();
+        writer.finish().unwrap();
+    }
+    let mut bytes = std::fs::read(&path).unwrap();
+    let lfh = bytes
+        .windows(4)
+        .position(|w| w == b"PK\x03\x04")
+        .expect("local file header");
+    let cd = bytes
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .expect("central directory");
+    bytes[lfh + 6] |= 0x01;
+    bytes[cd + 8] |= 0x01;
+    std::fs::write(&path, bytes).unwrap();
+    let err = read_comic_entries(&path).unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<NuframeError>(),
+            Some(NuframeError::EncryptedArchive { .. })
+        ),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn prepare_rar_staging_rejects_listfile_metacharacters() {
+    for bad in ["page[1].jpg", "page]1.jpg", "cover#1.jpg", "page;1.jpg"] {
+        let entries = vec![(bad.to_string(), vec![1u8], false)];
+        let err = prepare_rar_staging_entries(&entries).unwrap_err();
+        assert!(
+            matches!(
+                err.downcast_ref::<NuframeError>(),
+                Some(NuframeError::UnsafePath { .. })
+            ),
+            "{bad}: {err:#}"
+        );
+    }
+}
+
+#[test]
+fn unique_root_name_and_dir_share_collision_rules() {
+    let mut used = HashSet::new();
+    assert_eq!(unique_root_name("Cover.jpg", &mut used), "Cover.jpg");
+    assert_eq!(unique_root_name("cover.jpg", &mut used), "cover_1.jpg");
+    assert_eq!(
+        unique_path_in_dir("sub", "Cover.jpg", &mut used),
+        "sub/Cover.jpg"
+    );
+    assert_eq!(
+        unique_path_in_dir("sub", "cover.jpg", &mut used),
+        "sub/cover_1.jpg"
+    );
+}

@@ -31,6 +31,7 @@ const K_AE_OPEN_DOCUMENTS: u32 = 0x6f64_6f63; // 'odoc'
 const KEY_DIRECT_OBJECT: u32 = 0x2d2d_2d2d; // '----'
 const MAX_PENDING_PATHS: usize = 1024;
 const NS_APPLICATION_DELEGATE_REPLY_SUCCESS: usize = 0;
+const NS_APPLICATION_DELEGATE_REPLY_FAILURE: usize = 2;
 
 static PENDING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static REPAINT_CTX: OnceLock<egui::Context> = OnceLock::new();
@@ -125,10 +126,18 @@ fn validate_fallback_path(raw: &str) -> Option<PathBuf> {
     path.is_absolute().then(|| path.to_path_buf())
 }
 
+fn validate_open_path(raw: &str) -> Option<PathBuf> {
+    if raw.is_empty() || raw.contains('\0') {
+        return None;
+    }
+    let path = Path::new(raw);
+    path.is_absolute().then(|| path.to_path_buf())
+}
+
 fn descriptor_path(descriptor: &NSAppleEventDescriptor) -> Option<PathBuf> {
     if let Some(url) = descriptor.fileURLValue() {
-        if let Some(path) = url.path() {
-            return Some(PathBuf::from(path.to_string()));
+        if let Some(path) = url.path().and_then(|p| validate_open_path(&p.to_string())) {
+            return Some(path);
         }
     }
     descriptor
@@ -209,6 +218,20 @@ fn install_ae_handler() {
     }
 }
 
+fn reply_to_open_or_print(reply: usize) {
+    // SAFETY: `NSApplication.sharedApplication` returns either null or the main
+    // AppKit singleton, which accepts `replyToOpenOrPrint:` with an
+    // `NSApplicationDelegateReply` value.
+    unsafe {
+        if let Some(ns_app_cls) = AnyClass::get(c"NSApplication") {
+            let ns_app: *mut AnyObject = msg_send![ns_app_cls, sharedApplication];
+            if !ns_app.is_null() {
+                let _: () = msg_send![ns_app, replyToOpenOrPrint: reply];
+            }
+        }
+    }
+}
+
 /// `application:openFiles:` injected into winit's delegate class.
 extern "C" fn delegate_open_files(
     _this: &AnyObject,
@@ -217,44 +240,41 @@ extern "C" fn delegate_open_files(
     filenames: *mut AnyObject,
 ) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if filenames.is_null() {
-            return;
-        }
-        let (Some(ns_array_cls), Some(ns_string_cls)) =
-            (AnyClass::get(c"NSArray"), AnyClass::get(c"NSString"))
-        else {
-            return;
-        };
-        // SAFETY: Validate that AppKit passed a non-null NSArray and that each
-        // element is a non-null NSString before dereferencing, then reply per
-        // the NSApplicationDelegate contract.
-        unsafe {
-            let is_array: Bool = msg_send![filenames, isKindOfClass: ns_array_cls];
-            if is_array != Bool::YES {
-                return;
-            }
-            let count: usize = msg_send![filenames, count];
-            for index in 0..count {
-                let item: *mut AnyObject = msg_send![filenames, objectAtIndex: index];
-                if item.is_null() {
-                    continue;
-                }
-                let is_string: Bool = msg_send![item, isKindOfClass: ns_string_cls];
-                if is_string == Bool::YES {
-                    let s = &*(item as *const NSString);
-                    queue_path(PathBuf::from(s.to_string()));
-                }
-            }
-            if let Some(ns_app_cls) = AnyClass::get(c"NSApplication") {
-                let ns_app: *mut AnyObject = msg_send![ns_app_cls, sharedApplication];
-                if !ns_app.is_null() {
-                    let _: () = msg_send![
-                        ns_app,
-                        replyToOpenOrPrint: NS_APPLICATION_DELEGATE_REPLY_SUCCESS
-                    ];
+        let mut queued_any = false;
+        if !filenames.is_null() {
+            if let (Some(ns_array_cls), Some(ns_string_cls)) =
+                (AnyClass::get(c"NSArray"), AnyClass::get(c"NSString"))
+            {
+                // SAFETY: Validate that AppKit passed a non-null NSArray and that each
+                // element is a non-null NSString before dereferencing, then reply per
+                // the NSApplicationDelegate contract.
+                unsafe {
+                    let is_array: Bool = msg_send![filenames, isKindOfClass: ns_array_cls];
+                    if is_array == Bool::YES {
+                        let count: usize = msg_send![filenames, count];
+                        for index in 0..count {
+                            let item: *mut AnyObject = msg_send![filenames, objectAtIndex: index];
+                            if item.is_null() {
+                                continue;
+                            }
+                            let is_string: Bool = msg_send![item, isKindOfClass: ns_string_cls];
+                            if is_string == Bool::YES {
+                                let s = &*(item as *const NSString);
+                                if let Some(path) = validate_open_path(&s.to_string()) {
+                                    queue_path(path);
+                                    queued_any = true;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+        reply_to_open_or_print(if queued_any {
+            NS_APPLICATION_DELEGATE_REPLY_SUCCESS
+        } else {
+            NS_APPLICATION_DELEGATE_REPLY_FAILURE
+        });
     }));
 }
 
@@ -279,13 +299,22 @@ extern "C" fn delegate_open_file(
                 return Bool::NO;
             }
             let s = &*(filename as *const NSString);
-            queue_path(PathBuf::from(s.to_string()));
+            let Some(path) = validate_open_path(&s.to_string()) else {
+                return Bool::NO;
+            };
+            queue_path(path);
             Bool::YES
         }
     }))
     .unwrap_or(Bool::NO)
 }
 
+/// Inject `application:openFiles:` and `application:openFile:` into winit's
+/// internal `WinitApplicationDelegate` class.
+///
+/// Coupling note: `WinitApplicationDelegate` is an internal class name in
+/// `winit`. Re-verify cold-launch Finder "Open With" handling whenever
+/// upgrading `eframe` / `winit`.
 fn inject_delegate_open_methods() {
     let Some(class) = AnyClass::get(c"WinitApplicationDelegate") else {
         eprintln!("nuframe: WinitApplicationDelegate class not found; skipping open-file hook");
@@ -414,6 +443,7 @@ mod tests {
         });
         queue_path(PathBuf::from("/tmp/recovered.cbz"));
         let drained = take_pending();
+        PENDING.clear_poison();
         assert!(drained.contains(&PathBuf::from("/tmp/recovered.cbz")));
     }
 }

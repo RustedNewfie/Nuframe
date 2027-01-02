@@ -75,11 +75,14 @@ pub fn is_in_subfolder(path: &str) -> bool {
     normalized.trim_start_matches('/').contains('/')
 }
 
-/// Generate a collision-free filename in the archive root (case-insensitive).
-pub fn unique_root_name(candidate: &str, used_lower: &mut HashSet<String>) -> String {
-    let key = candidate.to_ascii_lowercase();
-    if used_lower.insert(key) {
-        return candidate.to_string();
+fn unique_name_with_prefix(
+    prefix: &str,
+    candidate: &str,
+    used_lower: &mut HashSet<String>,
+) -> String {
+    let first = format!("{prefix}{candidate}");
+    if used_lower.insert(first.to_ascii_lowercase()) {
+        return first;
     }
     let (stem, ext) = match candidate.rsplit_once('.') {
         Some((s, e)) => (s, format!(".{e}")),
@@ -87,9 +90,8 @@ pub fn unique_root_name(candidate: &str, used_lower: &mut HashSet<String>) -> St
     };
     let mut counter = 1usize;
     loop {
-        let next = format!("{stem}_{counter}{ext}");
-        let next_key = next.to_ascii_lowercase();
-        if used_lower.insert(next_key) {
+        let next = format!("{prefix}{stem}_{counter}{ext}");
+        if used_lower.insert(next.to_ascii_lowercase()) {
             return next;
         }
         let Some(next_counter) = counter.checked_add(1) else {
@@ -99,8 +101,14 @@ pub fn unique_root_name(candidate: &str, used_lower: &mut HashSet<String>) -> St
     }
 }
 
+/// Generate a collision-free filename in the archive root (case-insensitive).
+pub fn unique_root_name(candidate: &str, used_lower: &mut HashSet<String>) -> String {
+    unique_name_with_prefix("", candidate, used_lower)
+}
+
 /// Natural (numeric-aware) ordering for page names: `2.jpg` sorts before `10.jpg`,
-/// and `001a.jpg` after `1.jpg` but before `2.jpg`. Case-insensitive for text chunks.
+/// and `001a.jpg` after `1.jpg` but before `2.jpg`. Text-chunk case folding is
+/// ASCII-only (deterministic and allocation-free).
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -157,25 +165,8 @@ pub fn is_comicinfo_entry(path: &str) -> bool {
 
 /// Collision-free path inside `dir` (case-insensitive), suffixing `_1`, `_2`, …
 pub fn unique_path_in_dir(dir: &str, candidate: &str, used_lower: &mut HashSet<String>) -> String {
-    let first = format!("{dir}/{candidate}");
-    if used_lower.insert(first.to_ascii_lowercase()) {
-        return first;
-    }
-    let (stem, ext) = match candidate.rsplit_once('.') {
-        Some((s, e)) => (s, format!(".{e}")),
-        None => (candidate, String::new()),
-    };
-    let mut counter = 1usize;
-    loop {
-        let next = format!("{dir}/{stem}_{counter}{ext}");
-        if used_lower.insert(next.to_ascii_lowercase()) {
-            return next;
-        }
-        let Some(next_counter) = counter.checked_add(1) else {
-            return next;
-        };
-        counter = next_counter;
-    }
+    let prefix = format!("{dir}/");
+    unique_name_with_prefix(&prefix, candidate, used_lower)
 }
 
 fn output_path_candidate(
@@ -419,7 +410,9 @@ pub fn read_zip_entries_with_limits_filtered_cancellable(
         if is_cancelled(cancel) {
             return Err(NuframeError::Cancelled.into());
         }
-        let entry = archive.by_index(i)?;
+        let entry = archive
+            .by_index(i)
+            .map_err(|err| zip_read_error(path, err))?;
         // NR2-04: uniform non-UTF8 policy across containers: typed
         // UnsafePath rejection (tar mirrors this below; 7z names are
         // already String). Duplicate names keep the documented
@@ -475,6 +468,18 @@ pub fn read_zip_entries_with_limits_filtered_cancellable(
     Ok(entries)
 }
 
+fn zip_read_error(path: &Path, err: zip::result::ZipError) -> anyhow::Error {
+    let lower = err.to_string().to_ascii_lowercase();
+    if lower.contains("password") || lower.contains("encrypt") {
+        NuframeError::EncryptedArchive {
+            path: path.display().to_string(),
+        }
+        .into()
+    } else {
+        anyhow::Error::new(err)
+    }
+}
+
 fn read_sevenz_entries_filtered_cancellable(
     path: &Path,
     filter_junk: bool,
@@ -501,8 +506,9 @@ pub fn read_sevenz_entries_with_limits(
 }
 
 /// [`read_sevenz_entries_with_limits`] with optional NR-06 name pre-filter:
-/// filtered entries keep an empty placeholder and skip both the read and
-/// the size caps (the decoder still drains their solid-block data).
+/// filtered entries keep an empty placeholder and drain their decoded bytes
+/// to `io::sink()` under the skipped-bytes cap (guarding against forged
+/// header sizes in solid blocks).
 pub fn read_sevenz_entries_with_limits_filtered(
     path: &Path,
     max_entry_bytes: u64,
@@ -606,6 +612,7 @@ pub fn read_sevenz_entries_with_limits_filtered_cancellable(
 
     let mut entries: Vec<Entry> = Vec::with_capacity(listed.len().min(4096));
     let mut total_bytes = 0u64;
+    let mut skipped_actual = 0u64;
     let mut failure: Option<anyhow::Error> = None;
     let decode_result = reader.for_each_entries_with_decision(|entry, data| {
         if is_cancelled(cancel) {
@@ -621,6 +628,34 @@ pub fn read_sevenz_entries_with_limits_filtered_cancellable(
             return Ok(sevenz_rust2::EntryDecision::Continue);
         }
         if filter_junk && is_name_filtered_entry(&name) {
+            let remaining = skipped_limit.saturating_sub(skipped_actual);
+            let drained = match io::copy(&mut data.take(remaining.saturating_add(1)), &mut io::sink())
+            {
+                Ok(n) => n,
+                Err(err) => {
+                    failure = Some(err.into());
+                    return Ok(sevenz_rust2::EntryDecision::Stop);
+                }
+            };
+            let Some(next_skipped) = skipped_actual.checked_add(drained) else {
+                failure = Some(
+                    NuframeError::ArchiveTooLarge {
+                        limit: skipped_limit,
+                    }
+                    .into(),
+                );
+                return Ok(sevenz_rust2::EntryDecision::Stop);
+            };
+            skipped_actual = next_skipped;
+            if skipped_actual > skipped_limit {
+                failure = Some(
+                    NuframeError::ArchiveTooLarge {
+                        limit: skipped_limit,
+                    }
+                    .into(),
+                );
+                return Ok(sevenz_rust2::EntryDecision::Stop);
+            }
             entries.push((name, Vec::new(), false));
             return Ok(sevenz_rust2::EntryDecision::Continue);
         }
@@ -1041,6 +1076,10 @@ fn run_with_timeout_cancellable_quota(
         }
         let _ = err_tx.send(buf);
     });
+    const QUOTA_POLL_INTERVAL: Duration = Duration::from_millis(250);
+    let mut last_quota_check = Instant::now()
+        .checked_sub(QUOTA_POLL_INTERVAL)
+        .unwrap_or_else(Instant::now);
     let mut quota_exceeded = false;
     let mut output_overflow = false;
     let (status, timed_out, cancelled) = loop {
@@ -1055,21 +1094,33 @@ fn run_with_timeout_cancellable_quota(
                 kill_child_tree(&mut child);
                 break (child.wait()?, false, false);
             }
-            Ok(None)
-                if quota.is_some_and(|(dir, limit)| dir_size_bytes_capped(dir, limit) > limit) =>
-            {
-                quota_exceeded = true;
-                kill_child_tree(&mut child);
-                break (child.wait()?, false, false);
-            }
             Ok(None) if Instant::now() >= deadline => {
                 kill_child_tree(&mut child);
                 break (child.wait()?, true, false);
+            }
+            Ok(None)
+                if quota.is_some() && last_quota_check.elapsed() >= QUOTA_POLL_INTERVAL =>
+            {
+                last_quota_check = Instant::now();
+                if let Some((dir, limit)) = quota {
+                    if dir_size_bytes_capped(dir, limit) > limit {
+                        quota_exceeded = true;
+                        kill_child_tree(&mut child);
+                        break (child.wait()?, false, false);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(20));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(err) => {
                 kill_child_tree(&mut child);
                 let _ = child.wait();
+                if out_rx.recv_timeout(Duration::from_millis(200)).is_ok() {
+                    let _ = out_handle.join();
+                }
+                if err_rx.recv_timeout(Duration::from_millis(200)).is_ok() {
+                    let _ = err_handle.join();
+                }
                 return Err(err);
             }
         }
@@ -1370,6 +1421,28 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
                 }
                 .into());
             }
+            Ok(out) if out.stdout_truncated => {
+                return Err(NuframeError::Generic {
+                    detail: format!(
+                        "{tool} extraction output exceeded {MAX_LISTING_BYTES} bytes and was rejected"
+                    ),
+                }
+                .into());
+            }
+            Ok(out) if out.output_overflow => {
+                return Err(NuframeError::Generic {
+                    detail: format!(
+                        "{tool} extraction output exceeded pipe caps and was rejected"
+                    ),
+                }
+                .into());
+            }
+            Ok(out) if out.output_incomplete => {
+                return Err(NuframeError::Generic {
+                    detail: format!("{tool} extraction output did not finish in time"),
+                }
+                .into());
+            }
             Ok(out) if out.success => {
                 let mut entries = Vec::new();
                 let mut total_bytes = 0u64;
@@ -1457,36 +1530,34 @@ pub fn collect_dir_entries_with_limits_filtered(
     let canonical_root = fs::canonicalize(root)
         .with_context(|| format!("Canonicalize extraction root {}", root.display()))?;
     let mut entry_count = out.len();
-    collect_dir_entries_inner(
+    let mut ctx = CollectCtx {
         root,
-        &canonical_root,
-        dir,
-        0,
-        &mut entry_count,
+        canonical_root: &canonical_root,
+        entry_count: &mut entry_count,
         out,
         total_bytes,
         max_entry_bytes,
         max_total_bytes,
         filter_junk,
-    )
+    };
+    collect_dir_entries_inner(&mut ctx, dir, 0)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn collect_dir_entries_inner(
-    root: &Path,
-    canonical_root: &Path,
-    dir: &Path,
-    depth: usize,
-    entry_count: &mut usize,
-    out: &mut Vec<Entry>,
-    total_bytes: &mut u64,
+struct CollectCtx<'a> {
+    root: &'a Path,
+    canonical_root: &'a Path,
+    entry_count: &'a mut usize,
+    out: &'a mut Vec<Entry>,
+    total_bytes: &'a mut u64,
     max_entry_bytes: u64,
     max_total_bytes: u64,
     filter_junk: bool,
-) -> Result<()> {
+}
+
+fn collect_dir_entries_inner(ctx: &mut CollectCtx<'_>, dir: &Path, depth: usize) -> Result<()> {
     if depth > MAX_DIR_DEPTH {
         let rel = dir
-            .strip_prefix(root)
+            .strip_prefix(ctx.root)
             .unwrap_or(dir)
             .to_string_lossy()
             .replace('\\', "/");
@@ -1496,7 +1567,7 @@ fn collect_dir_entries_inner(
         let item = item?;
         let p = item.path();
         let rel = p
-            .strip_prefix(root)
+            .strip_prefix(ctx.root)
             .unwrap_or(&p)
             .to_string_lossy()
             .replace('\\', "/");
@@ -1518,71 +1589,61 @@ fn collect_dir_entries_inner(
         }
         let canonical =
             fs::canonicalize(&p).with_context(|| format!("Canonicalize extracted entry {rel}"))?;
-        if !canonical.starts_with(canonical_root) {
+        if !canonical.starts_with(ctx.canonical_root) {
             return Err(NuframeError::UnsafePath { name: rel }.into());
         }
         if meta.is_dir() {
-            *entry_count += 1;
-            if *entry_count > MAX_ARCHIVE_ENTRIES {
+            *ctx.entry_count += 1;
+            if *ctx.entry_count > MAX_ARCHIVE_ENTRIES {
                 return Err(NuframeError::TooManyEntries {
-                    count: *entry_count,
+                    count: *ctx.entry_count,
                     limit: MAX_ARCHIVE_ENTRIES,
                 }
                 .into());
             }
-            collect_dir_entries_inner(
-                root,
-                canonical_root,
-                &p,
-                depth + 1,
-                entry_count,
-                out,
-                total_bytes,
-                max_entry_bytes,
-                max_total_bytes,
-                filter_junk,
-            )?;
+            collect_dir_entries_inner(ctx, &p, depth + 1)?;
         } else if meta.is_file() {
-            *entry_count += 1;
-            if *entry_count > MAX_ARCHIVE_ENTRIES {
+            *ctx.entry_count += 1;
+            if *ctx.entry_count > MAX_ARCHIVE_ENTRIES {
                 return Err(NuframeError::TooManyEntries {
-                    count: *entry_count,
+                    count: *ctx.entry_count,
                     limit: MAX_ARCHIVE_ENTRIES,
                 }
                 .into());
             }
-            if filter_junk && is_name_filtered_entry(&rel) {
-                out.push((rel, Vec::new(), false));
+            if ctx.filter_junk && is_name_filtered_entry(&rel) {
+                ctx.out.push((rel, Vec::new(), false));
                 continue;
             }
-            if meta.len() > max_entry_bytes {
+            if meta.len() > ctx.max_entry_bytes {
                 return Err(NuframeError::EntryTooLarge {
                     name: rel,
-                    limit: max_entry_bytes,
+                    limit: ctx.max_entry_bytes,
                 }
                 .into());
             }
             let mut bytes = Vec::new();
             File::open(&p)?
-                .take(max_entry_bytes.saturating_add(1))
+                .take(ctx.max_entry_bytes.saturating_add(1))
                 .read_to_end(&mut bytes)?;
-            if bytes.len() as u64 > max_entry_bytes {
+            if bytes.len() as u64 > ctx.max_entry_bytes {
                 return Err(NuframeError::EntryTooLarge {
                     name: rel,
-                    limit: max_entry_bytes,
+                    limit: ctx.max_entry_bytes,
                 }
                 .into());
             }
-            *total_bytes = total_bytes
+            *ctx.total_bytes = ctx
+                .total_bytes
                 .checked_add(bytes.len() as u64)
                 .context("Archive size overflow")?;
-            if *total_bytes > max_total_bytes {
+            if *ctx.total_bytes > ctx.max_total_bytes {
                 return Err(NuframeError::ArchiveTooLarge {
-                    limit: max_total_bytes,
+                    limit: ctx.max_total_bytes,
                 }
                 .into());
             }
-            out.push((rel, bytes, false));
+            ctx.out.push((rel, bytes, false));
         } else {
             return Err(NuframeError::UnsafeLink { name: rel }.into());
         }
@@ -1974,7 +2035,8 @@ impl StagedRar {
 
 /// Validate and normalize entries before writing a RAR `@listfile` staging directory.
 /// Rejects unsafe paths, duplicates, file/directory prefix collisions, newlines,
-/// and leading `-` / `@` switch/list prefixes.
+/// leading `-` / `@` switch/list prefixes, and `@listfile` wildcard/comment
+/// characters (`[`, `]`, `#`, `;`).
 pub fn prepare_rar_staging_entries(entries: &[Entry]) -> Result<Vec<(String, &[u8])>> {
     let files = validated_file_entries(entries)?;
     let mut staged = Vec::with_capacity(files.len());
@@ -1986,6 +2048,7 @@ pub fn prepare_rar_staging_entries(entries: &[Entry]) -> Result<Vec<(String, &[u
             || normalized.contains('\r')
             || normalized.starts_with('-')
             || normalized.starts_with('@')
+            || normalized.contains(['[', ']', '#', ';'])
         {
             return Err(NuframeError::UnsafePath {
                 name: name.to_string(),
@@ -2115,9 +2178,10 @@ fn stage_rar_archive_cancellable(
         .into());
     }
     // NR2-13: sync staged RAR bytes before hard-linking into place.
-    if let Ok(file) = fs::File::open(&stage_rar) {
-        let _ = file.sync_all();
-    }
+    fs::File::open(&stage_rar)
+        .with_context(|| format!("Open staged RAR {}", stage_rar.display()))?
+        .sync_all()
+        .with_context(|| format!("Sync staged RAR {}", stage_rar.display()))?;
     Ok(Some(StagedRar {
         _dir: stage_dir,
         archive_path: stage_rar,

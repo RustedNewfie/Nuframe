@@ -360,3 +360,52 @@ fn format_mime_types_and_theme_helpers() {
         assert!(!theme.label(Language::Pl).is_empty());
     }
 }
+
+#[test]
+fn is_safe_archive_path_rejects_extra_reserved_padded_and_bidi_chars() {
+    for bad in [
+        "conin$.png",
+        "CONOUT$.jpg",
+        "clock$.webp",
+        "CON .jpg",
+        "dir/aux .png",
+        "page\u{202E}gpj.exe",
+        "page\u{200B}.jpg",
+        "page\u{FEFF}.jpg",
+        "page\u{061C}.jpg",
+    ] {
+        assert!(!is_safe_archive_path(bad), "should reject {bad:?}");
+    }
+    assert!(is_safe_archive_path("chapter 1/001.jpg"));
+}
+
+#[test]
+fn load_prefs_invalid_language_falls_back_to_system_language() {
+    let dir = TempDir::new().unwrap();
+    let cfg = dir.path().join("settings.cfg");
+    std::fs::write(&cfg, "max_width=1024\nlanguage=xx-invalid\n").unwrap();
+    let loaded = load_prefs(&cfg);
+    assert_eq!(loaded.max_width, 1024);
+    assert_eq!(
+        loaded.language,
+        nuframe_comic_optimizer::i18n::detect_system_language()
+    );
+}
+
+#[test]
+fn stats_record_warning_increments_issues_and_caps() {
+    let mut stats = Stats::default();
+    for i in 0..(MAX_WARNINGS_PER_ARCHIVE + 2) {
+        stats.record_warning(NuframeError::PageSkipped {
+            name: format!("{i:03}.jpg"),
+        });
+    }
+    assert_eq!(stats.issues, MAX_WARNINGS_PER_ARCHIVE + 2);
+    assert_eq!(stats.warnings.len(), MAX_WARNINGS_PER_ARCHIVE);
+    stats.finish_warnings();
+    assert_eq!(stats.warnings.len(), MAX_WARNINGS_PER_ARCHIVE);
+    assert!(matches!(
+        stats.warnings.last(),
+        Some(NuframeError::WarningsTruncated { count: 3 })
+    ));
+}

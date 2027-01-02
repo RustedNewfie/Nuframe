@@ -96,11 +96,11 @@ jobs:
       - if: matrix.arch == 'x86_64'
         run: cargo clippy --locked --release --all-targets -- -D warnings
       # Slim Linux tests (release profile after AppImage build, reusing cache):
-      # runs all 10 non-proptest integration suites cleanly, keeping
-      # property_tests (proptest dev-dependency) macOS/Windows-only.
+      # runs library unit tests plus all 10 non-proptest integration suites,
+      # keeping property_tests (proptest dev-dependency) macOS/Windows-only.
       - name: Run slim test suite (release profile)
         run: >
-          cargo test --locked --release
+          cargo test --locked --release --lib
           --test types_tests --test i18n_tests --test archive_tests
           --test rar_tests --test error_tests --test imaging_tests
           --test pipeline_tests --test app_tests --test cb7_cbt_tests

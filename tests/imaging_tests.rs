@@ -4,8 +4,8 @@ use nuframe_comic_optimizer::{
     imaging::{
         apply_eink_grayscale, convert_image_entries, convert_image_entries_with_progress,
         decode_image_with_limits, encode_image, gif_frame_count, is_animated_image,
-        is_convertible_image, page_worker_count, resize_if_needed, tiff_page_count,
-        MAX_PAGE_WORKERS, MAX_WEBP_DIMENSION,
+        is_convertible_image, page_worker_count, plan_conversion_chunk, resize_if_needed,
+        tiff_page_count, MAX_PAGE_WORKERS, MAX_WEBP_DIMENSION, PAGE_WORKER_BUDGET_BYTES,
     },
     types::{Entry, OutputFormat, Settings, Stats},
 };
@@ -804,4 +804,41 @@ fn animated_and_tiff_header_edge_cases() {
     bad_magic.extend_from_slice(&8u32.to_le_bytes());
     assert_eq!(tiff_page_count(&bad_magic), 0);
     assert_eq!(tiff_page_count(b"II*\0\0\0\0\0"), 0);
+}
+
+#[test]
+fn plan_conversion_chunk_batches_high_res_and_clamps_huge() {
+    let hi_res = 2400u64 * 3600 * 4;
+    let estimates = vec![hi_res; 10];
+    let (end, workers) = plan_conversion_chunk(&estimates, 0);
+    assert!(end > 1 && end <= estimates.len(), "end={end}");
+    assert!(workers >= 1 && workers <= MAX_PAGE_WORKERS);
+    if std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        >= 2
+    {
+        assert!(workers >= 2, "expected parallel workers for 2400x3600 pages");
+    }
+
+    let huge = vec![PAGE_WORKER_BUDGET_BYTES, hi_res];
+    assert_eq!(plan_conversion_chunk(&huge, 0), (1, 1));
+    assert_eq!(plan_conversion_chunk(&huge, 2), (2, 1));
+}
+
+#[test]
+fn encode_jpeg_luma_alpha_composites_over_white() {
+    let mut la = image::GrayAlphaImage::new(2, 1);
+    la.put_pixel(0, 0, image::LumaA([0, 0])); // fully transparent -> white
+    la.put_pixel(1, 0, image::LumaA([0, 255])); // opaque black -> black
+    let settings = Settings {
+        format: OutputFormat::Jpeg,
+        quality: 95.0,
+        ..Settings::default()
+    };
+    let encoded = encode_image(&DynamicImage::ImageLumaA8(la), settings).unwrap();
+    assert!(encoded.starts_with(&[0xFF, 0xD8]));
+    let decoded = decode_image_with_limits(&encoded).unwrap().to_luma8();
+    assert!(decoded.get_pixel(0, 0)[0] >= 240);
+    assert!(decoded.get_pixel(1, 0)[0] <= 15);
 }

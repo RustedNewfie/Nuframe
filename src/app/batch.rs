@@ -36,6 +36,7 @@ pub(crate) enum BatchEvent {
         completed: usize,
         total: usize,
     },
+    BatchError(String),
     Finished {
         ok_count: usize,
         total_count: usize,
@@ -144,6 +145,23 @@ impl NuframeApp {
                     .map(|err| localize_error(&err, lang))
             };
 
+            if let Some(err) = probe_error {
+                if cancel_worker.load(Ordering::Relaxed) {
+                    cancelled = true;
+                } else {
+                    let _ = tx.send(BatchEvent::BatchError(err));
+                }
+                let _ = tx.send(BatchEvent::Finished {
+                    ok_count: 0,
+                    total_count: total,
+                    total_orig: 0,
+                    total_new: 0,
+                    cancelled,
+                });
+                ctx.request_repaint();
+                return;
+            }
+
             for (idx, path) in paths.into_iter().enumerate() {
                 if cancel_worker.load(Ordering::Relaxed) {
                     cancelled = true;
@@ -192,9 +210,7 @@ impl NuframeApp {
                     total: 0,
                 });
                 ctx.request_repaint();
-                let raw_result = if let Some(err) = &probe_error {
-                    Err(anyhow::anyhow!(err.clone()))
-                } else if output_dir.is_some() && !dry_run {
+                let raw_result = if output_dir.is_some() && !dry_run {
                     process_comic_with_progress_preprobed(
                         &path,
                         output_dir.as_deref(),
@@ -301,6 +317,14 @@ impl NuframeApp {
                         );
                         log_mutated = true;
                     }
+                    Ok(BatchEvent::BatchError(err)) => {
+                        self.log_lines.push(LogLine {
+                            kind: console::LogKind::Error,
+                            text: format!("✗ {err}"),
+                            bold_range: None,
+                        });
+                        log_mutated = true;
+                    }
                     Ok(BatchEvent::Finished {
                         ok_count,
                         total_count,
@@ -400,5 +424,47 @@ impl NuframeApp {
             console::trim_log_lines(&mut self.log_lines);
             self.log_revision = self.log_revision.wrapping_add(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_error_logs_once_without_fake_filename_prefix() {
+        let mut app = NuframeApp::default();
+        let (tx, rx) = mpsc::channel();
+        let msg = "output directory is not writable".to_string();
+        tx.send(BatchEvent::BatchError(msg.clone())).unwrap();
+        tx.send(BatchEvent::Finished {
+            ok_count: 0,
+            total_count: 3,
+            total_orig: 0,
+            total_new: 0,
+            cancelled: false,
+        })
+        .unwrap();
+        app.active_job = Some(BatchJob {
+            rx,
+            cancel: Arc::new(AtomicBool::new(false)),
+            completed: 0,
+            total: 3,
+            page_done: 0,
+            page_total: 0,
+            current: String::new(),
+            lang: Language::En,
+            format: OutputFormat::Jpeg,
+            handle: None,
+        });
+        app.poll_batch();
+        assert!(app.active_job.is_none());
+        let error_lines: Vec<&LogLine> = app
+            .log_lines
+            .iter()
+            .filter(|l| l.kind == console::LogKind::Error)
+            .collect();
+        assert!(!error_lines.is_empty());
+        assert_eq!(error_lines[0].text, format!("✗ {msg}"));
     }
 }

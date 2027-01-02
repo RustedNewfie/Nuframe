@@ -109,6 +109,22 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
                         .write_image(luma.as_raw(), w, h, ExtendedColorType::L8)?;
                     return Ok(out);
                 }
+                DynamicImage::ImageLumaA8(la) => {
+                    let (w, h) = la.dimensions();
+                    let px_count = (w as usize).saturating_mul(h as usize);
+                    let mut luma = Vec::new();
+                    luma.try_reserve_exact(px_count)
+                        .context("Allocate luminance buffer for JPEG encode")?;
+                    for src in la.as_raw().as_chunks::<2>().0 {
+                        let a = src[1] as u32;
+                        let inv = 255 - a;
+                        luma.push(((src[0] as u32 * a + 255 * inv + 127) / 255) as u8);
+                    }
+                    let mut out = Vec::new();
+                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
+                        .write_image(&luma, w, h, ExtendedColorType::L8)?;
+                    return Ok(out);
+                }
                 _ => {}
             }
             // Composite alpha onto pure white so transparent comic pages never turn black in JPEG.
@@ -264,21 +280,33 @@ pub fn encode_image(img: &DynamicImage, settings: Settings) -> Result<Vec<u8>> {
                     }
                     match (opaque, gray) {
                         (true, true) => {
-                            let mut raw = Vec::with_capacity(px_count);
+                            let mut raw = Vec::new();
+                            raw.try_reserve_exact(px_count)
+                                .context("Allocate grayscale PNG buffer")?;
                             for p in rgba.pixels() {
                                 raw.push(p[0]);
                             }
                             encoder.write_image(&raw, w, h, ExtendedColorType::L8)?;
                         }
                         (true, false) => {
-                            let mut raw = Vec::with_capacity(px_count.saturating_mul(3));
+                            let cap = px_count
+                                .checked_mul(3)
+                                .context("PNG RGB buffer size overflow")?;
+                            let mut raw = Vec::new();
+                            raw.try_reserve_exact(cap)
+                                .context("Allocate RGB PNG buffer")?;
                             for p in rgba.pixels() {
                                 raw.extend_from_slice(&[p[0], p[1], p[2]]);
                             }
                             encoder.write_image(&raw, w, h, ExtendedColorType::Rgb8)?;
                         }
                         (false, true) => {
-                            let mut raw = Vec::with_capacity(px_count.saturating_mul(2));
+                            let cap = px_count
+                                .checked_mul(2)
+                                .context("PNG gray+alpha buffer size overflow")?;
+                            let mut raw = Vec::new();
+                            raw.try_reserve_exact(cap)
+                                .context("Allocate gray+alpha PNG buffer")?;
                             for p in rgba.pixels() {
                                 raw.extend_from_slice(&[p[0], p[3]]);
                             }
@@ -320,6 +348,13 @@ fn decode_page(bytes: &[u8]) -> Result<(DynamicImage, bool)> {
     let orientation = decoder
         .orientation()
         .unwrap_or(image::metadata::Orientation::NoTransforms);
+    if orientation != image::metadata::Orientation::NoTransforms
+        && decoder.total_bytes() > MAX_IMAGE_ALLOC_BYTES / 2
+    {
+        anyhow::bail!(
+            "Image exceeds allocation limit when applying orientation ({MAX_IMAGE_ALLOC_BYTES} bytes)"
+        );
+    }
     let has_icc = decoder
         .icc_profile()
         .ok()
@@ -546,6 +581,28 @@ fn page_worker_count_bounded(pages: usize, total_input_bytes: u64, max_page_byte
     cores.min(MAX_PAGE_WORKERS).min(pages).min(by_budget).max(1)
 }
 
+/// Plan the next conversion chunk `[start..end)` and its bounded worker count
+/// using decoded RGBA estimates against [`PAGE_WORKER_BUDGET_BYTES`].
+pub fn plan_conversion_chunk(estimates: &[u64], start: usize) -> (usize, usize) {
+    if start >= estimates.len() {
+        return (start, 1);
+    }
+    let mut end = start;
+    let mut chunk_bytes = 0u64;
+    while end < estimates.len() {
+        let est = estimates[end];
+        if end > start && chunk_bytes.saturating_add(est) > PAGE_WORKER_BUDGET_BYTES {
+            break;
+        }
+        chunk_bytes = chunk_bytes.saturating_add(est);
+        end += 1;
+    }
+    let chunk_len = end - start;
+    let chunk_max = estimates[start..end].iter().copied().max().unwrap_or(0);
+    let workers = page_worker_count_bounded(chunk_len, chunk_bytes, chunk_max);
+    (end, workers)
+}
+
 fn estimate_decoded_bytes(bytes: &[u8]) -> u64 {
     let mut reader = match ImageReader::new(Cursor::new(bytes)).with_guessed_format() {
         Ok(r) => r,
@@ -670,14 +727,14 @@ pub fn convert_image_entries_with_progress(
         .iter()
         .map(|&i| estimate_decoded_bytes(&entries[i].1))
         .collect();
-    let done = std::sync::atomic::AtomicUsize::new(0);
-    let progress_lock = std::sync::Mutex::new(progress);
-    let report = |done: &std::sync::atomic::AtomicUsize| {
-        let guard = progress_lock
+    let progress_state = std::sync::Mutex::new((0usize, progress));
+    let report = || {
+        let mut guard = progress_state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-        if let Some(cb) = *guard {
+        guard.0 += 1;
+        let n = guard.0;
+        if let Some(cb) = guard.1 {
             cb(n, total_pages);
         }
     };
@@ -691,38 +748,20 @@ pub fn convert_image_entries_with_progress(
         }
     }
 
-    // NR2-03: convert in bounded chunks and apply each chunk before
-    // starting the next, so converted outputs never accumulate for the
-    // whole archive while every original is still alive. Peak is roughly
-    // remaining originals + one chunk of outputs + per-worker decoded
+    // NR2-03 / RA-05: convert in bounded chunks sized to decoded RGBA estimates
+    // and apply each chunk before starting the next, so converted outputs never
+    // accumulate for the whole archive while every original is still alive. Peak
+    // is roughly remaining originals + one chunk of outputs + per-worker decoded
     // buffers (bounded by PAGE_WORKER_BUDGET_BYTES / MAX_IMAGE_ALLOC_BYTES
     // for a single huge page, which forces one worker).
-    const CHUNK_INPUT_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
     let mut remove: HashSet<usize> = HashSet::new();
     let mut ordinal_start = 0usize;
     while ordinal_start < total_pages {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             return Err(NuframeError::Cancelled.into());
         }
-        let mut ordinal_end = ordinal_start;
-        let mut chunk_bytes = 0u64;
-        while ordinal_end < total_pages {
-            let est = estimates[ordinal_end];
-            if ordinal_end > ordinal_start
-                && chunk_bytes.saturating_add(est) > CHUNK_INPUT_BUDGET_BYTES
-            {
-                break;
-            }
-            chunk_bytes = chunk_bytes.saturating_add(est);
-            ordinal_end += 1;
-        }
+        let (ordinal_end, workers) = plan_conversion_chunk(&estimates, ordinal_start);
         let chunk_len = ordinal_end - ordinal_start;
-        let chunk_max = estimates[ordinal_start..ordinal_end]
-            .iter()
-            .copied()
-            .max()
-            .unwrap_or(0);
-        let workers = page_worker_count_bounded(chunk_len, chunk_bytes, chunk_max);
         let next_ordinal = std::sync::atomic::AtomicUsize::new(ordinal_start);
         let aborted = AtomicBool::new(false);
         let mut worker_panicked = false;
@@ -733,7 +772,6 @@ pub fn convert_image_entries_with_progress(
             std::thread::scope(|scope| {
                 let mut handles = Vec::with_capacity(workers);
                 for _ in 0..workers {
-                    let done = &done;
                     let report = &report;
                     let next_ordinal = &next_ordinal;
                     let aborted = &aborted;
@@ -754,7 +792,7 @@ pub fn convert_image_entries_with_progress(
                             let outcome =
                                 convert_one_page(&page_names_ref[ordinal], bytes, settings);
                             out.push((ordinal, outcome));
-                            report(done);
+                            report();
                         }
                         out
                     }));
@@ -785,9 +823,8 @@ pub fn convert_image_entries_with_progress(
             let index = page_indices[ordinal];
             match outcome.result {
                 Ok(new_bytes) => {
-                    stats.issues += outcome.warnings.len();
                     for warning in outcome.warnings {
-                        stats.push_warning(warning);
+                        stats.record_warning(warning);
                     }
                     if outcome.resized {
                         stats.resized += 1;
@@ -800,11 +837,10 @@ pub fn convert_image_entries_with_progress(
                     stats.images += 1;
                 }
                 Err(err) => {
-                    stats.issues += 1;
                     // NR2-10: keep a short reason instead of discarding it.
                     let detail = format!("{err:#}");
                     let detail: String = detail.chars().take(200).collect();
-                    stats.push_warning(NuframeError::PageSkippedWithReason {
+                    stats.record_warning(NuframeError::PageSkippedWithReason {
                         name: page_names[ordinal].clone(),
                         detail,
                     });

@@ -242,6 +242,14 @@ impl Stats {
         }
     }
 
+    /// Increment `issues` and record a non-fatal warning respecting
+    /// [`MAX_WARNINGS_PER_ARCHIVE`].
+    pub fn record_warning(&mut self, warning: NuframeError) {
+        debug_assert!(warning.is_warning());
+        self.issues += 1;
+        self.push_warning(warning);
+    }
+
     pub fn finish_warnings(&mut self) {
         if self.issues > self.warnings.len()
             && !matches!(
@@ -342,13 +350,25 @@ pub fn is_safe_archive_path(raw: &str) -> bool {
     if raw.is_empty() || raw.starts_with('/') || raw.starts_with('\\') {
         return false;
     }
-    // Reject Windows-hostile names too: reserved device names, ADS (`:`),
-    // trailing dot/space segments, `.`/`..` segments, and control or
-    // shell/Windows-illegal characters, so staging/extraction cannot alias.
-    const RESERVED: [&str; 22] = [
-        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    // Reject Windows-hostile names too: reserved device names (including
+    // space-padded stems like `CON .jpg`), ADS (`:`), trailing dot/space
+    // segments, `.`/`..` segments, control/bidi/zero-width invisible chars,
+    // and Windows-illegal characters, so staging/extraction cannot alias.
+    const RESERVED: [&str; 25] = [
+        "con", "prn", "aux", "nul", "conin$", "conout$", "clock$", "com1", "com2", "com3", "com4",
+        "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6",
+        "lpt7", "lpt8", "lpt9",
     ];
+    fn is_bidi_or_invisible(c: char) -> bool {
+        matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+    }
     let raw = raw.strip_suffix('/').unwrap_or(raw);
     if raw.is_empty() {
         return false;
@@ -360,13 +380,19 @@ pub fn is_safe_archive_path(raw: &str) -> bool {
         if seg.ends_with('.') || seg.ends_with(' ') {
             return false;
         }
-        if seg
-            .chars()
-            .any(|c| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
-        {
+        if seg.chars().any(|c| {
+            c.is_control()
+                || is_bidi_or_invisible(c)
+                || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*')
+        }) {
             return false;
         }
-        let stem = seg.split('.').next().unwrap_or(seg).to_ascii_lowercase();
+        let stem = seg
+            .split('.')
+            .next()
+            .unwrap_or(seg)
+            .trim_end()
+            .to_ascii_lowercase();
         if RESERVED.contains(&stem.as_str()) {
             return false;
         }
@@ -425,7 +451,7 @@ pub fn parse_prefs(content: &str) -> Prefs {
     let mut pending_w = None;
     let mut pending_h = None;
     for raw_line in content.lines() {
-        let line = raw_line.trim().trim_end_matches('\r');
+        let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
@@ -492,8 +518,9 @@ pub fn load_prefs(path: &Path) -> Prefs {
             // Detect once at load when the file carries no explicit
             // language (NR2-14); parse_prefs itself stays pure.
             let has_language = content.lines().any(|line| {
-                line.split_once('=')
-                    .is_some_and(|(k, _)| k.trim() == "language")
+                line.trim().split_once('=').is_some_and(|(k, v)| {
+                    k.trim() == "language" && Language::from_code(v.trim()).is_some()
+                })
             });
             if !has_language {
                 prefs.language = i18n::detect_system_language();

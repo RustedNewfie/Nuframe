@@ -58,7 +58,7 @@ pub fn parse_unrar_listing(text: &str) -> Vec<ListedEntry> {
 pub fn parse_bsdtar_listing(text: &str) -> Vec<ListedEntry> {
     let mut out = Vec::new();
     for line in text.lines() {
-        let line = line.trim_end();
+        let line = line.trim_end_matches(['\r', '\n']);
         if line.len() < 11 || !line.is_char_boundary(10) {
             continue;
         }
@@ -100,7 +100,7 @@ pub fn parse_bsdtar_listing(text: &str) -> Vec<ListedEntry> {
         let Some(name_start) = name_start else {
             continue;
         };
-        let raw_name = line[name_start..].trim_end();
+        let raw_name = line[name_start..].trim_end_matches(['\r', '\n']);
         let mode_is_link = mode.starts_with('l') || mode.starts_with('h');
         let mode_is_special = mode.starts_with(['b', 'c', 'p', 's']);
         let name = if mode_is_link {

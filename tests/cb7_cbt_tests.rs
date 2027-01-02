@@ -415,9 +415,11 @@ fn cb7_filter_junk_caps_declared_skipped_bytes() {
         err.downcast_ref::<NuframeError>(),
         Some(NuframeError::ArchiveTooLarge { .. })
     ));
-    // 2048 <= 1024 * 4 (4096) => allowed with placeholder
+    // 2048 <= 1024 * 4 (4096) => allowed with drained empty placeholder
     let ok = read_sevenz_entries_with_limits_filtered(&cb7, 1024, 1024, true).unwrap();
     assert_eq!(ok.len(), 2);
+    let junk = ok.iter().find(|(n, _, _)| n == "junk.bin").unwrap();
+    assert!(junk.1.is_empty());
 }
 
 #[test]

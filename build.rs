@@ -8,6 +8,9 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-env-changed=NUFRAME_REQUIRE_RESOURCES");
+    println!("cargo:rerun-if-env-changed=PATH");
+    println!("cargo:rerun-if-env-changed=ProgramFiles(x86)");
+    println!("cargo:rerun-if-env-changed=ProgramFiles");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -37,7 +40,7 @@ fn embed_windows_resources() -> Result<(), String> {
     let icon_rc = icon_path
         .to_string_lossy()
         .replace('\\', "/")
-        .replace('"', "\\\"");
+        .replace('"', "\"\"");
 
     let rc_content = format!(
         r#"1 ICON "{icon_rc}"
@@ -130,6 +133,9 @@ fn run_resource_tool(tool_name: &str, cmd: &mut Command) -> Result<(), String> {
 fn find_in_path(exe: &str) -> Option<PathBuf> {
     let path_var = env::var_os("PATH")?;
     for dir in env::split_paths(&path_var) {
+        if !dir.is_absolute() {
+            continue;
+        }
         let candidate = dir.join(exe);
         if candidate.is_file() {
             return Some(candidate);

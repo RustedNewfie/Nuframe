@@ -516,3 +516,49 @@ srw-r--r--  0 root  root         0 Jan  1  2020 sock_entry
         Some(NuframeError::TooManyEntries { .. })
     ));
 }
+
+#[test]
+fn parse_bsdtar_listing_preserves_trailing_spaces() {
+    let listing = "-rw-r--r--  1 user  staff  123 Jan  1  2020 001.jpg   \r\n";
+    let parsed = parse_bsdtar_listing(listing);
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].name, "001.jpg   ");
+    let err = enforce_listing_limits(&parsed).unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<NuframeError>(),
+        Some(NuframeError::UnsafePath { .. })
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn rar_extraction_output_overflow_fails_closed_without_fallback() {
+    let dir = TempDir::new().unwrap();
+    let cbr = dir.path().join("overflow.cbr");
+    std::fs::write(&cbr, b"Rar!\x1a\x07\x00").unwrap();
+    let marker = dir.path().join("bsdtar_ran");
+    let fake_unrar = write_fake_bin(
+        &dir,
+        "fake-unrar",
+        "#!/bin/sh\nif [ \"$1\" = \"lt\" ]; then\n  printf 'Name: 001.jpg\\nType: File\\nSize: 4\\n'\n  exit 0\nfi\nhead -c 1200000 /dev/zero | tr '\\0' 'x' >&2\nexit 0\n",
+    );
+    let fake_bsdtar = write_fake_bin(
+        &dir,
+        "fake-bsdtar",
+        &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+    );
+    let err = nuframe_comic_optimizer::archive::read_rar_entries_with_bins_and_timeouts_filtered(
+        &cbr,
+        &fake_unrar,
+        &fake_bsdtar,
+        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(5),
+        false,
+    )
+    .unwrap_err();
+    assert!(!marker.exists(), "fallback tool must not run on overflow");
+    assert!(
+        err.to_string().contains("pipe caps") || err.to_string().contains("overflow"),
+        "{err:#}"
+    );
+}

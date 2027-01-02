@@ -31,4 +31,6 @@ proprietary `rar` needed to produce them). The test extracts them through
 the production `read_comic_entries` path when a system `unrar` or
 `bsdtar` is available and verifies page bytes; without either tool it
 verifies only the fixture structure. Compressed/solid/encrypted RAR
-variants are not covered by generated fixtures.
+variants are not covered by generated fixtures; trailing-space preservation
+in `bsdtar` listings and extraction pipe-overflow fail-closed handling are
+covered by unit/synthetic tests in `tests/rar_tests.rs`.
