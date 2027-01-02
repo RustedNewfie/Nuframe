@@ -629,14 +629,14 @@ pub fn read_sevenz_entries_with_limits_filtered_cancellable(
         }
         if filter_junk && is_name_filtered_entry(&name) {
             let remaining = skipped_limit.saturating_sub(skipped_actual);
-            let drained = match io::copy(&mut data.take(remaining.saturating_add(1)), &mut io::sink())
-            {
-                Ok(n) => n,
-                Err(err) => {
-                    failure = Some(err.into());
-                    return Ok(sevenz_rust2::EntryDecision::Stop);
-                }
-            };
+            let drained =
+                match io::copy(&mut data.take(remaining.saturating_add(1)), &mut io::sink()) {
+                    Ok(n) => n,
+                    Err(err) => {
+                        failure = Some(err.into());
+                        return Ok(sevenz_rust2::EntryDecision::Stop);
+                    }
+                };
             let Some(next_skipped) = skipped_actual.checked_add(drained) else {
                 failure = Some(
                     NuframeError::ArchiveTooLarge {
@@ -1098,9 +1098,7 @@ fn run_with_timeout_cancellable_quota(
                 kill_child_tree(&mut child);
                 break (child.wait()?, true, false);
             }
-            Ok(None)
-                if quota.is_some() && last_quota_check.elapsed() >= QUOTA_POLL_INTERVAL =>
-            {
+            Ok(None) if quota.is_some() && last_quota_check.elapsed() >= QUOTA_POLL_INTERVAL => {
                 last_quota_check = Instant::now();
                 if let Some((dir, limit)) = quota {
                     if dir_size_bytes_capped(dir, limit) > limit {
@@ -1150,6 +1148,12 @@ fn run_with_timeout_cancellable_quota(
     };
     let (stdout, stdout_truncated, output_incomplete) = collect_out(out_rx, out_handle);
     let stderr = collect_err(err_rx, err_handle);
+    // The child can exit before the poll loop observes the pipe-cap
+    // overflow flag (e.g. a fast extractor flooding stderr past
+    // MAX_STDERR_BYTES and exiting 0); re-check after collecting the
+    // readers so overflow still fails closed instead of looking like
+    // a successful extraction with a mismatched file count.
+    let output_overflow = output_overflow || overflow.load(Ordering::Relaxed);
     Ok(TimedOutput {
         success: status.success()
             && !timed_out
@@ -1431,9 +1435,7 @@ pub fn read_rar_entries_with_bins_and_timeouts_filtered_cancellable(
             }
             Ok(out) if out.output_overflow => {
                 return Err(NuframeError::Generic {
-                    detail: format!(
-                        "{tool} extraction output exceeded pipe caps and was rejected"
-                    ),
+                    detail: format!("{tool} extraction output exceeded pipe caps and was rejected"),
                 }
                 .into());
             }
@@ -2178,7 +2180,12 @@ fn stage_rar_archive_cancellable(
         .into());
     }
     // NR2-13: sync staged RAR bytes before hard-linking into place.
-    fs::File::open(&stage_rar)
+    // Open for writing (without truncating): `sync_all` on a read-only
+    // handle fails on Windows (FlushFileBuffers needs write access),
+    // while Unix `fsync` accepts it.
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&stage_rar)
         .with_context(|| format!("Open staged RAR {}", stage_rar.display()))?
         .sync_all()
         .with_context(|| format!("Sync staged RAR {}", stage_rar.display()))?;

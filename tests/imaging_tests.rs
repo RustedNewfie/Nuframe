@@ -812,13 +812,16 @@ fn plan_conversion_chunk_batches_high_res_and_clamps_huge() {
     let estimates = vec![hi_res; 10];
     let (end, workers) = plan_conversion_chunk(&estimates, 0);
     assert!(end > 1 && end <= estimates.len(), "end={end}");
-    assert!(workers >= 1 && workers <= MAX_PAGE_WORKERS);
+    assert!((1..=MAX_PAGE_WORKERS).contains(&workers));
     if std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
         >= 2
     {
-        assert!(workers >= 2, "expected parallel workers for 2400x3600 pages");
+        assert!(
+            workers >= 2,
+            "expected parallel workers for 2400x3600 pages"
+        );
     }
 
     let huge = vec![PAGE_WORKER_BUDGET_BYTES, hi_res];
