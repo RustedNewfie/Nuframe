@@ -1,9 +1,9 @@
 ---
 name: "nuframe-comic-optimizer"
-description: "Architecture, conventions, CBZ/CBR/CB7/CBT archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.3.0."
+description: "Architecture, conventions, CBZ/CBR/CB7/CBT archive semantics, E-Ink UI tokens, and cross-platform build rules for Nuframe v0.4.0."
 ---
 
-# Nuframe - Comic Optimizer Engineering Guide (`v0.3.0`)
+# Nuframe - Comic Optimizer Engineering Guide (`v0.4.0`)
 
 Nuframe mirrors the repository architecture, E-Ink monochrome theme system, Bitter Pro typography, Lucide icon licensing, About dialog, 44-language framework, and 3-DMG + Windows + Linux AppImage release pipeline of **`RustedNewfie/Nuflow`** and **`RustedNewfie/Nufolio`**.
 
@@ -47,7 +47,7 @@ RAR pre-list caps (`unrar lt`/`bsdtar -t -v -f` parsed by `parse_unrar_listing`/
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`; scales `icon_512x512@2x.png` to `1024×1024` and writes Finder `.DS_Store` layout with `assets/dmg_background.png` when Finder is available; hybrid logging unified across the Nu* companions — always prints architecture, cargo's per-crate `Compiling`/`Finished` lines per architecture, ad-hoc signing, and binary/DMG paths with sizes and SHA-256, suppresses `hdiutil` deprecation warnings and other tool chatter unless `VERBOSE=1` (full raw output), real errors always shown in full)
 - `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`, pins `appimagetool 1.9.1` with SHA-256 verification)
 - `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`; pass `-RequireInstaller` to fail if `ISCC.exe` is missing)
-- `assets/dmg_background.png` (`660×440`) matches Nuflow's DMG style and shows `v0.3.0` in the header; regenerate on every version bump.
+- `assets/dmg_background.png` (`660×440`) matches Nuflow's DMG style and still shows `v0.3.0` in the header; regeneration for `v0.4.0` is pending (binary not updated in the version-bump PR) — regenerate on every version bump.
 
 ## Nightly Builds, Release Promotion & Automation
 
@@ -56,7 +56,7 @@ RAR pre-list caps (`unrar lt`/`bsdtar -t -v -f` parsed by `parse_unrar_listing`/
 - **Release checksums & notes**: `publish-release` emits per-file `*.sha256` checksums plus verified `SHA256SUMS.txt`, extracts the matching `## [<version>]` section from `CHANGELOG.md`, and appends macOS Gatekeeper, Windows SmartScreen, and Linux AppImage install notes.
 - **Homebrew distribution**: the recommended macOS install is `brew install --cask rustednewfie/tap/nuframe` (cask in `RustedNewfie/homebrew-tap`). The cask removes the quarantine attribute, so there is no Gatekeeper prompt on first launch — disclose this in install docs; the app remains ad-hoc signed and not notarized. The DMG from Releases is the alternative and keeps the macOS 15+ **System Settings → Privacy & Security → Open Anyway** first-launch step. Keep README.md and USER_GUIDE.md install sections in sync with this.
 - **Dependabot auto-merge** (`.github/workflows/dependabot-auto-merge.yml`): automatically squash-merges **patch** updates (`semver-patch`) once CI passes; minor/major updates wait for manual review.
-- **Toolchain & lockfiles**: Rust **1.95+** (`rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require 1.95, and `parlance` is pinned to 0.1.1 in `Cargo.lock` because 0.1.2 requires Rust 1.96). CI/nightly/release pin toolchain `1.95`. `package-lock.json` is committed (`0.3.0`, 0 vulnerabilities); `Cargo.lock` must be regenerated locally via `cargo generate-lockfile` when missing before `--locked` CI/release runs. GitHub repository settings are configured like Nuflow/Nufolio: **Actions → Read and write permissions**, **Allow auto-merge**, and **Automatically delete head branches** are enabled, and branch protection on `main` requires `Rust & Packaging (Windows)`, `Rust & AppImage Packaging (x86_64)`, `Rust & AppImage Packaging (aarch64)`, and `Preview App (Web)` (excluding macOS so queued macOS runners never block merges).
+- **Toolchain & lockfiles**: Rust **1.95+** (`rust-version` in `Cargo.toml`; `eframe`/`egui` 0.38 require 1.95, and `parlance` is pinned to 0.1.1 in `Cargo.lock` because 0.1.2 requires Rust 1.96). CI/nightly/release pin toolchain `1.95`. `package-lock.json` is committed (`0.4.0`, 0 vulnerabilities); `Cargo.lock` must be regenerated locally via `cargo generate-lockfile` when missing before `--locked` CI/release runs. GitHub repository settings are configured like Nuflow/Nufolio: **Actions → Read and write permissions**, **Allow auto-merge**, and **Automatically delete head branches** are enabled, and branch protection on `main` requires `Rust & Packaging (Windows)`, `Rust & AppImage Packaging (x86_64)`, `Rust & AppImage Packaging (aarch64)`, and `Preview App (Web)` (excluding macOS so queued macOS runners never block merges).
 
 ## Important Implementation Notes
 
