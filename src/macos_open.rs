@@ -88,6 +88,14 @@ fn percent_decode(input: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// True when `input` contains a percent-escape (`%` followed by two hex
+/// digits), as in an encoded URL path.
+fn has_percent_escape(input: &str) -> bool {
+    input.as_bytes().windows(3).any(|w| {
+        w[0] == b'%' && (w[1] as char).is_ascii_hexdigit() && (w[2] as char).is_ascii_hexdigit()
+    })
+}
+
 fn validate_fallback_path(raw: &str) -> Option<PathBuf> {
     if let Some(rest) = raw.strip_prefix("file://") {
         let path_part = if let Some(local) = rest.strip_prefix("localhost/") {
@@ -105,7 +113,12 @@ fn validate_fallback_path(raw: &str) -> Option<PathBuf> {
         let path = PathBuf::from(decoded);
         return path.is_absolute().then_some(path);
     }
-    if raw.contains('\0') {
+    // A bare (non-URL) descriptor string carrying percent-escapes is an
+    // encoded URL path without its scheme; queueing it literally would
+    // open a non-existent "%20" path, so reject it and drop the fallback.
+    // Real files (including names with a literal '%') arrive through
+    // `fileURLValue` above and are unaffected.
+    if raw.contains('\0') || has_percent_escape(raw) {
         return None;
     }
     let path = Path::new(raw);
@@ -355,6 +368,11 @@ mod tests {
         assert_eq!(
             validate_fallback_path("/tmp/a.cbz"),
             Some(PathBuf::from("/tmp/a.cbz"))
+        );
+        // A literal '%' that is not a percent-escape stays a valid path.
+        assert_eq!(
+            validate_fallback_path("/tmp/100%.cbz"),
+            Some(PathBuf::from("/tmp/100%.cbz"))
         );
     }
 
