@@ -5,7 +5,12 @@ All notable changes to **Nuframe - Comic Optimizer** are documented in this file
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## [0.3.0] - Unreleased
+## [0.4.0] - Unreleased
+
+### Changed
+- Bumped development version from `0.3.0` to `0.4.0` across Cargo/package manifests, lockfiles (root entries), installer metadata, documentation, and web preview after the v0.3.0 release (2027-01-02). `assets/dmg_background.png` still shows v0.3.0; its regeneration for v0.4.0 is pending.
+
+## [0.3.0] - 2027-01-02
 
 ### Fixed
 - **CI repair (2027-01-01):** ZIP non-UTF8 entry-name rejection (NR2-04) now validates the raw name bytes — the `zip` crate's `name()` silently CP437-decodes legacy names without the UTF-8 flag, so `zip_non_utf8_name_rejected` failed on Windows and Linux aarch64 (masked on x86_64 by the `cargo fmt --check` failure, fixed by applying `cargo fmt` to the new tests); regenerated `package-lock.json` from the unchanged `package.json` (`lucide-react ^1.96.0`, `vite ^8.4.6`, resolving `lucide-react` 1.98.0), restoring the optional platform bindings the regressed lockfile had dropped and unblocking Preview `npm ci`.

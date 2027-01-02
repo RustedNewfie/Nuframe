@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow) and [Nufolio](https://github.com/RustedNewfie/Nufolio). Batch-optimize `.cbz`, `.cbr`, `.cb7`, and `.cbt` comic book archives for e-readers: queue comics via button, drag-and-drop, or your file manager's **Open With** menu (Finder on macOS; command-line paths on Windows/Linux, and also when launched from a terminal on macOS), re-encode pages as **JPEG**, **WebP** (lossy or lossless), or **PNG**, proportionally resize them (default **800 × 1280 px**), flatten nested folders to the archive root, scrub OS junk and non-image files, and export as `.cbz` (ZIP (Stored pages, DEFLATE-9 text/XML)), `.cbr`, `.cb7` (7z), or `.cbt` (tar) — all non-destructively, with a safe dry-run **Preview** before you convert.
 
-> **v0.3.0 in development (latest published release: v0.2.0, 2026-12-30):** Two-column E-Ink desktop GUI matching the web preview (top bar unchanged, 44-language layout parity), CLI / "Open With" hardening (CB7 (7z) and CBT (tar) support alongside CBZ/CBR landed in v0.0.3), bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (153 Rust integration + 31 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.4.0 in development (latest published release: v0.3.0, 2027-01-02):** Two-column E-Ink desktop GUI matching the web preview (top bar unchanged, 44-language layout parity), CLI / "Open With" hardening (CB7 (7z) and CBT (tar) support alongside CBZ/CBR landed in v0.0.3), bounded parallel deterministic page conversion, hardened `rar`/`unrar`/`bsdtar` handling and atomic noclobber writes, overflow-safe header scanning, single-pass localized error templates, `LogKind::Warning` console contrast, web-preview parity, 7 nightly-only fuzz targets, and expanded tests (153 Rust integration + 31 preview). See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -92,9 +92,9 @@ cargo run --release
 ```
 
 To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
-- `dist/Nuframe-0.3.0-universal.dmg` (`arm64` + `x86_64`)
-- `dist/Nuframe-0.3.0-apple-silicon.dmg` (`arm64`)
-- `dist/Nuframe-0.3.0-intel.dmg` (`x86_64`)
+- `dist/Nuframe-0.4.0-universal.dmg` (`arm64` + `x86_64`)
+- `dist/Nuframe-0.4.0-apple-silicon.dmg` (`arm64`)
+- `dist/Nuframe-0.4.0-intel.dmg` (`x86_64`)
 
 ```sh
 bash scripts/build-universal.sh
@@ -111,7 +111,7 @@ The build prints each architecture, cargo's per-crate `Compiling`/`Finished` lin
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
-This builds the Windows x64 portable archive `dist\Nuframe-0.3.0-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nuframe.iss` to produce `dist\Nuframe-0.3.0-windows-x64-setup.exe`.
+This builds the Windows x64 portable archive `dist\Nuframe-0.4.0-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nuframe.iss` to produce `dist\Nuframe-0.4.0-windows-x64-setup.exe`.
 
 ### Linux (`x86_64` & `aarch64` AppImage)
 - **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
@@ -123,16 +123,16 @@ sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg
 bash scripts/build-appimage.sh
 ```
 
-This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nuframe-0.3.0-linux-x86_64.AppImage` or `dist/Nuframe-0.3.0-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml`.
+This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nuframe-0.4.0-linux-x86_64.AppImage` or `dist/Nuframe-0.4.0-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nuframe-comic-optimizer.metainfo.xml`.
 
 Release artifacts:
-- `dist/Nuframe-0.3.0-universal.dmg` (macOS `arm64` + `x86_64`)
-- `dist/Nuframe-0.3.0-apple-silicon.dmg` (macOS `arm64`)
-- `dist/Nuframe-0.3.0-intel.dmg` (macOS `x86_64`)
-- `dist/Nuframe-0.3.0-linux-x86_64.AppImage` (Linux `x86_64`)
-- `dist/Nuframe-0.3.0-linux-aarch64.AppImage` (Linux `aarch64`)
-- `dist/Nuframe-0.3.0-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
-- `dist/Nuframe-0.3.0-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
+- `dist/Nuframe-0.4.0-universal.dmg` (macOS `arm64` + `x86_64`)
+- `dist/Nuframe-0.4.0-apple-silicon.dmg` (macOS `arm64`)
+- `dist/Nuframe-0.4.0-intel.dmg` (macOS `x86_64`)
+- `dist/Nuframe-0.4.0-linux-x86_64.AppImage` (Linux `x86_64`)
+- `dist/Nuframe-0.4.0-linux-aarch64.AppImage` (Linux `aarch64`)
+- `dist/Nuframe-0.4.0-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
+- `dist/Nuframe-0.4.0-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
 
 ## Unit and regression tests
 
@@ -152,7 +152,7 @@ The codebase includes **153 standalone integration tests** across 11 functional 
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix (full Rust suite on macOS/Windows; Linux runs a release-profile suite across all 10 non-`proptest` integration files in `tests/`, keeping `property_tests` macOS/Windows-only, plus the web-preview and Security Audit jobs); Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
-Run checks locally before creating release `v0.3.0`:
+Run checks locally before creating release `v0.4.0`:
 
 ```sh
 cargo fmt --check
